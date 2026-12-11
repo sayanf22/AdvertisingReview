@@ -251,7 +251,8 @@ REVOKE DELETE ON qr_codes FROM app_user;
   log. The account keeps its page and analytics. This is the only way the QR for an account can change, and the old one
   can never point anywhere else.
 - **Reliability** (works every scan):
-  - `/q` and `/t` are small route handlers with one indexed lookup, an in-process cache (60 s), and no page rendering.
+  - `/q` and `/t` are small route handlers with one indexed lookup, an in-process cache (60 s, cleared on publish,
+    suspend and replace card), and no page rendering.
   - Nginx serves them before anything else; the Next.js process runs under `systemd` with auto-restart.
   - Uptime check every minute on a known QR; alert the owner by email if it fails twice.
   - Daily encrypted database backups, kept off the server; restore tested monthly.
@@ -420,8 +421,9 @@ qr_codes         id uuid pk, public_id char(12) unique, batch_id fk,
                  failed_attempts int, locked_until, created_at
 claims           id uuid pk, qr_id fk, email, name, business, phone, status (pending|approved|rejected),
                  ip_hash, user_agent, created_at, decided_at, decided_by, decision_note
-profiles         id uuid pk, user_id fk unique, qr_id fk unique, slug unique, kind, data jsonb (validated),
-                 published_at, updated_at
+profiles         id uuid pk, user_id fk unique, qr_id fk unique, slug unique, kind,
+                 draft jsonb (validated), draft_updated_at,
+                 published jsonb (validated, null until first publish), published_at, published_version int
 claim_tickets    token_hash pk, qr_id, expires_at, email_verified_at
 scan_events      id bigserial, qr_id, medium (qr|nfc), visitor_hash, device_class, created_at   (90 days)
 link_events      id bigserial, profile_id, link_id, kind, visitor_hash, approximate bool, created_at (90 days)
@@ -432,7 +434,36 @@ rate_limits      (rate-limiter-flexible table)
 ```
 
 - All user-owned tables have RLS policies on `user_id = current_setting('app.user_id')::uuid`.
-- `profiles.data` is validated with the same zod schema the frontend uses, with length caps on every field.
+- `profiles.draft` and `profiles.published` are validated with the same zod schema the frontend uses, with length caps
+  on every field.
+
+### 11.1 Draft and published versions
+
+The editor and the live page must never disagree about what "live" means. The rule:
+
+- **The editor changes only `draft`.** `PUT /api/me/profile` saves the draft (session + ownership + zod) and sets
+  `draft_updated_at`. Visitors never see the draft.
+- **Publish copies `draft` to `published`.** `POST /api/me/publish`, in one transaction: lock the profile row
+  (`SELECT … FOR UPDATE`), re-validate the draft with zod, check every media id in it belongs to this user, check the
+  account is `approved` and the QR is `active`, copy it to `published`, set `published_at = now()`, increment
+  `published_version`, write the audit log.
+- **The live page shows only `published`.** `/p/{slug}` is rendered on the server from `profiles.published`; if it is
+  null, the page answers 404 (or the "Coming soon" screen from section 4, step 1, when reached via `/q`). It never reads
+  the draft and never trusts anything stored in the browser.
+- **Changes show up at once.** After publishing, call `revalidateTag("profile:{id}")` (the `/p/{slug}` render is cached
+  with that tag) and clear the `/q` and `/t` in-process cache entry for this QR, so the next scan opens the new version.
+  Acceptance: publish, then scan the QR on another phone within 5 seconds and see the change.
+- **The dashboard tells the truth.** `GET /api/me/profile` returns `{ draft, published_at, has_unpublished_changes }`
+  (`draft_updated_at > published_at`, or no published version yet). The dashboard shows "Not published yet" or
+  "Live", and the editor's preview is labelled as the draft.
+- **Slug**: assigned on the server at approval (from the business name, made unique). Users cannot pick another user's
+  slug; changing the slug later is a separate owner-checked action, and the old slug keeps redirecting.
+- **Suspended accounts**: the live page answers "This page is no longer active." Publishing is refused.
+
+The demo today stores both versions in the browser (`src/lib/draft.ts`: `publishDraft`, `loadPublished`,
+`hasUnpublishedChanges`) and the live page reads them on the client (`src/components/templates/live-profile.tsx`).
+That is demo-only: it works only in the browser that published. The backend replaces both with the rules above and
+removes the client-side read from `/p/{slug}`.
 
 ---
 
@@ -445,8 +476,8 @@ rate_limits      (rate-limiter-flexible table)
 | POST | `/api/claim/email`, `/api/claim/email/verify` | claim ticket | email code |
 | POST | `/api/claim/submit` | claim ticket + verified email | creates pending user and claim |
 | POST | `/api/auth/*` | Better Auth | sign-in codes, sessions, owner 2FA |
-| GET/PUT | `/api/me/profile` | user | own page only |
-| POST | `/api/me/publish` | approved user | publishes |
+| GET/PUT | `/api/me/profile` | user | own **draft** only; GET also returns `published_at`, `has_unpublished_changes` |
+| POST | `/api/me/publish` | approved user | copies draft → published, revalidates `/p/{slug}` and the `/q` cache (section 11.1) |
 | GET | `/api/me/analytics?days=` | user | own stats only |
 | GET | `/go/:linkId` | anyone | counted redirect for https links |
 | POST | `/api/events` | anyone | beacon for approximate clicks and Gaadi Hatao alerts |
@@ -495,6 +526,8 @@ rate_limits      (rate-limiter-flexible table)
 | Change `account_id` of an active QR in SQL | trigger raises an error |
 | Reuse a retired QR | refused |
 | Read another user's profile/analytics by changing ids | 404, RLS returns no rows |
+| Edit the page, open `/p/{slug}` before and after Publish | before: old version; after: new version on another device within 5 s |
+| Publish with a media id owned by another user, or from a suspended account | refused, nothing changes |
 | Sign-in form with unknown vs known email | identical response and similar timing |
 | 4th email code within 15 min | 429 |
 | Owner console without session, with user session | 404 both |
@@ -519,7 +552,7 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 | 5 | Batches, print file (once), sell screen | file downloads once; codes never shown again |
 | 6 | Scan routes `/q` `/t`, state screens, counting | state table in 4.1, tracking filters |
 | 7 | Claim flow steps 2–4, owner approval, replace card | full flow + race test |
-| 8 | Profiles API, publish, uploads, AI builder (SSRF-safe) | IDOR tests |
+| 8 | Profiles API (draft and published, section 11.1), publish with cache revalidation, uploads, AI builder (SSRF-safe) | IDOR tests; draft never visible on `/p`; publish shows on another device within 5 s |
 | 9 | Analytics rollups, `/go` links, Gaadi Hatao relay | counts match a scripted test |
 | 10 | Security test list, ZAP scan, go-live checklist | all pass |
 
@@ -536,6 +569,8 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 - Setup codes are no longer shown in the console. Batches have a one-time print file.
 - NFC links (`/t/…`) shown in My QR and the batch export.
 - Gaadi Hatao text is Hinglish (Latin script).
+- The editor saves a draft; **Publish** copies it to the live page. The dashboard and editor show "Not published yet"
+  or "Live", and *View live page* opens the published version (section 11.1; demo stores it in the browser).
 
 ---
 

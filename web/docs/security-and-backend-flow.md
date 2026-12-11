@@ -130,7 +130,8 @@ Both lists are kept when switching, so changing mode never deletes work. Backend
 | Frontend module (demo today) | Endpoint |
 |---|---|
 | `lib/accounts.ts` | `POST /api/auth/email` (send code), `POST /api/auth/verify`, `POST /api/access-requests` |
-| `lib/draft.ts` | `GET /api/me/profile`, `PUT /api/me/profile`, `POST /api/me/publish` |
+| `lib/draft.ts` | `GET /api/me/profile` (draft + `has_unpublished_changes`), `PUT /api/me/profile` (draft), `POST /api/me/publish` (draft → published). Rules: [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) section 11.1 |
+| `components/templates/live-profile.tsx` (demo only) | removed; `/p/{slug}` renders `profiles.published` on the server |
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
 | Owner console | `GET/POST /api/owner/users`, `PATCH /api/owner/users/{email}`, `POST /api/owner/batches`, `GET /api/owner/codes` |
 | QR | `GET /q/{id}` (redirect), `POST /api/setup/{id}/verify` |

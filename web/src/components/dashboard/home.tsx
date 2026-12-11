@@ -6,12 +6,13 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ProfileView } from "@/components/templates/profile-view";
 import { AiMark } from "@/components/ui/ai-mark";
-import { ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { PhoneFrame } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
 import { cn } from "@/lib/cn";
 import { formatId, qrUrl } from "@/lib/codes";
-import { isPublished, useDraft } from "@/lib/draft";
+import { findAccount } from "@/lib/accounts";
+import { hasUnpublishedChanges, isPublished, publishDraft, useDraft, usePublishTick } from "@/lib/draft";
 import { getPreset, pageKinds } from "@/lib/templates";
 import { Change, useAnalytics } from "./analytics-view";
 import { Sparkline } from "./charts";
@@ -22,17 +23,23 @@ export function DashboardHome() {
   const { email, account } = useDashboard();
   const { profile, ready } = useDraft(email);
   const { data } = useAnalytics(7);
-  const [live, setLive] = useState(false);
+  const tick = usePublishTick();
+  const [pub, setPub] = useState<{ live: boolean; changed: boolean; slug?: string }>({ live: false, changed: false });
+  const [error, setError] = useState("");
+  const live = pub.live;
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read publish flag after mount
-    setLive(isPublished(email));
-  }, [email]);
+    if (!ready) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the published version after mount
+    setPub({ live: isPublished(email), changed: hasUnpublishedChanges(email, profile), slug: findAccount(email)?.businessSlug });
+  }, [email, profile, ready, tick]);
 
   const vehicle = profile.kind === "vehicle";
+  const menuPhotos = (profile.menuMode ?? "pages") === "pages";
+  const menuDone = menuPhotos ? (profile.menuPages ?? []).some((p) => p.src) : (profile.menu ?? []).some((c) => c.items.some((i) => i.name.trim()));
   const checks = [
     { label: vehicle ? "Number plate" : "Name", done: vehicle ? !!profile.vehicle?.plate : !!profile.name.trim() },
-    { label: profile.kind === "menu" ? "Menu items" : vehicle ? "Alert messages" : "About", done: profile.kind === "menu" ? (profile.menu?.length ?? 0) > 0 : vehicle ? (profile.vehicle?.messages.length ?? 0) > 0 : profile.about.trim().length > 20 },
+    { label: profile.kind === "menu" ? (menuPhotos ? "Menu photos" : "Dishes") : vehicle ? "Alert messages" : "About", done: profile.kind === "menu" ? menuDone : vehicle ? (profile.vehicle?.messages.length ?? 0) > 0 : profile.about.trim().length > 20 },
     { label: "Buttons", done: profile.links.filter((l) => l.label.trim()).length >= 2 },
     { label: "QR linked", done: !!account.qrId },
     { label: "Published", done: live },
@@ -79,7 +86,8 @@ export function DashboardHome() {
 
       <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
         <section className="grid items-center gap-8 rounded-[2rem] bg-paper p-6 sm:grid-cols-[minmax(0,15rem)_1fr] md:p-8">
-          <div className="dot-grid w-full rounded-[1.75rem] bg-mist px-6 py-6">
+          <div className="dot-grid w-full rounded-[1.75rem] bg-mist px-6 pt-4 pb-6">
+            <p className="mb-3 text-center text-xs font-semibold text-graphite">{pub.changed ? "Your draft" : "Live now"}</p>
             <PhoneFrame className="max-w-[12.5rem]">{ready && <ProfileView profile={profile} />}</PhoneFrame>
           </div>
           <div>
@@ -88,6 +96,27 @@ export function DashboardHome() {
             </p>
             <p className="mt-3 text-2xl font-extrabold tracking-tight">{vehicle ? profile.vehicle?.plate : profile.name || account.businessName}</p>
             <p className="mt-1 text-sm text-slate">Template · {getPreset(profile.preset)?.name ?? "Custom"}</p>
+            {ready && pub.changed && (
+              <div className="mt-5 rounded-2xl border border-ink p-4">
+                <p className="text-sm font-bold">{live ? "You have changes that are not live yet" : "Your page is not published yet"}</p>
+                <p className="mt-1 text-sm text-slate">{live ? "Visitors still see the last published version." : "Publish to make your QR open this page."}</p>
+                <Button
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => {
+                    const r = publishDraft(email, profile);
+                    setError("error" in r ? r.error : "");
+                  }}
+                >
+                  {live ? "Publish changes" : "Publish"}
+                </Button>
+                {error && (
+                  <p className="mt-2 text-xs font-semibold" role="alert">
+                    {error}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="mt-6 grid gap-2.5">
               <ButtonLink href="/dashboard/editor">
                 <SquarePen className="size-4" /> Edit page
@@ -97,8 +126,8 @@ export function DashboardHome() {
                   <AiMark /> Pre-fill with AI
                 </ButtonLink>
               )}
-              {account.businessSlug && (
-                <ButtonLink href={`/p/${account.businessSlug}`} variant="ghost" target="_blank">
+              {live && pub.slug && (
+                <ButtonLink href={`/p/${pub.slug}`} variant="ghost" target="_blank">
                   View live page <ArrowUpRight className="size-4" />
                 </ButtonLink>
               )}

@@ -1,19 +1,19 @@
 "use client";
 
-import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, MousePointerClick, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, ChevronRight, Eye, EyeOff, MousePointerClick, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Customizer, PaletteGrid } from "@/components/customizer/customizer";
 import { useDashboard } from "@/components/dashboard/dashboard-shell";
 import { ProfileView } from "@/components/templates/profile-view";
 import { SectionIcon } from "@/components/templates/section-icons";
 import { AiMark } from "@/components/ui/ai-mark";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { PhoneFrame } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
 import { cn } from "@/lib/cn";
 import { qrUrl } from "@/lib/codes";
-import { setPublished, useDraft } from "@/lib/draft";
+import { hasUnpublishedChanges, publishDraft, useDraft, usePublishTick } from "@/lib/draft";
 import { applyPreset, layoutSections } from "@/lib/templates";
 import type { Profile, SectionId } from "@/lib/types";
 import { AiPanel } from "./ai-builder";
@@ -38,7 +38,10 @@ export function Editor() {
   const [selected, setSelected] = useState<SectionId | undefined>();
   const [editOnPage, setEditOnPage] = useState(true);
   const [preview, setPreview] = useState(false);
-  const [published, setPub] = useState(false);
+  const [published, setPub] = useState<{ slug?: string; error?: string } | null>(null);
+  const tick = usePublishTick();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- tick re-checks after publishing
+  const changed = useMemo(() => ready && hasUnpublishedChanges(email, profile), [ready, email, profile, tick]);
 
   const select = (id: SectionId) => {
     setSelected(id);
@@ -81,15 +84,23 @@ export function Editor() {
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            {ready && (
+              <span className="hidden items-center gap-1.5 text-xs font-semibold text-graphite sm:inline-flex" aria-live="polite">
+                <span className={cn("size-2 rounded-full", changed ? "bg-steel" : "bg-ink")} />
+                {changed ? "Not published yet" : "Live"}
+              </span>
+            )}
             <Button
               size="sm"
+              disabled={!ready}
+              aria-label={changed ? "Publish changes" : "Publish"}
               onClick={() => {
-                setPublished(email);
-                setPub(true);
+                const r = publishDraft(email, profile);
+                setPub("error" in r ? { error: r.error } : { slug: r.slug });
               }}
             >
-              Publish
+              Publish{changed && <span className="size-1.5 rounded-full bg-paper sm:hidden" aria-hidden />}
             </Button>
           </div>
         </div>
@@ -189,7 +200,7 @@ export function Editor() {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>{published && <PublishedDialog qrId={account.qrId} profile={profile} onClose={() => setPub(false)} />}</AnimatePresence>
+      <AnimatePresence>{published && <PublishedDialog qrId={account.qrId} profile={profile} result={published} onClose={() => setPub(null)} />}</AnimatePresence>
     </div>
   );
 }
@@ -263,7 +274,22 @@ function Block({ title, line, children }: { title: string; line: string; childre
   );
 }
 
-function PublishedDialog({ qrId, profile, onClose }: { qrId?: string; profile: Profile; onClose: () => void }) {
+function PublishedDialog({ qrId, profile, result, onClose }: { qrId?: string; profile: Profile; result: { slug?: string; error?: string }; onClose: () => void }) {
+  if (result.error) {
+    return (
+      <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-center bg-ink/50 p-4 backdrop-blur-sm" onClick={onClose}>
+        <div onClick={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="publish-error" className="w-full max-w-sm rounded-[2rem] bg-paper p-7 text-center">
+          <h2 id="publish-error" className="text-xl font-extrabold">
+            Not published
+          </h2>
+          <p className="mt-2 text-[0.9375rem] text-slate">{result.error}</p>
+          <Button className="mt-6 w-full" onClick={onClose}>
+            Back to editor
+          </Button>
+        </div>
+      </m.div>
+    );
+  }
   return (
     <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-center bg-ink/50 p-4 backdrop-blur-sm" onClick={onClose}>
       <m.div
@@ -290,10 +316,17 @@ function PublishedDialog({ qrId, profile, onClose }: { qrId?: string; profile: P
           You&apos;re live.
         </h2>
         <p className="mt-2 text-[0.9375rem] text-slate">{qrId ? `QR ${qrId} now opens ${profile.name || "your page"}.` : "Scan your QR to link it to this page."}</p>
-        <p className="mt-4 rounded-full bg-mist px-3 py-1.5 text-xs font-semibold text-graphite">Demo. Saving comes with the backend.</p>
-        <Button className="mt-6 w-full" onClick={onClose}>
-          Keep editing
-        </Button>
+        <p className="mt-4 rounded-2xl bg-mist px-3 py-2 text-xs font-semibold text-graphite">Demo: the live page shows this version in this browser only. With the backend, everyone who scans sees it.</p>
+        <div className="mt-6 grid gap-2.5">
+          {result.slug && (
+            <ButtonLink href={`/p/${result.slug}`} variant="secondary" target="_blank">
+              View live page <ArrowUpRight className="size-4" />
+            </ButtonLink>
+          )}
+          <Button className="w-full" onClick={onClose}>
+            Keep editing
+          </Button>
+        </div>
       </m.div>
     </m.div>
   );

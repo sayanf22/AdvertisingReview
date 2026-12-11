@@ -15,7 +15,7 @@ npm run build && npm start
 
 | Type | Templates (4 each) | Sections |
 |---|---|---|
-| QR Menu (view only) | Classic menu, Bistro, Café cards, Street food | Header, Menu, Note, Buttons |
+| QR Menu (view only) | Classic menu, Bistro, Café cards, Street food | Header, Menu (photos of the menu by default, or dishes with photos), Note, Buttons |
 | Personal | Minimal, Midnight, Studio, Glow | Header, Save contact, About, Buttons |
 | Business | Classic, Bold grid, Gallery, Glow | Header, Photos, Buttons, About |
 | Gaadi Hatao (car, Hinglish) | Road sign, Clean, Number plate, Night | Plate, One-tap alerts, Call/WhatsApp owner |
@@ -31,11 +31,11 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | | `/p/[slug]` | Public page (no platform branding) |
 | | `/q/[id]`, `/t/[id]`, `/setup/[id]` | QR scan, NFC tap, setup code (sold QRs only), email, approval |
 | | `/login` | Email code, request access, waiting for approval |
-| User | `/dashboard/start` | First sign-in: page type and template |
+| User | `/dashboard/start` | First sign-in: page type, menu style (QR Menu only) and template |
 | | `/dashboard` | Home: 7-day stats, page, setup checklist, QR |
-| | `/dashboard/editor` | Content (tap a section in the preview to edit it) and Design (templates, palettes, fine-tune) |
+| | `/dashboard/editor` | Content (tap a section in the preview to edit it), Design (templates, palettes, fine-tune) and AI pre-fill |
 | | `/dashboard/analytics` | Views, QR scans, NFC taps, clicks per button, sources, hours, devices |
-| | `/dashboard/ai`, `/dashboard/qr`, `/dashboard/account` | AI builder, My QR, account and page type |
+| | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account and page type |
 | Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator, Sell (mark cards sold), users and approvals, batches with one-time print file, codes |
 
 Signed-in users opening `/` go to their dashboard. The owner console answers 404 without an owner session.

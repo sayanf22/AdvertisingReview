@@ -88,6 +88,31 @@ answering 302 to `/p/{slug}`, and a permanent QR-to-account binding enforced by 
   - Rate limit alerts per QR and per IP (e.g. 3 per 10 minutes) and add Turnstile/captcha after repeats, so the owner
     cannot be spammed. Store alert counts only, not the sender's phone.
 
+## 6b-1. QR Menu content (menu photos or dishes)
+
+A QR Menu page has a `menu_mode`, picked during first sign-in and switchable in the editor:
+
+| Mode | Default | What the owner adds | What visitors see |
+|---|---|---|---|
+| `pages` | **yes** | Photos of the printed menu, added one by one, in order (max 12), each with an optional name | Page chips, pages stacked full width, tap to zoom |
+| `dishes` | no | Dishes grouped in categories: name + photo (required), price and veg mark optional (max 15 categories × 60 dishes) | Dish list or dish cards with photos |
+
+Both lists are kept when switching, so changing mode never deletes work. Backend rules:
+
+- **Storage**: table `media` (`id uuid, owner_id, kind (logo|bg|gallery|menu_page|dish), path, width, height, bytes, sha256, created_at`).
+  `profiles.data` stores media ids only, never file paths or URLs from the client.
+- **Upload** (`POST /api/me/media`, multipart, session + ownership): accept PNG/JPEG/WebP by magic bytes only; reject
+  anything else (including PDF, SVG, HEIC renamed). Input cap 8 MB; re-encode with `sharp` to WebP, strip metadata,
+  rotate by EXIF, cap the long side (menu page 2000 px, dish 800 px, logo 512 px, background 1600 px). Store under a
+  random name outside the app directory; serve from `/media/{id}.webp` with `Content-Type: image/webp`,
+  `X-Content-Type-Options: nosniff`, long cache.
+- **Limits**: 20 uploads per hour per user, 50 MB stored per user, 12 menu pages, 900 dishes. Over the limit → 429 or
+  a clear "limit reached" message.
+- **Order and edits**: `PUT /api/me/profile` sends the ordered list of media ids; the server checks every id belongs to the
+  user before saving. Deleting a page or dish deletes its file in a background job.
+- **Validation** (zod): page name ≤ 30 chars, dish name ≤ 40, price ≤ 10, category ≤ 30; `menu_mode` in `pages|dishes`.
+- **Public page**: only the active mode is rendered; the other list is not sent to visitors.
+
 ## 6c. Analytics
 
 - Public pages call `track()` (`src/lib/analytics-track.ts`), switched on with `NEXT_PUBLIC_TRACKING=on`.

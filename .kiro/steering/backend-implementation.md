@@ -21,6 +21,9 @@ asked. They are the agreed plan:
 - After approval the QR is bound to the account permanently (database trigger). Only the owner's "replace damaged card"
   retires a QR, and a retired QR is never reused.
 - On first sign-in the user picks a page type: QR Menu (view-only), Personal, Business or Gaadi Hatao.
+  QR Menu then asks how to show the menu: **menu photos uploaded one by one (default)** or dishes (name + photo).
+  Both are switchable in the editor; storage and upload rules are in `security-and-backend-flow.md` section 6b-1.
+- The AI builder lives inside the editor (AI tab), not as a separate page.
 - QR scans (`/q/{id}`) and NFC taps (`/t/{id}`) are counted server-side with bot/prefetch filtering. Show a metric only
   if it is counted accurately; label approximate ones.
 - Owner console stays at `OWNER_BASE` (`/ar-hq`), returns 404 without an owner session, and needs password + TOTP or

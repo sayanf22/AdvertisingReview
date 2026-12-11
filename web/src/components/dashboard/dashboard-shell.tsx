@@ -23,13 +23,13 @@ export function useDashboard() {
 
 type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }> | null };
 
-function navFor(account: Account): NavItem[] {
+/** The AI builder lives inside the editor, so the nav is the same for every page type. */
+function navFor(): NavItem[] {
   const items: NavItem[] = [
     { href: "/dashboard", label: "Home", icon: Home },
     { href: "/dashboard/editor", label: "Editor", icon: SquarePen },
     { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
   ];
-  if (account.kind !== "vehicle") items.push({ href: "/dashboard/ai", label: "AI builder", icon: null });
   items.push({ href: "/dashboard/qr", label: "My QR", icon: QrCode });
   return items;
 }
@@ -79,7 +79,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const nav = navFor(state.account);
+  const nav = navFor();
   const isActive = (href: string) => (href === "/dashboard" ? path === "/dashboard" : path.startsWith(href));
 
   return (

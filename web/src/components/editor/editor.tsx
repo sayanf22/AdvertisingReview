@@ -2,13 +2,13 @@
 
 import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, MousePointerClick, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Customizer, PaletteGrid } from "@/components/customizer/customizer";
 import { useDashboard } from "@/components/dashboard/dashboard-shell";
 import { ProfileView } from "@/components/templates/profile-view";
 import { SectionIcon } from "@/components/templates/section-icons";
 import { AiMark } from "@/components/ui/ai-mark";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { PhoneFrame } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
 import { cn } from "@/lib/cn";
@@ -16,17 +16,18 @@ import { qrUrl } from "@/lib/codes";
 import { setPublished, useDraft } from "@/lib/draft";
 import { applyPreset, layoutSections } from "@/lib/templates";
 import type { Profile, SectionId } from "@/lib/types";
+import { AiPanel } from "./ai-builder";
 import { PresetPicker } from "./preset-picker";
 import { sectionEditors, useSection } from "./section-editors";
 
-type Tab = "content" | "design";
+type Tab = "content" | "design" | "ai";
 
 const blurbs: Record<SectionId, string> = {
   header: "Name, logo and title line",
   about: "A short line about you",
   links: "WhatsApp, calls, maps and more",
   gallery: "Photo slides",
-  menu: "Categories, dishes and prices",
+  menu: "Menu photos or dishes",
   vehicle: "One-tap messages to the owner",
 };
 
@@ -47,6 +48,12 @@ export function Editor() {
   };
 
   const sections = layoutSections[profile.template];
+  const tabs: Tab[] = account.kind === "vehicle" ? ["content", "design"] : ["content", "design", "ai"];
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- open the AI tab when linked with #ai
+    if (window.location.hash === "#ai" && account.kind !== "vehicle") setTab("ai");
+  }, [account.kind]);
 
   return (
     <div className="flex min-h-[calc(100dvh-4rem)] bg-paper">
@@ -54,26 +61,27 @@ export function Editor() {
       <div className="w-full lg:max-w-[40rem] lg:border-r lg:border-line xl:max-w-[44rem]">
         <div className="sticky top-16 z-30 flex items-center justify-between gap-3 border-b border-line bg-paper px-4 md:px-8">
           <div className="flex" role="tablist" aria-label="Editor">
-            {(["content", "design"] as const).map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t}
                 role="tab"
                 type="button"
                 aria-selected={tab === t}
                 onClick={() => setTab(t)}
-                className={cn("relative px-3 py-4 text-sm font-semibold capitalize transition-colors sm:px-4", tab === t ? "text-ink" : "text-slate hover:text-ink")}
+                className={cn("relative inline-flex items-center gap-1.5 px-3 py-4 text-sm font-semibold capitalize transition-colors sm:px-4", tab === t ? "text-ink" : "text-slate hover:text-ink")}
               >
-                {t}
+                {t === "ai" ? (
+                  <>
+                    <AiMark /> AI
+                  </>
+                ) : (
+                  t
+                )}
                 <span className={cn("absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-ink transition-transform duration-300", tab === t ? "scale-x-100" : "scale-x-0")} />
               </button>
             ))}
           </div>
           <div className="flex items-center gap-2">
-            {account.kind !== "vehicle" && (
-              <ButtonLink href="/dashboard/ai" variant="secondary" size="sm" className="max-sm:hidden">
-                <AiMark /> Pre-fill
-              </ButtonLink>
-            )}
             <Button
               size="sm"
               onClick={() => {
@@ -89,7 +97,18 @@ export function Editor() {
         <div className="px-4 py-7 pb-32 md:px-8 lg:pb-14">
           {ready && (
             <AnimatePresence mode="wait">
-              {tab === "content" ? (
+              {tab === "ai" ? (
+                <m.div key="ai" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
+                  <AiPanel
+                    profile={profile}
+                    businessName={account.businessName}
+                    onApply={(p) => {
+                      update(p);
+                      setTab("content");
+                    }}
+                  />
+                </m.div>
+              ) : tab === "content" ? (
                 selected ? (
                   <m.div key={`sec-${selected}`} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.22 }}>
                     <button type="button" onClick={() => setSelected(undefined)} className="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-graphite hover:text-ink">

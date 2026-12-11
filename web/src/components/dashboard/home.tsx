@@ -93,7 +93,7 @@ export function DashboardHome() {
                 <SquarePen className="size-4" /> Edit page
               </ButtonLink>
               {!vehicle && (
-                <ButtonLink href="/dashboard/ai" variant="secondary">
+                <ButtonLink href="/dashboard/editor#ai" variant="secondary">
                   <AiMark /> Pre-fill with AI
                 </ButtonLink>
               )}

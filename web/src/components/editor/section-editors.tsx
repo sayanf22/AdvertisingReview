@@ -488,6 +488,61 @@ function AddMenuPage({ disabled, onAdd }: { disabled: boolean; onAdd: (src: stri
   );
 }
 
+/** Prominent card at the top of the editor for QR Menu pages: upload menu photos straight away. */
+export function MenuUploadCard({ profile, update, onOpen }: P & { onOpen: () => void }) {
+  const mode: MenuMode = profile.menuMode ?? "pages";
+  const pages = profile.menuPages ?? [];
+  const dishes = (profile.menu ?? []).reduce((n, c) => n + c.items.length, 0);
+  return (
+    <section className="mb-6 rounded-3xl border-2 border-ink bg-paper p-4 sm:p-5" aria-labelledby="menu-upload-title">
+      <div className="flex items-start gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-ink text-paper">
+          <Upload className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <h2 id="menu-upload-title" className="text-lg font-bold">
+            Your menu
+          </h2>
+          <p className="text-sm text-slate">
+            {mode === "pages"
+              ? pages.length
+                ? `${pages.length} of 12 pages added. Visitors see them in this order.`
+                : "No pages yet. Visitors see an example until you upload your menu photos."
+              : `${dishes} ${dishes === 1 ? "dish" : "dishes"} added.`}
+          </p>
+        </div>
+      </div>
+      <div className="mt-4">
+        <MenuModeToggle value={mode} onChange={(menuMode) => update({ menuMode })} />
+      </div>
+      {mode === "pages" ? (
+        <div className="mt-4 space-y-3">
+          {pages.length > 0 && (
+            <ul className="flex gap-2 overflow-x-auto pb-1" aria-label="Menu pages">
+              {pages.map((p, i) => (
+                <li key={p.id} className="relative h-24 w-[4.5rem] shrink-0 overflow-hidden rounded-xl border border-line bg-mist">
+                  {p.src ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- local data URL preview
+                    <img src={p.src} alt={p.label || `Page ${i + 1}`} className="size-full object-contain" />
+                  ) : (
+                    <span className="grid size-full place-items-center text-xs text-slate">No photo</span>
+                  )}
+                  <span className="absolute bottom-1 left-1 rounded-full bg-ink px-1.5 text-[10px] font-bold text-paper tabular-nums">{i + 1}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <AddMenuPage disabled={pages.length >= 12} onAdd={(src) => update({ menuPages: [...pages, { id: `mp${Date.now()}`, label: `Page ${pages.length + 1}`, src }] })} />
+        </div>
+      ) : null}
+      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={onOpen}>
+        {mode === "pages" ? "Rename, reorder or remove pages" : "Add and edit dishes"}
+      </Button>
+      <p className="mt-3 text-xs text-slate">Demo: photos are kept in this browser only. Saving comes with the backend.</p>
+    </section>
+  );
+}
+
 function DishesEditor({ profile, update }: P) {
   const menu = profile.menu ?? [];
   const setMenu = (next: MenuCategory[]) => update({ menu: next });

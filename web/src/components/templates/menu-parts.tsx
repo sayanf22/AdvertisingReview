@@ -62,13 +62,25 @@ export function MenuPages({ profile }: { profile: Profile }) {
   const [zoom, setZoom] = useState<number | null>(null);
 
   if (pages.length === 0) {
+    // Example pages until the owner uploads their own menu photos.
     return (
-      <div className="t-card-r flex flex-col items-center gap-3 border-2 border-dashed border-(--t-line) px-6 py-12 text-center">
-        <span className="grid size-12 place-items-center rounded-full bg-(--t-card)">
-          <ImageIcon className="size-5" />
-        </span>
-        <p className="text-[0.9375rem] font-semibold">Menu photos appear here</p>
-        <p className="text-[13px] text-(--t-muted)">Add each page of your menu in the editor.</p>
+      <div className="space-y-4">
+        <div className="t-card-r flex items-center gap-3 bg-(--t-card) px-4 py-3">
+          <ImageIcon className="size-4 shrink-0" />
+          <p className="text-[13px] font-semibold">Example menu. Upload your menu photos to replace it.</p>
+        </div>
+        {["Starters", "Mains"].map((label, i) => (
+          <figure key={label}>
+            <div className="t-card-r relative overflow-hidden ring-1 ring-(--t-line)">
+              <ExampleMenuPage title={label} index={i} />
+              <span className="absolute top-3 left-3 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold tracking-wide text-white uppercase">Example</span>
+            </div>
+            <figcaption className="mt-2 flex justify-between text-xs font-semibold text-(--t-muted)">
+              <span>{label}</span>
+              <span>{i + 1} / 2</span>
+            </figcaption>
+          </figure>
+        ))}
       </div>
     );
   }
@@ -134,6 +146,43 @@ export function MenuPages({ profile }: { profile: Profile }) {
           </m.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+const exampleItems = [
+  [
+    ["Paneer Tikka", "240"],
+    ["Veg Spring Roll", "180"],
+    ["Chicken 65", "260"],
+    ["Hara Bhara Kebab", "210"],
+    ["Masala Papad", "60"],
+  ],
+  [
+    ["Dal Makhani", "260"],
+    ["Paneer Butter Masala", "290"],
+    ["Butter Chicken", "340"],
+    ["Veg Biryani", "280"],
+    ["Butter Naan", "50"],
+  ],
+];
+
+/** A drawn sample of a printed menu page, so the layout makes sense before real photos are uploaded. */
+function ExampleMenuPage({ title, index }: { title: string; index: number }) {
+  return (
+    <div className="aspect-[3/4] w-full bg-[#fbf6ec] px-6 py-7 text-[#2b1d12]">
+      <p className="text-center text-[11px] font-bold tracking-[0.3em] uppercase opacity-60">Menu</p>
+      <p className="mt-1 text-center text-2xl font-extrabold">{title}</p>
+      <span className="mx-auto mt-3 block h-0.5 w-10 bg-[#2b1d12]/40" />
+      <ul className="mt-6 space-y-3.5">
+        {exampleItems[index % 2]!.map(([n, p]) => (
+          <li key={n} className="flex items-end gap-2 text-[13px] font-semibold">
+            <span>{n}</span>
+            <span className="mb-1 h-0 flex-1 border-b border-dotted border-[#2b1d12]/40" />
+            <span className="tabular-nums">₹{p}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

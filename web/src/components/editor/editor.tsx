@@ -18,7 +18,7 @@ import { applyPreset, layoutSections } from "@/lib/templates";
 import type { Profile, SectionId } from "@/lib/types";
 import { AiPanel } from "./ai-builder";
 import { PresetPicker } from "./preset-picker";
-import { sectionEditors, useSection } from "./section-editors";
+import { MenuUploadCard, sectionEditors, useSection } from "./section-editors";
 
 type Tab = "content" | "design" | "ai";
 
@@ -127,6 +127,7 @@ export function Editor() {
                   </m.div>
                 ) : (
                   <m.div key="list" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
+                    {profile.kind === "menu" && sections.some((s) => s.id === "menu") && <MenuUploadCard profile={profile} update={update} onOpen={() => setSelected("menu")} />}
                     <div className="mb-5 flex items-center gap-3 rounded-2xl bg-mist px-4 py-3 text-sm font-medium text-graphite">
                       <MousePointerClick className="size-4 shrink-0" />
                       Tap any part of the preview to edit it, or pick a section here.

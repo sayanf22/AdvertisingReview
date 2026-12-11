@@ -27,9 +27,9 @@ export const presets: Preset[] = [
   { id: "b-gallery", kind: "business", name: "Gallery", line: "Photos up front", layout: "showcase", style: s({ background: "#faf7f2", accent: "#9a3412", radius: 60, buttonStyle: "soft" }) },
   { id: "b-glow", kind: "business", name: "Glow", line: "Dark with a colour glow", layout: "glow", style: s({ background: "#101012", accent: "#34d399", radius: 80, buttonStyle: "soft" }) },
   // Menu
-  { id: "m-classic", kind: "menu", name: "Classic menu", line: "Clean list with prices", layout: "menu-list", style: s({ background: "#fffaf2", accent: "#7c2d12", radius: 50 }) },
+  { id: "m-classic", kind: "menu", name: "Classic menu", line: "Warm cream, logo on top", layout: "menu-list", style: s({ background: "#fffaf2", accent: "#7c2d12", radius: 50 }) },
   { id: "m-bistro", kind: "menu", name: "Bistro", line: "Dark with gold", layout: "menu-list", style: s({ background: "#101010", accent: "#d4a24c", radius: 40 }) },
-  { id: "m-cafe", kind: "menu", name: "Café cards", line: "Dish cards, soft green", layout: "menu-cards", style: s({ background: "#f2f6f1", accent: "#166534", radius: 75, buttonStyle: "soft" }) },
+  { id: "m-cafe", kind: "menu", name: "Café cards", line: "Colour header, soft green", layout: "menu-cards", style: s({ background: "#f2f6f1", accent: "#166534", radius: 75, buttonStyle: "soft" }) },
   { id: "m-street", kind: "menu", name: "Street food", line: "Bright and bold", layout: "menu-cards", style: s({ background: "#ffffff", accent: "#ea580c", radius: 90, buttonStyle: "soft" }) },
   // Personal
   { id: "p-minimal", kind: "personal", name: "Minimal", line: "White, black and simple", layout: "centred", style: s({ buttonStyle: "outline" }) },

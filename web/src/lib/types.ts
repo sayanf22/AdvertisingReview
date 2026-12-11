@@ -74,7 +74,8 @@ export type SectionSettings = {
 
 export type GalleryItem = { id: string; label: string; src?: string };
 
-export type MenuItem = { id: string; name: string; price: string; desc?: string; veg?: boolean; img?: string };
+export type MenuMode = "pages" | "dishes";
+export type MenuItem = { id: string; name: string; price?: string; desc?: string; veg?: boolean; img?: string };
 export type MenuCategory = { id: string; title: string; items: MenuItem[] };
 
 export type VehicleInfo = {
@@ -101,6 +102,12 @@ export type Profile = {
   links: ProfileLink[];
   gallery: GalleryItem[];
   sections: Partial<Record<SectionId, SectionSettings>>;
+  /**
+   * QR Menu only. "pages" (default): photos of the printed menu, added one by one.
+   * "dishes": dish names with photos (price and description optional).
+   */
+  menuMode?: MenuMode;
+  menuPages?: GalleryItem[];
   menu?: MenuCategory[];
   vehicle?: VehicleInfo;
 };

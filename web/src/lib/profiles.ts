@@ -19,7 +19,8 @@ function make(
 export function normalizeProfile(p: Profile): Profile {
   const gallery = (p.gallery as Array<GalleryItem | string>).map((g, i) => (typeof g === "string" ? { id: `g${i}`, label: g } : g));
   const template = (p.template as string) === "stream" ? "glow" : p.template;
-  return { ...p, template, gallery, sections: p.sections ?? {}, style: withDefaults(p.style) };
+  const menuMode = p.kind === "menu" ? (p.menuMode ?? "pages") : p.menuMode;
+  return { ...p, template, gallery, menuMode, menuPages: p.menuPages ?? [], sections: p.sections ?? {}, style: withDefaults(p.style) };
 }
 
 const sampleMenu: Profile["menu"] = [
@@ -138,6 +139,12 @@ export const profiles: Profile[] = [
       { id: "l3", kind: "instagram", label: "Instagram", url: "#" },
     ],
     gallery: ["Paneer Tikka", "Dal Makhani", "Masala Chai"],
+    menuMode: "pages",
+    menuPages: [
+      { id: "mp1", label: "Starters" },
+      { id: "mp2", label: "Mains" },
+      { id: "mp3", label: "Drinks" },
+    ],
     menu: sampleMenu,
   }),
   make({
@@ -186,8 +193,14 @@ export function getProfile(slug: string) {
 export const sampleFor = (kind: ProfileKind) => profiles.find((p) => p.kind === kind)!;
 
 /** First draft for a new user of the given type, prefilled with sample structure and their name. */
-export function starterProfile(kind: ProfileKind, name = ""): Profile {
+/** `menuMode` only applies to QR Menu. New menus start empty so users add their own photos or dishes. */
+export function starterProfile(kind: ProfileKind, name = "", menuMode: "pages" | "dishes" = "pages"): Profile {
   const base = structuredClone(sampleFor(kind));
+  if (kind === "menu") {
+    base.menuMode = menuMode;
+    base.menuPages = [];
+    base.menu = menuMode === "dishes" ? [{ id: "c1", title: "Dishes", items: [] }] : base.menu;
+  }
   const title = kind === "vehicle" ? "Gaadi Hatao" : name;
   return {
     ...base,

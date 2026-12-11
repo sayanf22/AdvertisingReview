@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, UtensilsCrossed } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -14,19 +14,42 @@ import { cn } from "@/lib/cn";
 import { saveDraft } from "@/lib/draft";
 import { sampleFor, starterProfile } from "@/lib/profiles";
 import { applyPreset, pageKinds, presetsFor } from "@/lib/templates";
-import type { ProfileKind } from "@/lib/types";
+import type { MenuMode, ProfileKind } from "@/lib/types";
 import { useDashboard } from "./dashboard-shell";
 import { KindIcon } from "./kind-icon";
 
-/** First sign-in: pick the page type, then a premade template. */
+type Step = "kind" | "menu" | "template";
+
+const menuOptions: { id: MenuMode; title: string; line: string; points: string[]; icon: React.ComponentType<{ className?: string }> }[] = [
+  {
+    id: "pages",
+    title: "Upload menu photos",
+    line: "Recommended. Snap each page of your printed menu.",
+    points: ["Fastest to set up", "Add pages one by one", "Customers can zoom in"],
+    icon: BookOpen,
+  },
+  {
+    id: "dishes",
+    title: "Add dishes",
+    line: "Dish names with photos, one by one.",
+    points: ["Photo for every dish", "Price is optional", "Grouped by category"],
+    icon: UtensilsCrossed,
+  },
+];
+
+/** First sign-in: page type → (QR Menu: how to show the menu) → template. */
 export function Onboarding() {
   const router = useRouter();
   const { email, account, refresh } = useDashboard();
-  const [step, setStep] = useState<0 | 1>(0);
+  const [step, setStep] = useState<Step>("kind");
   const [kind, setKind] = useState<ProfileKind | null>(account.kind ?? null);
+  const [menuMode, setMenuMode] = useState<MenuMode>("pages");
   const [presetId, setPresetId] = useState<string | undefined>();
 
-  const draft = useMemo(() => (kind ? starterProfile(kind, account.businessName) : null), [kind, account.businessName]);
+  const steps: { id: Step; label: string }[] = [{ id: "kind", label: "Page type" }, ...(kind === "menu" ? [{ id: "menu" as Step, label: "Menu style" }] : []), { id: "template", label: "Template" }];
+  const at = steps.findIndex((s) => s.id === step);
+
+  const draft = useMemo(() => (kind ? starterProfile(kind, account.businessName, menuMode) : null), [kind, account.businessName, menuMode]);
 
   const finish = () => {
     if (!kind || !draft) return;
@@ -37,27 +60,29 @@ export function Onboarding() {
     router.replace("/dashboard/editor");
   };
 
+  const next = () => setStep(steps[at + 1]!.id);
+  const back = () => setStep(steps[at - 1]!.id);
+
   return (
     <div className="mx-auto w-full max-w-[72rem] px-4 py-8 sm:px-6 md:py-14 lg:px-10">
-      <ol className="mb-8 flex items-center gap-3 text-sm font-semibold" aria-label="Steps">
-        {["Page type", "Template"].map((s, i) => (
-          <li key={s} className="flex items-center gap-2">
-            <span className={cn("grid size-7 place-items-center rounded-full text-xs", i <= step ? "bg-ink text-paper" : "bg-cloud text-graphite")}>
-              {i < step ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
+      <ol className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-semibold" aria-label="Steps">
+        {steps.map((s, i) => (
+          <li key={s.id} className="flex items-center gap-2">
+            <span className={cn("grid size-7 place-items-center rounded-full text-xs", i <= at ? "bg-ink text-paper" : "bg-cloud text-graphite")}>
+              {i < at ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
             </span>
-            <span className={i <= step ? "text-ink" : "text-slate"}>{s}</span>
-            {i === 0 && <span className="mx-1 h-px w-8 bg-line" />}
+            <span className={i <= at ? "text-ink" : "text-slate"}>{s.label}</span>
+            {i < steps.length - 1 && <span className="mx-1 h-px w-6 bg-line sm:w-8" />}
           </li>
         ))}
       </ol>
 
       <AnimatePresence mode="wait">
-        {step === 0 ? (
+        {step === "kind" && (
           <m.div key="kind" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
             <h1 className="text-3xl font-extrabold tracking-[-0.03em] md:text-5xl">What is this page for?</h1>
             <p className="mt-2 text-[0.9375rem] text-slate md:text-base">Pick one. You can change it later from Account.</p>
-
-            <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-8 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
               {pageKinds.map((k) => {
                 const on = kind === k.id;
                 return (
@@ -69,13 +94,10 @@ export function Onboarding() {
                       setKind(k.id);
                       setPresetId(presetsFor(k.id)[0]!.id);
                     }}
-                    className={cn(
-                      "group flex flex-col rounded-[1.75rem] border-2 bg-paper p-4 text-left transition-[border-color,transform] hover:-translate-y-0.5",
-                      on ? "border-ink" : "border-transparent hover:border-line",
-                    )}
+                    className={cn("group flex flex-col rounded-[1.75rem] border-2 bg-paper p-3.5 text-left transition-[border-color,transform] hover:-translate-y-0.5 sm:p-4", on ? "border-ink" : "border-transparent hover:border-line")}
                   >
-                    <span className="pointer-events-none block rounded-[1.25rem] bg-mist p-4">
-                      <PhoneFrame className="max-w-[9.5rem]">
+                    <span className="block rounded-[1.25rem] bg-mist p-3 sm:p-4">
+                      <PhoneFrame className="max-w-[8.5rem] sm:max-w-[9.5rem]">
                         <ProfileView profile={{ ...sampleFor(k.id), style: { ...sampleFor(k.id).style, animate: false } }} />
                       </PhoneFrame>
                     </span>
@@ -88,35 +110,79 @@ export function Onboarding() {
                         <span className="block text-sm text-slate">{k.line}</span>
                       </span>
                     </span>
-                    <span className="mt-3 text-xs font-medium text-slate">{k.hint}</span>
                   </PickCard>
                 );
               })}
             </div>
-            <div className="mt-8 flex justify-end">
-              <Button size="lg" disabled={!kind} onClick={() => setStep(1)}>
-                Next <ArrowRight className="size-4" />
-              </Button>
-            </div>
+            <Nav onNext={next} nextDisabled={!kind} />
           </m.div>
-        ) : (
-          draft && (
-            <m.div key="preset" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-              <h1 className="text-3xl font-extrabold tracking-[-0.03em] md:text-5xl">Choose a template</h1>
-              <p className="mt-2 text-[0.9375rem] text-slate md:text-base">Colours, buttons and sections can all be changed next.</p>
-              <PresetPicker profile={draft} value={presetId} onPick={(p) => setPresetId(p.id)} className="mt-8" />
-              <div className="mt-8 flex items-center justify-between gap-3">
-                <Button variant="ghost" size="lg" onClick={() => setStep(0)}>
-                  <ArrowLeft className="size-4" /> Back
-                </Button>
-                <Button size="lg" onClick={finish}>
-                  Start editing <ArrowRight className="size-4" />
-                </Button>
-              </div>
-            </m.div>
-          )
+        )}
+
+        {step === "menu" && (
+          <m.div key="menu" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+            <h1 className="text-3xl font-extrabold tracking-[-0.03em] md:text-5xl">How will you show your menu?</h1>
+            <p className="mt-2 text-[0.9375rem] text-slate md:text-base">You can switch any time in the editor.</p>
+            <div className="mt-8 grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Menu style">
+              {menuOptions.map((o) => {
+                const on = menuMode === o.id;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setMenuMode(o.id)}
+                    className={cn("flex flex-col rounded-[1.75rem] border-2 bg-paper p-6 text-left transition-[border-color,transform] hover:-translate-y-0.5", on ? "border-ink" : "border-transparent hover:border-line")}
+                  >
+                    <span className="flex items-start justify-between gap-3">
+                      <span className={cn("grid size-12 place-items-center rounded-2xl transition-colors", on ? "bg-ink text-paper" : "bg-mist")}>
+                        <o.icon className="size-6" />
+                      </span>
+                      <span className={cn("grid size-6 place-items-center rounded-full border-2", on ? "border-ink bg-ink text-paper" : "border-line")}>{on && <Check className="size-3.5" strokeWidth={3} />}</span>
+                    </span>
+                    <span className="mt-5 text-xl font-bold">{o.title}</span>
+                    <span className="mt-1 text-sm text-slate">{o.line}</span>
+                    <ul className="mt-4 space-y-1.5">
+                      {o.points.map((p) => (
+                        <li key={p} className="flex items-center gap-2 text-sm font-medium">
+                          <Check className="size-3.5 shrink-0" strokeWidth={3} /> {p}
+                        </li>
+                      ))}
+                    </ul>
+                  </button>
+                );
+              })}
+            </div>
+            <Nav onBack={back} onNext={next} />
+          </m.div>
+        )}
+
+        {step === "template" && draft && (
+          <m.div key="template" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+            <h1 className="text-3xl font-extrabold tracking-[-0.03em] md:text-5xl">Choose a template</h1>
+            <p className="mt-2 text-[0.9375rem] text-slate md:text-base">Colours, buttons and sections can all be changed next.</p>
+            <PresetPicker profile={draft} value={presetId} onPick={(p) => setPresetId(p.id)} className="mt-8" />
+            <Nav onBack={back} onNext={finish} nextLabel="Start editing" />
+          </m.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+function Nav({ onBack, onNext, nextDisabled, nextLabel = "Next" }: { onBack?: () => void; onNext: () => void; nextDisabled?: boolean; nextLabel?: string }) {
+  return (
+    <div className="sticky bottom-0 -mx-4 mt-8 flex items-center justify-between gap-3 bg-mist/90 px-4 py-4 backdrop-blur sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:backdrop-blur-none">
+      {onBack ? (
+        <Button variant="ghost" size="lg" onClick={onBack}>
+          <ArrowLeft className="size-4" /> Back
+        </Button>
+      ) : (
+        <span />
+      )}
+      <Button size="lg" onClick={onNext} disabled={nextDisabled}>
+        {nextLabel} <ArrowRight className="size-4" />
+      </Button>
     </div>
   );
 }

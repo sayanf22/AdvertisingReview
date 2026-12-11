@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, ImagePlus, Plus, Trash2, Upload, UtensilsCrossed, X } from "lucide-react";
 import { fileToDataUrl } from "@/lib/image";
 import { AnimatePresence, m } from "motion/react";
 import { useId, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea, inputClass } from "@/components/ui/field";
 import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
-import type { LinkKind, MenuCategory, Profile, ProfileLink, SectionId, SectionSettings } from "@/lib/types";
+import type { LinkKind, MenuCategory, MenuMode, Profile, ProfileLink, SectionId, SectionSettings } from "@/lib/types";
 
 type P = { profile: Profile; update: (p: Partial<Profile>) => void };
 
@@ -370,23 +370,136 @@ export function GalleryEditor({ profile, update }: P) {
   );
 }
 
+/** Switch between uploaded menu photos (default) and a dish list. Both are kept, so switching never loses work. */
+export function MenuModeToggle({ value, onChange }: { value: MenuMode; onChange: (m: MenuMode) => void }) {
+  const options: { id: MenuMode; title: string; line: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: "pages", title: "Menu photos", line: "Upload each page of your menu", icon: BookOpen },
+    { id: "dishes", title: "Dishes", line: "Dish names with photos", icon: UtensilsCrossed },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="How the menu is shown">
+      {options.map((o) => {
+        const on = value === o.id;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.id)}
+            className={cn("flex flex-col items-start gap-2 rounded-2xl border-2 p-3.5 text-left transition-colors", on ? "border-ink bg-ink text-paper" : "border-line bg-paper hover:border-steel")}
+          >
+            <span className={cn("grid size-9 place-items-center rounded-xl", on ? "bg-paper/15" : "bg-mist")}>
+              <o.icon className="size-4" />
+            </span>
+            <span className="text-sm font-bold">{o.title}</span>
+            <span className={cn("text-xs leading-snug", on ? "text-white/75" : "text-slate")}>{o.line}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function MenuEditor({ profile, update }: P) {
+  const mode: MenuMode = profile.menuMode ?? "pages";
+  return (
+    <div className="space-y-6">
+      <MenuModeToggle value={mode} onChange={(menuMode) => update({ menuMode })} />
+      {mode === "pages" ? <MenuPagesEditor profile={profile} update={update} /> : <DishesEditor profile={profile} update={update} />}
+      <ShowToggle profile={profile} update={update} id="menu" />
+    </div>
+  );
+}
+
+function MenuPagesEditor({ profile, update }: P) {
+  const pages = profile.menuPages ?? [];
+  const set = (next: typeof pages) => update({ menuPages: next });
+  const patch = (i: number, p: Partial<(typeof pages)[number]>) => set(pages.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= pages.length) return;
+    const next = [...pages];
+    [next[i], next[j]] = [next[j]!, next[i]!];
+    set(next);
+  };
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate">Add one photo per menu page, in order. Clear, straight photos read best. Up to 12 pages.</p>
+      <ul className="space-y-2.5">
+        {pages.map((p, i) => (
+          <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-mist p-2.5">
+            <span className="w-6 shrink-0 text-center text-xs font-bold text-slate tabular-nums">{i + 1}</span>
+            <PhotoPicker src={p.src} label={`menu page ${i + 1}`} maxSide={1600} onPick={(src) => patch(i, { src })} />
+            <input className={cn(inputClass, "h-11 min-w-0")} value={p.label} maxLength={30} placeholder={`Page ${i + 1}`} aria-label={`Page ${i + 1} name`} onChange={(e) => patch(i, { label: e.target.value })} />
+            <div className="flex shrink-0">
+              <IconBtn label="Move up" onClick={() => move(i, -1)} disabled={i === 0}>
+                <ArrowUp className="size-4" />
+              </IconBtn>
+              <IconBtn label="Remove page" onClick={() => set(pages.filter((_, k) => k !== i))}>
+                <Trash2 className="size-4" />
+              </IconBtn>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <AddMenuPage disabled={pages.length >= 12} onAdd={(src) => set([...pages, { id: `mp${Date.now()}`, label: `Page ${pages.length + 1}`, src }])} />
+    </div>
+  );
+}
+
+/** Big "add page" button that opens the file picker straight away. */
+function AddMenuPage({ disabled, onAdd }: { disabled: boolean; onAdd: (src: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={disabled || busy}
+        onClick={() => ref.current?.click()}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-steel bg-paper px-4 py-5 text-sm font-semibold transition-colors hover:border-ink disabled:opacity-50"
+      >
+        <ImagePlus className="size-5" /> {busy ? "Adding…" : disabled ? "12 pages added" : "Add menu page"}
+      </button>
+      <input
+        ref={ref}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          setBusy(true);
+          setError("");
+          try {
+            onAdd(await fileToDataUrl(f, 1600));
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not use that image.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+      {error && <p className="mt-2 text-xs font-semibold" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function DishesEditor({ profile, update }: P) {
   const menu = profile.menu ?? [];
   const setMenu = (next: MenuCategory[]) => update({ menu: next });
   const patchCat = (ci: number, p: Partial<MenuCategory>) => setMenu(menu.map((c, k) => (k === ci ? { ...c, ...p } : c)));
 
   return (
     <div className="space-y-5">
+      <p className="text-sm text-slate">Add a photo and name for each dish. Price is optional.</p>
       {menu.map((cat, ci) => (
         <div key={cat.id} className="rounded-3xl border border-line p-4">
           <div className="flex items-center gap-2">
-            <input
-              className={cn(inputClass, "font-bold")}
-              value={cat.title}
-              maxLength={30}
-              aria-label="Category name"
-              onChange={(e) => patchCat(ci, { title: e.target.value })}
-            />
+            <input className={cn(inputClass, "font-bold")} value={cat.title} maxLength={30} aria-label="Category name" onChange={(e) => patchCat(ci, { title: e.target.value })} />
             <IconBtn label="Remove category" onClick={() => setMenu(menu.filter((_, k) => k !== ci))}>
               <Trash2 className="size-4" />
             </IconBtn>
@@ -395,46 +508,31 @@ export function MenuEditor({ profile, update }: P) {
             {cat.items.map((it, ii) => {
               const patchItem = (p: Partial<typeof it>) => patchCat(ci, { items: cat.items.map((x, k) => (k === ii ? { ...x, ...p } : x)) });
               return (
-                <li key={it.id} className="rounded-2xl bg-mist p-3">
-                  <div className="grid grid-cols-[auto_1fr_5.5rem_auto] items-center gap-2">
-                    <PhotoPicker src={it.img} label="dish photo" maxSide={480} onPick={(img) => patchItem({ img })} />
-                    <input className={cn(inputClass, "h-10")} value={it.name} maxLength={40} placeholder="Dish" aria-label="Dish name" onChange={(e) => patchItem({ name: e.target.value })} />
-                    <input className={cn(inputClass, "h-10")} value={it.price} maxLength={10} placeholder="₹0" aria-label="Price" onChange={(e) => patchItem({ price: e.target.value })} />
-                    <IconBtn label="Remove dish" onClick={() => patchCat(ci, { items: cat.items.filter((_, k) => k !== ii) })}>
-                      <X className="size-4" />
-                    </IconBtn>
+                <li key={it.id} className="flex items-center gap-2.5 rounded-2xl bg-mist p-2.5">
+                  <PhotoPicker src={it.img} label="dish photo" maxSide={640} onPick={(img) => patchItem({ img })} />
+                  <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_6rem]">
+                    <input className={cn(inputClass, "h-10")} value={it.name} maxLength={40} placeholder="Dish name" aria-label="Dish name" onChange={(e) => patchItem({ name: e.target.value })} />
+                    <input className={cn(inputClass, "h-10")} value={it.price ?? ""} maxLength={10} placeholder="Price" aria-label="Price (optional)" onChange={(e) => patchItem({ price: e.target.value || undefined })} />
                   </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <input className={cn(inputClass, "h-10 flex-1")} value={it.desc ?? ""} maxLength={80} placeholder="Short description" aria-label="Description" onChange={(e) => patchItem({ desc: e.target.value })} />
-                    <div className="flex shrink-0 rounded-full bg-paper p-1" role="radiogroup" aria-label="Veg or non-veg">
-                      {[
-                        { v: true, label: "Veg", c: "#16a34a" },
-                        { v: false, label: "Non-veg", c: "#b91c1c" },
-                      ].map((o) => (
-                        <button
-                          key={o.label}
-                          type="button"
-                          role="radio"
-                          aria-checked={it.veg === o.v}
-                          onClick={() => patchItem({ veg: o.v })}
-                          className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", it.veg === o.v ? "bg-ink text-paper" : "text-graphite")}
-                        >
-                          <span className="size-2 rounded-full" style={{ background: o.c }} /> {o.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => patchItem({ veg: it.veg === true ? false : it.veg === false ? undefined : true })}
+                    aria-label={it.veg === undefined ? "Set veg or non-veg" : it.veg ? "Veg (tap to change)" : "Non-veg (tap to change)"}
+                    title="Veg / non-veg"
+                    className="grid size-9 shrink-0 place-items-center rounded-full bg-paper"
+                  >
+                    <span className="grid size-4 place-items-center rounded-[3px] border-[1.5px]" style={{ borderColor: it.veg === undefined ? "#c9c9c9" : it.veg ? "#16a34a" : "#b91c1c" }}>
+                      <span className="size-2 rounded-full" style={{ background: it.veg === undefined ? "transparent" : it.veg ? "#16a34a" : "#b91c1c" }} />
+                    </span>
+                  </button>
+                  <IconBtn label="Remove dish" onClick={() => patchCat(ci, { items: cat.items.filter((_, k) => k !== ii) })}>
+                    <X className="size-4" />
+                  </IconBtn>
                 </li>
               );
             })}
           </ul>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="mt-2"
-            disabled={cat.items.length >= 40}
-            onClick={() => patchCat(ci, { items: [...cat.items, { id: `i${Date.now()}`, name: "", price: "", veg: true }] })}
-          >
+          <Button size="sm" variant="ghost" className="mt-2" disabled={cat.items.length >= 60} onClick={() => patchCat(ci, { items: [...cat.items, { id: `i${Date.now()}`, name: "" }] })}>
             <Plus className="size-4" /> Add dish
           </Button>
         </div>
@@ -442,11 +540,9 @@ export function MenuEditor({ profile, update }: P) {
       <Button variant="secondary" className="w-full border-dashed" disabled={menu.length >= 15} onClick={() => setMenu([...menu, { id: `c${Date.now()}`, title: "New category", items: [] }])}>
         <Plus className="size-4" /> Add category
       </Button>
-      <ShowToggle profile={profile} update={update} id="menu" />
     </div>
   );
 }
-
 export function VehicleEditor({ profile, update }: P) {
   const v = profile.vehicle ?? { plate: "", model: "", messages: [] };
   const setMsgs = (messages: string[]) => update({ vehicle: { ...v, messages } });

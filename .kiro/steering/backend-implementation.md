@@ -1,0 +1,34 @@
+---
+inclusion: always
+---
+
+# Backend implementation guide (AdvertisingReview)
+
+The frontend in `web/` runs on demo data. When building the backend, implement these documents without waiting to be
+asked. They are the agreed plan:
+
+- QR claim, approval and permanent binding (primary, wins on conflicts):
+  #[[file:web/docs/qr-claim-implementation-plan.md]]
+- Platform security, analytics and API contract:
+  #[[file:web/docs/security-and-backend-flow.md]]
+
+## Fixed decisions
+
+- Stack: Next.js 16 (App Router, Node runtime) + PostgreSQL on the client's VPS behind Nginx. Drizzle ORM, Better Auth
+  (email OTP with `disableSignUp: true`, two-factor, passkey), `rate-limiter-flexible` (PostgreSQL store), zod, sharp,
+  pg-boss, Nodemailer with the client's SMTP, Cloudflare Turnstile.
+- Users sign up only through a **sold** QR + its setup code + an email code, then wait for owner approval.
+- After approval the QR is bound to the account permanently (database trigger). Only the owner's "replace damaged card"
+  retires a QR, and a retired QR is never reused.
+- On first sign-in the user picks a page type: QR Menu (view-only), Personal, Business or Gaadi Hatao.
+- QR scans (`/q/{id}`) and NFC taps (`/t/{id}`) are counted server-side with bot/prefetch filtering. Show a metric only
+  if it is counted accurately; label approximate ones.
+- Owner console stays at `OWNER_BASE` (`/ar-hq`), returns 404 without an owner session, and needs password + TOTP or
+  passkey.
+
+## How to work
+
+- Replace the demo modules in `web/src/lib` (`accounts.ts`, `draft.ts`, `analytics.ts`, `codes.ts`, `session.ts`) with
+  server calls of the same shape, so screens do not change.
+- Follow the build order and the security test list in the plan. Each phase ends with its check.
+- Security rules in `security-first.md` apply to every task.

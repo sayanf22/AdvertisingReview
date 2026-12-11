@@ -1,0 +1,25 @@
+# Client documents (quotation, agreement) are confidential: never commit them
+*.pdf
+*.docx
+
+# Dependencies and builds
+node_modules/
+.next/
+out/
+build/
+coverage/
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local tooling
+.DS_Store
+Thumbs.db
+*.log
+.vercel
+.turbo
+*.tsbuildinfo

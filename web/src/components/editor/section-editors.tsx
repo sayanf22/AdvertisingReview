@@ -1,0 +1,494 @@
+"use client";
+
+import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2, Upload, X } from "lucide-react";
+import { fileToDataUrl } from "@/lib/image";
+import { AnimatePresence, m } from "motion/react";
+import { useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Textarea, inputClass } from "@/components/ui/field";
+import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
+import { cn } from "@/lib/cn";
+import type { LinkKind, MenuCategory, Profile, ProfileLink, SectionId, SectionSettings } from "@/lib/types";
+
+type P = { profile: Profile; update: (p: Partial<Profile>) => void };
+
+const subtitleLabel = { business: "Category", personal: "Role", menu: "Cuisine", vehicle: "Car model" } as const;
+
+/* ---------- section settings ---------- */
+
+export function useSection(profile: Profile, update: P["update"], id: SectionId) {
+  const s = profile.sections?.[id] ?? {};
+  const set = (patch: SectionSettings) => update({ sections: { ...profile.sections, [id]: { ...s, ...patch } } });
+  return { s, set };
+}
+
+function Segmented<T extends string | number>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="grid gap-1 rounded-full bg-mist p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0,1fr))` }} role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={String(o.id)}
+          type="button"
+          role="radio"
+          aria-checked={value === o.id}
+          onClick={() => onChange(o.id)}
+          className={cn("h-9 rounded-full text-sm font-semibold transition-colors", value === o.id ? "bg-ink text-paper" : "text-graphite hover:text-ink")}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SectionStyle({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold">{title}</p>
+      {children}
+    </div>
+  );
+}
+
+export function ShowToggle({ profile, update, id }: P & { id: SectionId }) {
+  const { s, set } = useSection(profile, update, id);
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-mist px-4 py-3">
+      <span className="text-sm font-semibold">Show this section</span>
+      <span className="relative inline-flex">
+        <input type="checkbox" checked={!s.hidden} onChange={(e) => set({ hidden: !e.target.checked })} className="peer sr-only" />
+        <span className="h-6 w-11 rounded-full bg-steel transition-colors peer-checked:bg-ink" />
+        <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-paper shadow transition-transform peer-checked:translate-x-5" />
+      </span>
+    </label>
+  );
+}
+
+/* ---------- editors ---------- */
+
+export function HeaderEditor({ profile, update }: P) {
+  const id = useId();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [fileError, setFileError] = useState("");
+  const { s, set } = useSection(profile, update, "header");
+  const vehicle = profile.kind === "vehicle";
+
+  const onFile = async (file?: File) => {
+    setFileError("");
+    if (!file) return;
+    try {
+      update({ logoUrl: await fileToDataUrl(file, 480) });
+    } catch (e) {
+      setFileError(e instanceof Error ? e.message : "Could not use that image.");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {!vehicle && (
+        <div className="flex items-center gap-5 rounded-3xl border border-dashed border-steel p-5">
+          <span className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-full bg-mist text-xl font-bold">
+            {profile.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={profile.logoUrl} alt="Logo preview" className="size-full object-cover" />
+            ) : (
+              profile.initials || <Upload className="size-6" />
+            )}
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">{profile.kind === "personal" ? "Photo" : "Logo"}</p>
+            <p className="mt-0.5 text-xs text-slate">PNG, JPG or WebP, up to 2 MB</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
+                <Upload className="size-4" /> Upload
+              </Button>
+              {profile.logoUrl && (
+                <Button size="sm" variant="ghost" onClick={() => update({ logoUrl: undefined })}>
+                  Remove
+                </Button>
+              )}
+            </div>
+            {fileError && <p className="mt-2 text-xs font-semibold" role="alert">{fileError}</p>}
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        {!vehicle && (
+          <Field label={profile.kind === "personal" ? "Your name" : "Name"} htmlFor={`${id}-n`} className="sm:col-span-2">
+            <Input id={`${id}-n`} value={profile.name} maxLength={50} onChange={(e) => update({ name: e.target.value })} />
+          </Field>
+        )}
+        {vehicle ? (
+          <>
+            <Field label="Number plate" htmlFor={`${id}-pl`}>
+              <Input
+                id={`${id}-pl`}
+                value={profile.vehicle?.plate ?? ""}
+                maxLength={16}
+                className="font-mono uppercase"
+                onChange={(e) => update({ vehicle: { ...profile.vehicle!, plate: e.target.value.toUpperCase() } })}
+              />
+            </Field>
+            <Field label="Car model" htmlFor={`${id}-md`}>
+              <Input id={`${id}-md`} value={profile.vehicle?.model ?? ""} maxLength={40} onChange={(e) => update({ vehicle: { ...profile.vehicle!, model: e.target.value } })} />
+            </Field>
+          </>
+        ) : (
+          <Field label={subtitleLabel[profile.kind]} htmlFor={`${id}-c`}>
+            <Input id={`${id}-c`} value={profile.category} maxLength={40} onChange={(e) => update({ category: e.target.value })} />
+          </Field>
+        )}
+        <Field label={profile.kind === "menu" ? "Menu label" : "Tagline"} htmlFor={`${id}-t`} className={vehicle ? "sm:col-span-2" : ""}>
+          <Input id={`${id}-t`} value={profile.tagline} maxLength={60} onChange={(e) => update({ tagline: e.target.value })} />
+        </Field>
+      </div>
+
+      {!vehicle && (
+        <SectionStyle title="Alignment">
+          <Segmented
+            label="Header alignment"
+            value={s.align ?? (profile.template === "showcase" || profile.template === "glow" || profile.template === "menu-cards" ? "left" : "center")}
+            options={[
+              { id: "left", label: "Left" },
+              { id: "center", label: "Centre" },
+            ]}
+            onChange={(align) => set({ align })}
+          />
+        </SectionStyle>
+      )}
+    </div>
+  );
+}
+
+export function AboutEditor({ profile, update }: P) {
+  const id = useId();
+  const { s, set } = useSection(profile, update, "about");
+  const vehicle = profile.kind === "vehicle";
+  return (
+    <div className="space-y-6">
+      <Field label={vehicle ? "Note" : "About"} htmlFor={`${id}-a`} hint={`${profile.about.length}/240`}>
+        <Textarea id={`${id}-a`} value={profile.about} maxLength={240} onChange={(e) => update({ about: e.target.value })} />
+      </Field>
+      {!vehicle && (
+        <>
+          <SectionStyle title="Box style">
+            <Segmented
+              label="About style"
+              value={s.tone ?? "card"}
+              options={[
+                { id: "plain", label: "Plain" },
+                { id: "card", label: "Card" },
+                { id: "accent", label: "Colour" },
+              ]}
+              onChange={(tone) => set({ tone })}
+            />
+          </SectionStyle>
+          <SectionStyle title="Alignment">
+            <Segmented
+              label="About alignment"
+              value={s.align ?? "left"}
+              options={[
+                { id: "left", label: "Left" },
+                { id: "center", label: "Centre" },
+              ]}
+              onChange={(align) => set({ align })}
+            />
+          </SectionStyle>
+        </>
+      )}
+      <ShowToggle profile={profile} update={update} id="about" />
+    </div>
+  );
+}
+
+const kinds = Object.keys(linkKindLabel) as LinkKind[];
+
+export function LinksEditor({ profile, update }: P) {
+  const { s, set } = useSection(profile, update, "links");
+  const setLinks = (links: ProfileLink[]) => update({ links });
+  const patch = (i: number, p: Partial<ProfileLink>) => setLinks(profile.links.map((l, k) => (k === i ? { ...l, ...p } : l)));
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= profile.links.length) return;
+    const next = [...profile.links];
+    [next[i], next[j]] = [next[j]!, next[i]!];
+    setLinks(next);
+  };
+  const columnsSupported = profile.template === "centred" || profile.template === "hero-grid";
+
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-slate">The first button is the main one.</p>
+      <ul className="space-y-3">
+        <AnimatePresence initial={false}>
+          {profile.links.map((link, i) => (
+            <m.li key={link.id} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+              <div className={cn("rounded-3xl border p-4", i === 0 ? "border-ink" : "border-line")}>
+                <div className="flex items-center gap-3">
+                  <span className={cn("grid size-10 shrink-0 place-items-center rounded-full", i === 0 ? "bg-ink text-paper" : "bg-mist")}>
+                    <LinkIcon kind={link.kind} className="size-4" />
+                  </span>
+                  <select
+                    value={link.kind}
+                    onChange={(e) => {
+                      const kind = e.target.value as LinkKind;
+                      patch(i, { kind, label: link.label || linkKindLabel[kind] });
+                    }}
+                    aria-label="Button type"
+                    className="h-10 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-mist px-4 text-sm font-semibold outline-none focus:ring-2 focus:ring-ink"
+                  >
+                    {kinds.map((k) => (
+                      <option key={k} value={k}>
+                        {linkKindLabel[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex shrink-0 items-center">
+                    <IconBtn label="Move up" onClick={() => move(i, -1)} disabled={i === 0}>
+                      <ArrowUp className="size-4" />
+                    </IconBtn>
+                    <IconBtn label="Move down" onClick={() => move(i, 1)} disabled={i === profile.links.length - 1}>
+                      <ArrowDown className="size-4" />
+                    </IconBtn>
+                    <IconBtn label="Remove" onClick={() => setLinks(profile.links.filter((_, k) => k !== i))}>
+                      <Trash2 className="size-4" />
+                    </IconBtn>
+                  </div>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1.4fr]">
+                  <input className={inputClass} value={link.label} maxLength={40} placeholder="Button text" aria-label="Button text" onChange={(e) => patch(i, { label: e.target.value })} />
+                  <input
+                    className={inputClass}
+                    value={link.url === "#" ? "" : link.url}
+                    maxLength={300}
+                    placeholder={link.kind === "whatsapp" || link.kind === "phone" ? "Phone number" : link.kind === "email" ? "Email address" : "https://"}
+                    aria-label="Link"
+                    onChange={(e) => patch(i, { url: e.target.value })}
+                  />
+                </div>
+              </div>
+            </m.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+      <Button
+        variant="secondary"
+        className="w-full border-dashed"
+        disabled={profile.links.length >= 12}
+        onClick={() => setLinks([...profile.links, { id: `n${Date.now()}`, kind: "link", label: "", url: "" }])}
+      >
+        <Plus className="size-4" /> Add button
+      </Button>
+      {columnsSupported && (
+        <SectionStyle title="Layout">
+          <Segmented
+            label="Button layout"
+            value={s.columns ?? (profile.template === "hero-grid" ? 2 : 1)}
+            options={[
+              { id: 1, label: "List" },
+              { id: 2, label: "Two columns" },
+            ]}
+            onChange={(columns) => set({ columns })}
+          />
+        </SectionStyle>
+      )}
+      <ShowToggle profile={profile} update={update} id="links" />
+    </div>
+  );
+}
+
+/** Small image picker used for photos and dishes. */
+export function PhotoPicker({ src, onPick, label, maxSide = 1080 }: { src?: string; onPick: (src?: string) => void; label: string; maxSide?: number }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  return (
+    <span className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => ref.current?.click()}
+        aria-label={src ? `Change ${label}` : `Add ${label}`}
+        title={src ? "Change photo" : "Add photo"}
+        className="grid size-12 place-items-center overflow-hidden rounded-xl bg-paper ring-1 ring-line transition-shadow hover:ring-ink"
+      >
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt="" className="size-full object-cover" />
+        ) : (
+          <ImagePlus className="size-4 text-slate" />
+        )}
+      </button>
+      {src && (
+        <button type="button" onClick={() => onPick(undefined)} aria-label={`Remove ${label}`} className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink text-paper">
+          <X className="size-3" />
+        </button>
+      )}
+      <input
+        ref={ref}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            setError("");
+            onPick(await fileToDataUrl(f, maxSide));
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not use that image.");
+          }
+        }}
+      />
+      {error && <span className="absolute top-full left-0 mt-1 w-48 text-[11px] font-semibold" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+export function GalleryEditor({ profile, update }: P) {
+  const g = profile.gallery;
+  const patch = (i: number, p: Partial<(typeof g)[number]>) => update({ gallery: g.map((x, k) => (k === i ? { ...x, ...p } : x)) });
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-slate">Add up to 8 photos. Tap the square to upload.</p>
+      <ul className="space-y-2.5">
+        {g.map((item, i) => (
+          <li key={item.id} className="flex items-center gap-3 rounded-2xl bg-mist p-2.5">
+            <PhotoPicker src={item.src} label={`photo ${i + 1}`} onPick={(src) => patch(i, { src })} />
+            <input className={cn(inputClass, "h-11")} value={item.label} maxLength={30} placeholder="Caption" aria-label={`Photo ${i + 1} caption`} onChange={(e) => patch(i, { label: e.target.value })} />
+            <IconBtn label="Remove photo" onClick={() => update({ gallery: g.filter((_, k) => k !== i) })}>
+              <Trash2 className="size-4" />
+            </IconBtn>
+          </li>
+        ))}
+      </ul>
+      <Button variant="secondary" className="w-full border-dashed" disabled={g.length >= 8} onClick={() => update({ gallery: [...g, { id: `g${Date.now()}`, label: `Photo ${g.length + 1}` }] })}>
+        <Plus className="size-4" /> Add photo
+      </Button>
+      <ShowToggle profile={profile} update={update} id="gallery" />
+    </div>
+  );
+}
+
+export function MenuEditor({ profile, update }: P) {
+  const menu = profile.menu ?? [];
+  const setMenu = (next: MenuCategory[]) => update({ menu: next });
+  const patchCat = (ci: number, p: Partial<MenuCategory>) => setMenu(menu.map((c, k) => (k === ci ? { ...c, ...p } : c)));
+
+  return (
+    <div className="space-y-5">
+      {menu.map((cat, ci) => (
+        <div key={cat.id} className="rounded-3xl border border-line p-4">
+          <div className="flex items-center gap-2">
+            <input
+              className={cn(inputClass, "font-bold")}
+              value={cat.title}
+              maxLength={30}
+              aria-label="Category name"
+              onChange={(e) => patchCat(ci, { title: e.target.value })}
+            />
+            <IconBtn label="Remove category" onClick={() => setMenu(menu.filter((_, k) => k !== ci))}>
+              <Trash2 className="size-4" />
+            </IconBtn>
+          </div>
+          <ul className="mt-3 space-y-2">
+            {cat.items.map((it, ii) => {
+              const patchItem = (p: Partial<typeof it>) => patchCat(ci, { items: cat.items.map((x, k) => (k === ii ? { ...x, ...p } : x)) });
+              return (
+                <li key={it.id} className="rounded-2xl bg-mist p-3">
+                  <div className="grid grid-cols-[auto_1fr_5.5rem_auto] items-center gap-2">
+                    <PhotoPicker src={it.img} label="dish photo" maxSide={480} onPick={(img) => patchItem({ img })} />
+                    <input className={cn(inputClass, "h-10")} value={it.name} maxLength={40} placeholder="Dish" aria-label="Dish name" onChange={(e) => patchItem({ name: e.target.value })} />
+                    <input className={cn(inputClass, "h-10")} value={it.price} maxLength={10} placeholder="₹0" aria-label="Price" onChange={(e) => patchItem({ price: e.target.value })} />
+                    <IconBtn label="Remove dish" onClick={() => patchCat(ci, { items: cat.items.filter((_, k) => k !== ii) })}>
+                      <X className="size-4" />
+                    </IconBtn>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input className={cn(inputClass, "h-10 flex-1")} value={it.desc ?? ""} maxLength={80} placeholder="Short description" aria-label="Description" onChange={(e) => patchItem({ desc: e.target.value })} />
+                    <div className="flex shrink-0 rounded-full bg-paper p-1" role="radiogroup" aria-label="Veg or non-veg">
+                      {[
+                        { v: true, label: "Veg", c: "#16a34a" },
+                        { v: false, label: "Non-veg", c: "#b91c1c" },
+                      ].map((o) => (
+                        <button
+                          key={o.label}
+                          type="button"
+                          role="radio"
+                          aria-checked={it.veg === o.v}
+                          onClick={() => patchItem({ veg: o.v })}
+                          className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", it.veg === o.v ? "bg-ink text-paper" : "text-graphite")}
+                        >
+                          <span className="size-2 rounded-full" style={{ background: o.c }} /> {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="mt-2"
+            disabled={cat.items.length >= 40}
+            onClick={() => patchCat(ci, { items: [...cat.items, { id: `i${Date.now()}`, name: "", price: "", veg: true }] })}
+          >
+            <Plus className="size-4" /> Add dish
+          </Button>
+        </div>
+      ))}
+      <Button variant="secondary" className="w-full border-dashed" disabled={menu.length >= 15} onClick={() => setMenu([...menu, { id: `c${Date.now()}`, title: "New category", items: [] }])}>
+        <Plus className="size-4" /> Add category
+      </Button>
+      <ShowToggle profile={profile} update={update} id="menu" />
+    </div>
+  );
+}
+
+export function VehicleEditor({ profile, update }: P) {
+  const v = profile.vehicle ?? { plate: "", model: "", messages: [] };
+  const setMsgs = (messages: string[]) => update({ vehicle: { ...v, messages } });
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-slate">Messages people can send you with one tap. Your phone number is never shown.</p>
+      <ul className="space-y-2">
+        {v.messages.map((msg, i) => (
+          <li key={i} className="flex items-center gap-2">
+            <input className={inputClass} value={msg} maxLength={40} aria-label={`Alert ${i + 1}`} onChange={(e) => setMsgs(v.messages.map((x, k) => (k === i ? e.target.value : x)))} />
+            <IconBtn label="Remove alert" onClick={() => setMsgs(v.messages.filter((_, k) => k !== i))}>
+              <X className="size-4" />
+            </IconBtn>
+          </li>
+        ))}
+      </ul>
+      <Button variant="secondary" className="w-full border-dashed" disabled={v.messages.length >= 6} onClick={() => setMsgs([...v.messages, "New alert"])}>
+        <Plus className="size-4" /> Add alert
+      </Button>
+    </div>
+  );
+}
+
+function IconBtn({ label, children, ...rest }: { label: string; children: React.ReactNode } & React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="grid size-9 shrink-0 place-items-center rounded-full text-graphite transition-colors hover:bg-paper hover:text-ink disabled:opacity-30"
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+export const sectionEditors: Record<SectionId, React.ComponentType<P>> = {
+  header: HeaderEditor,
+  about: AboutEditor,
+  links: LinksEditor,
+  gallery: GalleryEditor,
+  menu: MenuEditor,
+  vehicle: VehicleEditor,
+};

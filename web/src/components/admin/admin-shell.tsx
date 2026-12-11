@@ -1,0 +1,153 @@
+"use client";
+
+import { Boxes, Building2, LayoutDashboard, LogOut, PackageCheck, QrCode, ShieldCheck, Users } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Logo } from "@/components/ui/logo";
+import { useAccounts } from "@/lib/accounts";
+import { OWNER_BASE } from "@/lib/brand";
+import { cn } from "@/lib/cn";
+import { endOwnerSession, getOwnerEmail } from "@/lib/session";
+
+const nav = [
+  { href: OWNER_BASE, label: "Overview", icon: LayoutDashboard },
+  { href: `${OWNER_BASE}/sell`, label: "Sell", icon: PackageCheck },
+  { href: `${OWNER_BASE}/users`, label: "Users", icon: Users },
+  { href: `${OWNER_BASE}/batches`, label: "Batches", icon: Boxes },
+  { href: `${OWNER_BASE}/codes`, label: "Codes", icon: QrCode },
+  { href: `${OWNER_BASE}/businesses`, label: "Businesses", icon: Building2 },
+];
+
+export function AdminShell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const router = useRouter();
+  const { accounts } = useAccounts();
+  const pending = accounts.filter((a) => a.status === "pending").length;
+  const [email, setEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read session cookie after mount
+    setEmail(getOwnerEmail());
+  }, []);
+
+  const isActive = (href: string) => (href === OWNER_BASE ? path === OWNER_BASE : path.startsWith(href));
+
+  const signOut = () => {
+    endOwnerSession();
+    router.replace(`${OWNER_BASE}/login`);
+  };
+
+  const Badge = ({ on }: { on: boolean }) =>
+    pending > 0 ? (
+      <span
+        className={cn(
+          "ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[0.6875rem] font-bold tabular-nums",
+          on ? "bg-paper text-ink" : "bg-ink text-paper",
+        )}
+      >
+        {pending}
+      </span>
+    ) : null;
+
+  return (
+    <div className="flex min-h-dvh bg-mist">
+      <aside className="no-print sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-paper p-5 lg:flex xl:w-72">
+        <Logo href={OWNER_BASE} className="px-2" />
+        <p className="mt-3 inline-flex items-center gap-1.5 self-start rounded-full bg-ink px-2.5 py-1 text-[0.6875rem] font-semibold text-paper">
+          <ShieldCheck className="size-3.5" /> Owner console
+        </p>
+        <nav className="mt-8 space-y-1" aria-label="Owner">
+          {nav.map((n) => {
+            const on = isActive(n.href);
+            return (
+              <Link
+                key={n.href}
+                href={n.href}
+                className={cn(
+                  "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors",
+                  on ? "bg-ink text-paper" : "text-graphite hover:bg-mist hover:text-ink",
+                )}
+              >
+                <n.icon className="size-[1.1rem]" />
+                {n.label}
+                {n.label === "Users" && <Badge on={on} />}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="mt-auto flex items-center gap-3 rounded-2xl border border-line p-3">
+          <span className="grid size-9 place-items-center rounded-full bg-ink text-xs font-bold text-paper">OW</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">Owner</span>
+            <span className="block truncate text-xs text-slate">{email ?? "Signed in"}</span>
+          </span>
+          <button
+            type="button"
+            onClick={signOut}
+            aria-label="Sign out"
+            title="Sign out"
+            className="grid size-9 place-items-center rounded-full text-graphite hover:bg-mist hover:text-ink"
+          >
+            <LogOut className="size-4" />
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-paper/90 px-4 backdrop-blur lg:hidden">
+          <Logo href={OWNER_BASE} />
+          <button type="button" onClick={signOut} aria-label="Sign out" className="grid size-10 shrink-0 place-items-center rounded-full border border-line">
+            <LogOut className="size-4" />
+          </button>
+        </header>
+        <main className="flex-1 px-4 py-6 pb-28 sm:px-6 md:py-10 lg:px-10 lg:pb-12 xl:px-14">{children}</main>
+      </div>
+
+      <nav
+        className="no-print fixed inset-x-2 bottom-2 z-40 grid grid-cols-6 rounded-2xl border border-line bg-paper/95 p-1 shadow-lg backdrop-blur lg:hidden"
+        aria-label="Owner mobile"
+      >
+        {nav.map((n) => {
+          const on = isActive(n.href);
+          return (
+            <Link
+              key={n.href}
+              href={n.href}
+              className={cn(
+                "relative flex flex-col items-center gap-1 rounded-xl py-2 text-[0.625rem] font-semibold transition-colors",
+                on ? "bg-ink text-paper" : "text-graphite",
+              )}
+            >
+              <n.icon className="size-[1.05rem]" />
+              {n.label}
+              {n.label === "Users" && pending > 0 && (
+                <span className="absolute top-1 right-[22%] size-2 rounded-full bg-ink ring-2 ring-paper" />
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
+
+export function PageHead({
+  title,
+  line,
+  children,
+}: {
+  title: string;
+  line?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="no-print mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between md:mb-10">
+      <div>
+        <h1 className="text-3xl font-extrabold tracking-[-0.03em] md:text-4xl">{title}</h1>
+        {line && <p className="mt-1.5 text-[0.9375rem] text-slate">{line}</p>}
+      </div>
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+    </div>
+  );
+}

@@ -1,0 +1,96 @@
+"use client";
+
+import { LogOut, Repeat, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { updateAccount } from "@/lib/accounts";
+import { formatDate } from "@/lib/admin-store";
+import { endUserSession } from "@/lib/session";
+import { pageKinds } from "@/lib/templates";
+import { DashPage, useDashboard } from "./dashboard-shell";
+import { KindIcon } from "./kind-icon";
+
+export function AccountPanel() {
+  const { email, account, refresh } = useDashboard();
+  const router = useRouter();
+  const [confirm, setConfirm] = useState(false);
+  const kind = pageKinds.find((k) => k.id === account.kind);
+
+  const rows = [
+    ["Name", account.ownerName],
+    ["Business", account.businessName],
+    ["Login email", email],
+    ["QR", account.qrId ?? "Not linked"],
+    ["Member since", formatDate(account.createdAt)],
+  ];
+
+  return (
+    <DashPage title="Account" line="Your login and page details.">
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <section className="rounded-[2rem] bg-paper p-6 md:p-8">
+          <dl className="divide-y divide-line">
+            {rows.map(([k, v]) => (
+              <div key={k} className="flex flex-col gap-1 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                <dt className="text-sm font-semibold text-slate">{k}</dt>
+                <dd className="truncate text-[0.9375rem] font-semibold">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-6 rounded-2xl bg-mist px-4 py-3 text-sm text-graphite">To change your login email, ask the owner.</p>
+        </section>
+
+        <div className="grid gap-4">
+          <section className="rounded-[2rem] bg-paper p-6 md:p-8">
+            <p className="text-sm font-semibold text-slate">Page type</p>
+            <p className="mt-2 inline-flex items-center gap-2.5 text-lg font-bold">
+              {account.kind && <KindIcon kind={account.kind} className="size-5" />} {kind?.name}
+            </p>
+            {confirm ? (
+              <div className="mt-5 rounded-2xl bg-mist p-4">
+                <p className="text-sm font-semibold">Start again with a new type? Your current page draft is replaced.</p>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      updateAccount(email, { kind: undefined });
+                      refresh();
+                      router.replace("/dashboard/start");
+                    }}
+                  >
+                    Yes, change
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => setConfirm(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" size="sm" className="mt-5" onClick={() => setConfirm(true)}>
+                <Repeat className="size-4" /> Change page type
+              </Button>
+            )}
+          </section>
+
+          <section className="flex flex-col rounded-[2rem] bg-paper p-6 md:p-8">
+            <span className="grid size-11 place-items-center rounded-full bg-ink text-paper">
+              <ShieldCheck className="size-5" />
+            </span>
+            <p className="mt-5 text-base font-bold">Sign-in</p>
+            <p className="mt-1 text-sm text-slate">A one-time code is emailed each time you sign in.</p>
+            <Button
+              variant="secondary"
+              className="mt-6 w-full"
+              onClick={() => {
+                endUserSession();
+                router.replace("/login");
+              }}
+            >
+              <LogOut className="size-4" /> Sign out
+            </Button>
+          </section>
+        </div>
+      </div>
+    </DashPage>
+  );
+}

@@ -1,0 +1,145 @@
+/** The four page types a user picks on first sign-in. */
+export type ProfileKind = "menu" | "personal" | "business" | "vehicle";
+
+export type LayoutId =
+  | "centred"
+  | "hero-grid"
+  | "showcase"
+  | "glow"
+  | "menu-list"
+  | "menu-cards"
+  | "vehicle-sign"
+  | "vehicle-plate";
+
+export type LinkKind =
+  | "whatsapp"
+  | "instagram"
+  | "website"
+  | "maps"
+  | "phone"
+  | "email"
+  | "reviews"
+  | "link";
+
+export type ProfileLink = {
+  id: string;
+  kind: LinkKind;
+  label: string;
+  url: string;
+};
+
+export type ButtonStyle = "outline" | "soft" | "solid";
+
+/** Everything a user can customise on their page. Sliders are 0 to 100. */
+export type ProfileStyle = {
+  /* background */
+  bgType: "solid" | "gradient" | "image";
+  background: string;
+  gradientTo: string;
+  gradientAngle: number;
+  /** Resized data URL (demo) or uploaded file URL (backend). */
+  bgImage?: string;
+  /** How much of the background colour sits over the image, 0 to 80. */
+  overlay: number;
+  /* text */
+  /** Undefined = pick black or white automatically. */
+  textColor?: string;
+  headingSize: number;
+  /* logo */
+  avatarShape: "circle" | "rounded" | "square";
+  avatarSize: number;
+  /* buttons */
+  accent: string;
+  buttonSize: number;
+  radius: number;
+  buttonStyle: ButtonStyle;
+  buttonBorder: number;
+  buttonShadow: "none" | "soft" | "lifted";
+  buttonAlign: "left" | "center";
+  showIcons: boolean;
+  /* layout */
+  spacing: number;
+  animate: boolean;
+};
+
+export type SectionId = "header" | "about" | "links" | "gallery" | "menu" | "vehicle";
+
+/** Per-section settings, edited by tapping a section in the preview. */
+export type SectionSettings = {
+  hidden?: boolean;
+  align?: "left" | "center";
+  tone?: "plain" | "card" | "accent";
+  columns?: 1 | 2;
+};
+
+export type GalleryItem = { id: string; label: string; src?: string };
+
+export type MenuItem = { id: string; name: string; price: string; desc?: string; veg?: boolean; img?: string };
+export type MenuCategory = { id: string; title: string; items: MenuItem[] };
+
+export type VehicleInfo = {
+  plate: string;
+  model: string;
+  /** Preset alerts a passer-by can send to the owner. */
+  messages: string[];
+};
+
+export type Profile = {
+  kind: ProfileKind;
+  slug: string;
+  name: string;
+  /** Category, role, cuisine or car model, depending on the page type. */
+  category: string;
+  tagline: string;
+  about: string;
+  initials: string;
+  logoUrl?: string;
+  template: LayoutId;
+  /** Premade template id this page started from. */
+  preset?: string;
+  style: ProfileStyle;
+  links: ProfileLink[];
+  gallery: GalleryItem[];
+  sections: Partial<Record<SectionId, SectionSettings>>;
+  menu?: MenuCategory[];
+  vehicle?: VehicleInfo;
+};
+
+/**
+ * QR lifecycle (see docs/qr-claim-implementation-plan.md section 2).
+ * Only `sold` codes can be claimed. `active` codes are bound to one account forever.
+ */
+export type CodeStatus = "in_stock" | "sold" | "claim_pending" | "active" | "held" | "retired";
+
+export type QrCode = {
+  id: string;
+  batchId: string;
+  /** Demo only. In production setup codes exist only in the one-time print file. */
+  setupCode: string;
+  status: CodeStatus;
+  businessSlug?: string;
+};
+
+export type Batch = {
+  id: string;
+  name: string;
+  count: number;
+  createdAt: string;
+};
+
+export type AccountStatus = "approved" | "pending" | "suspended" | "rejected";
+
+export type Account = {
+  email: string;
+  ownerName: string;
+  businessName: string;
+  phone?: string;
+  businessSlug?: string;
+  qrId?: string;
+  /** Chosen on first sign-in. Missing = onboarding not done yet. */
+  kind?: ProfileKind;
+  status: AccountStatus;
+  /** "owner" = created by the owner, "request" = claimed a QR and waits for approval */
+  source: "owner" | "request";
+  createdAt: string;
+};

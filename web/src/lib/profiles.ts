@@ -1,0 +1,210 @@
+import { withDefaults } from "./style";
+import { getPreset } from "./templates";
+import type { GalleryItem, Profile, ProfileKind } from "./types";
+
+function make(
+  p: Omit<Profile, "style" | "template" | "sections" | "gallery"> & { preset: string; sections?: Profile["sections"]; gallery: string[] },
+): Profile {
+  const preset = getPreset(p.preset)!;
+  return {
+    sections: {},
+    ...p,
+    gallery: p.gallery.map((label, i) => ({ id: `g${i}`, label })),
+    template: preset.layout,
+    style: { ...preset.style },
+  };
+}
+
+/** Brings older saved drafts up to the current shape. */
+export function normalizeProfile(p: Profile): Profile {
+  const gallery = (p.gallery as Array<GalleryItem | string>).map((g, i) => (typeof g === "string" ? { id: `g${i}`, label: g } : g));
+  const template = (p.template as string) === "stream" ? "glow" : p.template;
+  return { ...p, template, gallery, sections: p.sections ?? {}, style: withDefaults(p.style) };
+}
+
+const sampleMenu: Profile["menu"] = [
+  {
+    id: "c1",
+    title: "Starters",
+    items: [
+      { id: "i1", name: "Paneer Tikka", price: "₹240", desc: "Char-grilled cottage cheese, mint chutney", veg: true },
+      { id: "i2", name: "Chicken Seekh", price: "₹290", desc: "Minced chicken skewers", veg: false },
+      { id: "i3", name: "Hara Bhara Kebab", price: "₹210", desc: "Spinach and pea patties", veg: true },
+    ],
+  },
+  {
+    id: "c2",
+    title: "Mains",
+    items: [
+      { id: "i4", name: "Dal Makhani", price: "₹260", desc: "Slow-cooked black lentils", veg: true },
+      { id: "i5", name: "Butter Chicken", price: "₹340", desc: "Tomato and butter gravy", veg: false },
+      { id: "i6", name: "Veg Biryani", price: "₹280", desc: "Basmati rice, whole spices", veg: true },
+    ],
+  },
+  {
+    id: "c3",
+    title: "Drinks",
+    items: [
+      { id: "i7", name: "Masala Chai", price: "₹60", veg: true },
+      { id: "i8", name: "Sweet Lassi", price: "₹90", veg: true },
+    ],
+  },
+];
+
+/** Sample pages used to demo the templates. Not real client data. */
+export const profiles: Profile[] = [
+  make({
+    kind: "business",
+    preset: "b-classic",
+    slug: "mehra-sweets",
+    name: "Mehra Sweets",
+    category: "Sweet shop",
+    tagline: "Fresh mithai, every morning.",
+    about: "A family sweet shop for classic mithai, namkeen and festive boxes. Order ahead on WhatsApp.",
+    initials: "MS",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Order on WhatsApp", url: "#" },
+      { id: "l2", kind: "instagram", label: "Instagram", url: "#" },
+      { id: "l3", kind: "maps", label: "Find the shop", url: "#" },
+      { id: "l4", kind: "phone", label: "Call us", url: "#" },
+    ],
+    gallery: ["Counter", "Festive boxes", "Namkeen"],
+  }),
+  make({
+    kind: "business",
+    preset: "b-grid",
+    slug: "urban-cuts",
+    name: "Urban Cuts",
+    category: "Salon",
+    tagline: "Cuts, colour and grooming.",
+    about: "A neighbourhood salon for haircuts, colour and grooming. Book a slot on WhatsApp or drop by.",
+    initials: "UC",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Book on WhatsApp", url: "#" },
+      { id: "l2", kind: "instagram", label: "Instagram", url: "#" },
+      { id: "l3", kind: "website", label: "Website", url: "#" },
+      { id: "l4", kind: "maps", label: "Directions", url: "#" },
+      { id: "l5", kind: "phone", label: "Call", url: "#" },
+    ],
+    gallery: ["Studio", "Styling", "Colour bar"],
+  }),
+  make({
+    kind: "business",
+    preset: "b-gallery",
+    slug: "green-leaf-cafe",
+    name: "Green Leaf Café",
+    category: "Café",
+    tagline: "Coffee, bakes and a quiet corner.",
+    about: "A small café with house coffee, fresh bakes and all-day breakfast.",
+    initials: "GL",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "WhatsApp", url: "#" },
+      { id: "l2", kind: "website", label: "Menu", url: "#" },
+      { id: "l3", kind: "instagram", label: "Instagram", url: "#" },
+      { id: "l4", kind: "maps", label: "Directions", url: "#" },
+      { id: "l5", kind: "reviews", label: "Review us on Google", url: "#" },
+    ],
+    gallery: ["Coffee bar", "Fresh bakes", "Seating"],
+  }),
+  make({
+    kind: "business",
+    preset: "b-glow",
+    slug: "fitzone-gym",
+    name: "FitZone Gym",
+    category: "Gym",
+    tagline: "Train with us.",
+    about: "A local gym with strength and cardio floors. Message us to plan a visit.",
+    initials: "FZ",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Plan a visit", url: "#" },
+      { id: "l2", kind: "instagram", label: "Instagram", url: "#" },
+      { id: "l3", kind: "maps", label: "Directions", url: "#" },
+      { id: "l4", kind: "reviews", label: "Review us", url: "#" },
+    ],
+    gallery: ["Strength floor", "Cardio", "Lockers"],
+  }),
+  make({
+    kind: "menu",
+    preset: "m-classic",
+    slug: "spice-route",
+    name: "Spice Route Kitchen",
+    category: "North Indian",
+    tagline: "Dine-in menu",
+    about: "Prices include taxes. Ask our staff about allergens.",
+    initials: "SR",
+    links: [
+      { id: "l1", kind: "phone", label: "Call to order", url: "#" },
+      { id: "l2", kind: "maps", label: "Directions", url: "#" },
+      { id: "l3", kind: "instagram", label: "Instagram", url: "#" },
+    ],
+    gallery: ["Paneer Tikka", "Dal Makhani", "Masala Chai"],
+    menu: sampleMenu,
+  }),
+  make({
+    kind: "personal",
+    preset: "p-midnight",
+    slug: "aarav-sen",
+    name: "Aarav Sen",
+    category: "Photographer",
+    tagline: "Weddings, portraits and products.",
+    about: "Photographer based in Agartala. Message me for bookings and rates.",
+    initials: "AS",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Message me", url: "#" },
+      { id: "l2", kind: "instagram", label: "Instagram", url: "#" },
+      { id: "l3", kind: "website", label: "Portfolio", url: "#" },
+      { id: "l4", kind: "email", label: "Email", url: "#" },
+    ],
+    gallery: ["Weddings", "Portraits", "Products"],
+  }),
+  make({
+    kind: "vehicle",
+    preset: "v-sign",
+    slug: "car-tr01",
+    name: "Gaadi Hatao",
+    category: "White hatchback",
+    tagline: "Gaadi block kar rahi hai? Owner ko alert karo.",
+    about: "Aapka aur owner ka number private rahega.",
+    initials: "GH",
+    links: [
+      { id: "l1", kind: "phone", label: "Owner ko call karo", url: "#" },
+      { id: "l2", kind: "whatsapp", label: "Owner ko WhatsApp karo", url: "#" },
+    ],
+    gallery: [],
+    vehicle: {
+      plate: "TR 01 AB 1234",
+      model: "White hatchback",
+      messages: ["Aapki gaadi meri gaadi block kar rahi hai", "Gaadi ki lights on hain", "Gaadi ki window khuli hai", "No-parking mein khadi hai"],
+    },
+  }),
+];
+
+export function getProfile(slug: string) {
+  return profiles.find((p) => p.slug === slug);
+}
+
+export const sampleFor = (kind: ProfileKind) => profiles.find((p) => p.kind === kind)!;
+
+/** First draft for a new user of the given type, prefilled with sample structure and their name. */
+export function starterProfile(kind: ProfileKind, name = ""): Profile {
+  const base = structuredClone(sampleFor(kind));
+  const title = kind === "vehicle" ? "Gaadi Hatao" : name;
+  return {
+    ...base,
+    slug: "your-page",
+    name: title,
+    initials: title
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join(""),
+    logoUrl: undefined,
+    links: base.links.map((l) => ({ ...l, url: "" })),
+  };
+}
+
+export function blankProfile(name = ""): Profile {
+  return starterProfile("business", name);
+}

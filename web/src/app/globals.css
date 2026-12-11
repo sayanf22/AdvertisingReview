@@ -1,0 +1,263 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #0a0a0a;
+  --color-ink-2: #1c1c1c;
+  --color-paper: #ffffff;
+  --color-mist: #f5f5f5;
+  --color-cloud: #ececec;
+  --color-line: #e3e3e3;
+  --color-steel: #c9c9c9;
+  --color-slate: #555555;
+  --color-graphite: #333333;
+
+  --radius-card: 1.5rem;
+
+  --animate-scan: scan 2.4s ease-in-out infinite;
+  --animate-ripple: ripple 2.4s ease-out infinite;
+  --animate-spin-slow: spin 18s linear infinite;
+  --animate-twinkle: twinkle 2.6s ease-in-out infinite;
+  --animate-pulse-dot: pulse-dot 1.8s ease-in-out infinite;
+  --animate-marquee: marquee 40s linear infinite;
+  --animate-flow-x: flow-x 1.6s ease-in-out infinite;
+  --animate-flow-y: flow-y 1.6s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+}
+
+@keyframes flow-x {
+  from { transform: translateX(-4px); }
+  to { transform: translateX(44px); }
+}
+
+@keyframes flow-y {
+  from { transform: translateY(-4px); }
+  to { transform: translateY(44px); }
+}
+
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+@keyframes scan {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(var(--scan-distance, 140px)); }
+}
+
+@keyframes ripple {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+@keyframes twinkle {
+  0%, 100% { transform: scale(0.7) rotate(0deg); opacity: 0.35; }
+  50% { transform: scale(1.1) rotate(45deg); opacity: 1; }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(10 10 10 / 0.35); }
+  60% { box-shadow: 0 0 0 7px rgb(10 10 10 / 0); }
+}
+
+@keyframes fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Scale the rem-based layout on large monitors */
+@media (min-width: 1800px) { html { font-size: 18px; } }
+@media (min-width: 2200px) { html { font-size: 20px; } }
+@media (min-width: 2500px) { html { font-size: 24px; } }
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+/* No italic anywhere */
+em, i, cite, address, dfn, var { font-style: normal; }
+
+@utility wrap {
+  width: 100%;
+  max-width: 104rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+  @media (min-width: 40rem) { padding-inline: 2rem; }
+  @media (min-width: 64rem) { padding-inline: 3rem; }
+  @media (min-width: 80rem) { padding-inline: 4rem; }
+}
+
+@utility section-y {
+  padding-block: 4.5rem;
+  @media (min-width: 48rem) { padding-block: 6rem; }
+  @media (min-width: 80rem) { padding-block: 8rem; }
+}
+
+@utility eyebrow {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+@utility dot-grid {
+  background-image: radial-gradient(rgb(10 10 10 / 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* ---------- Profile templates (customisable through CSS variables) ---------- */
+.tpl {
+  --t-muted: color-mix(in oklab, var(--t-fg) 66%, var(--t-bg));
+  --t-card: color-mix(in oklab, var(--t-fg) 5%, var(--t-bg));
+  --t-line: color-mix(in oklab, var(--t-fg) 13%, var(--t-bg));
+  --t-surface-bg: color-mix(in oklab, var(--t-bg) 90%, transparent);
+  background: var(--t-paint, var(--t-bg));
+  color: var(--t-fg);
+}
+
+/* Headings scale with the "Heading size" slider. Each layout sets its base with [--t-h1:…]. */
+.t-h1 {
+  font-size: calc(var(--t-h1, 1.75rem) * var(--t-hs, 1));
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* Logo / photo: shape and size from the customiser. Base size via [--t-av-base:…]. */
+.t-avatar {
+  width: calc(var(--t-av-base, 6rem) * var(--t-av, 1));
+  height: calc(var(--t-av-base, 6rem) * var(--t-av, 1));
+  border-radius: var(--t-av-r, 999px);
+}
+
+.t-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--t-btn-h);
+  padding: 0 1rem 0 calc((var(--t-btn-h) - var(--t-chip)) / 2);
+  border-radius: var(--t-btn-r);
+  font-size: var(--t-btn-fs);
+  font-weight: 600;
+  border: var(--t-btn-bw, 1.5px) solid transparent;
+  box-shadow: var(--t-btn-sh, none);
+  transition: transform 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+  --t-chip: calc(var(--t-btn-h) * 0.68);
+}
+.t-btn:active { transform: scale(0.98); }
+.t-btn-center { justify-content: center; padding-inline: 1.25rem; }
+.tpl[data-align="center"] .t-btn:not(.t-btn-center) { justify-content: center; padding-inline: 1rem; }
+.tpl[data-align="center"] .t-btn .t-label { flex: none; text-align: center; }
+.tpl[data-align="center"] .t-btn .t-arrow { display: none; }
+.tpl[data-icons="off"] .t-chip,
+.tpl[data-icons="off"] .t-ico { display: none; }
+.tpl[data-icons="off"] .t-btn { padding-left: 1.25rem; }
+
+/* Spacing slider: extra room around each section (layout margins stay as designed) */
+.t-sec { padding-block: var(--t-space-pad, 0px); }
+
+.t-chip {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: var(--t-chip);
+  height: var(--t-chip);
+  border-radius: max(calc(var(--t-btn-r) - 4px), 3px);
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+
+.t-fill { background: var(--t-accent); color: var(--t-on-accent); border-color: var(--t-accent); }
+
+.t-surface { color: var(--t-fg); }
+.t-surface, .t-fill { border-width: var(--t-btn-bw, 1.5px); border-style: solid; }
+.tpl[data-btn="outline"] .t-surface { background: var(--t-surface-bg); border-color: var(--t-line); }
+.tpl[data-btn="soft"] .t-surface { background: var(--t-card); border-color: transparent; }
+.tpl[data-btn="solid"] .t-surface { background: var(--t-accent); color: var(--t-on-accent); border-color: var(--t-accent); }
+.t-btn.t-surface, .t-btn.t-fill { box-shadow: var(--t-btn-sh, none); }
+.tpl .t-surface:hover { border-color: var(--t-accent); }
+
+.t-card-r { border-radius: var(--t-card-r); }
+.t-btn-r { border-radius: var(--t-btn-r); }
+
+.tpl[data-animate="off"] [class*="animate-"] { animation: none !important; }
+
+/* Range slider: black fill up to the thumb */
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 1.5rem;
+  background: transparent;
+  cursor: pointer;
+}
+.range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-ink) var(--fill, 50%), var(--color-cloud) var(--fill, 50%));
+}
+.range::-moz-range-track { height: 6px; border-radius: 999px; background: var(--color-cloud); }
+.range::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--color-ink); }
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 2px solid var(--color-ink);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
+  transition: transform 0.15s;
+}
+.range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 2px solid var(--color-ink);
+}
+.range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.range:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 4px; border-radius: 999px; }
+
+.progress-fill {
+  transform-origin: left;
+  animation: fill var(--step-duration, 4.5s) linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}

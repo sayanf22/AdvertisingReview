@@ -40,7 +40,8 @@ export function DashboardHome() {
   const checks = [
     { label: vehicle ? "Number plate" : "Name", done: vehicle ? !!profile.vehicle?.plate : !!profile.name.trim() },
     { label: profile.kind === "menu" ? (menuPhotos ? "Menu photos" : "Dishes") : vehicle ? "Alert messages" : "About", done: profile.kind === "menu" ? menuDone : vehicle ? (profile.vehicle?.messages.length ?? 0) > 0 : profile.about.trim().length > 20 },
-    { label: "Buttons", done: profile.links.filter((l) => l.label.trim()).length >= 2 },
+    // A button counts only when it has both a name and a link (an empty or "#" link goes nowhere).
+    { label: "Buttons", done: profile.links.filter((l) => l.label.trim() && l.url.trim() && l.url.trim() !== "#").length >= 2 },
     { label: "QR linked", done: !!account.qrId },
     { label: "Published", done: live },
   ];

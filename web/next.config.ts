@@ -11,8 +11,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Cache Components stays off: the Cloudflare adapter (OpenNext) does not fully support it yet,
+  // and with it on every page hangs on Workers.
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

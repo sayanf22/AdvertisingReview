@@ -11,6 +11,16 @@ npm run dev      # http://localhost:3000
 npm run build && npm start
 ```
 
+## Demo deploy on Cloudflare Workers
+
+The demo is deployed with the OpenNext adapter (`@opennextjs/cloudflare`). Cloudflare Workers Builds runs
+`npx wrangler deploy` from the repository root; `../wrangler.jsonc` builds this folder (`npm ci` + `opennextjs-cloudflare build`)
+and deploys `.open-next/`. `wrangler.jsonc` here is used by OpenNext and `npm run preview` (local Workers runtime, needs
+Node 22.19+). The Worker `name` in both files must match the Worker name in the Cloudflare dashboard.
+
+- Cache Components is off in `next.config.ts`: OpenNext does not fully support it yet, and pages hang on Workers with it on.
+- The production backend plan (PostgreSQL on the client's VPS) is unchanged. This Worker serves the frontend demo only.
+
 ## Page types (picked on first sign-in)
 
 | Type | Templates (4 each) | Sections |

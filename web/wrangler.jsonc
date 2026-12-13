@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Used by OpenNext and local preview. Keep in sync with ../wrangler.jsonc (used by Workers Builds).
+  "name": "advertisingreview",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "advertisingreview"
+    }
+  ],
+  // Version preview URLs would share production settings; keep them off.
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "send_metrics": false
+}

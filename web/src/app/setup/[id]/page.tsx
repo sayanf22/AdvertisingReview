@@ -6,8 +6,6 @@ import { allCodes, getCode } from "@/lib/codes";
 
 export const metadata: Metadata = { title: "Verify setup code", robots: { index: false } };
 
-/** Reached from the scan page; blocking keeps a real 404 for codes that can't be set up. */
-export const instant = false;
 
 export function generateStaticParams() {
   return allCodes.filter((c) => c.status === "sold").map((c) => ({ id: c.id }));

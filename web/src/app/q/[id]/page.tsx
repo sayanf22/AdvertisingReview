@@ -4,8 +4,6 @@ import { allCodes } from "@/lib/codes";
 
 export const metadata: Metadata = { title: "Scan", robots: { index: false } };
 
-/** Opened by scanning, not by in-app links: block so redirects and 404s keep real status codes. */
-export const instant = false;
 
 export function generateStaticParams() {
   return allCodes.map((c) => ({ id: c.id }));

@@ -5,7 +5,6 @@ import { allCodes } from "@/lib/codes";
 export const metadata: Metadata = { title: "Tap", robots: { index: false } };
 
 /** NFC tags are written with /t/{id} so taps are counted separately from QR scans. */
-export const instant = false;
 
 export function generateStaticParams() {
   return allCodes.map((c) => ({ id: c.id }));

@@ -22,4 +22,7 @@ Thumbs.db
 *.log
 .vercel
 .turbo
+.open-next/
+.wrangler/
+.dev.vars*
 *.tsbuildinfo

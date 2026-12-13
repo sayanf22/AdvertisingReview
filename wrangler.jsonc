@@ -1,0 +1,22 @@
+{
+  // Cloudflare Workers Builds runs `npx wrangler deploy` from the repository root.
+  // The app lives in web/, so this file builds it there (OpenNext) and deploys the output.
+  // Keep "name" equal to the Worker name in the Cloudflare dashboard, and in sync with web/wrangler.jsonc.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "advertisingreview",
+  "main": "web/.open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "build": {
+    "command": "cd web && npm ci && npx opennextjs-cloudflare build"
+  },
+  "assets": {
+    "directory": "web/.open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "advertisingreview" }],
+  // Version preview URLs would share production settings; keep them off.
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "send_metrics": false
+}

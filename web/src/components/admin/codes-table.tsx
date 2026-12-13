@@ -16,7 +16,7 @@ import { PageHead } from "./admin-shell";
 import { CodeActions } from "./code-row-actions";
 import { StatusBadge } from "./status-badge";
 
-const filters: (CodeStatus | "all")[] = ["all", "in_stock", "sold", "claim_pending", "active", "held", "retired"];
+const filters: (CodeStatus | "all")[] = ["all", "in_stock", "sold", "claim_pending", "approved", "active", "held", "retired"];
 const PAGE = 20;
 
 export function CodesTable() {

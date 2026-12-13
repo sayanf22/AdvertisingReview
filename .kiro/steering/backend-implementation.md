@@ -17,8 +17,10 @@ asked. They are the agreed plan:
 - Stack: Next.js 16 (App Router, Node runtime) + PostgreSQL on the client's VPS behind Nginx. Drizzle ORM, Better Auth
   (email OTP with `disableSignUp: true`, two-factor, passkey), `rate-limiter-flexible` (PostgreSQL store), zod, sharp,
   pg-boss, Nodemailer with the client's SMTP, Cloudflare Turnstile.
-- Users sign up only through a **sold** QR + its setup code + an email code, then wait for owner approval.
-- After approval the QR is bound to the account permanently (database trigger). Only the owner's "replace damaged card"
+- Users sign up only by scanning a **sold** QR and sending a request (email, name, business, phone). Nothing secret is
+  printed on the card. The owner approves, the server emails a one-time **setup code** (8 characters, HMAC stored,
+  7 days, 5 tries), and the user enters it to activate the account (plan section 4).
+- When the setup code is entered the QR is bound to the account permanently (database trigger). Only the owner's "replace damaged card"
   retires a QR, and a retired QR is never reused.
 - On first sign-in the user picks a page type: QR Menu (view-only), Personal, Business or Gaadi Hatao.
   QR Menu then asks how to show the menu: **menu photos uploaded one by one (default)** or dishes (name + photo).

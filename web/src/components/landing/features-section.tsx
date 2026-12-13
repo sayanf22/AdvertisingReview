@@ -13,7 +13,7 @@ import { Reveal } from "@/components/ui/reveal";
 const items = [
   { icon: QrCode, title: "Dynamic QR", line: "Print once, update anytime" },
   { icon: Boxes, title: "Bulk generation", line: "Many codes at once" },
-  { icon: KeyRound, title: "Setup codes", line: "One unique code per QR" },
+  { icon: KeyRound, title: "Approved sign-ups", line: "Setup code sent by email" },
   { icon: SquarePen, title: "Shopkeeper editor", line: "Info, logo and links" },
   { icon: LayoutDashboard, title: "Admin dashboard", line: "Batches, codes, businesses" },
   { icon: Nfc, title: "NFC ready", line: "Same page, tap or scan" },

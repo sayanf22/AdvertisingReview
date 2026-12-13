@@ -10,7 +10,6 @@ import type { Batch, CodeStatus, QrCode } from "./types";
  */
 const BATCH_KEY = "ar-admin-batches";
 const CODE_KEY = "ar-code-state-v2";
-const PRINT_KEY = "ar-print-used-v1";
 const EVENT = "ar-codes-change";
 
 type CodeOverride = { status: CodeStatus; soldAt?: string; accountEmail?: string };
@@ -86,10 +85,6 @@ export function codesFor(batches: Batch[], overrides: Record<string, CodeOverrid
     overrides,
   );
 }
-
-/** The one-time print file (demo flag). Production: download once within 24 h after step-up 2FA, then deleted. */
-export const printUsed = (batchId: string) => read<string[]>(PRINT_KEY, []).includes(batchId);
-export const markPrintUsed = (batchId: string) => write(PRINT_KEY, [...read<string[]>(PRINT_KEY, []), batchId]);
 
 export function formatDate(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);

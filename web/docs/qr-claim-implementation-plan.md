@@ -20,11 +20,12 @@ Where the two documents differ, **this one wins** for anything about QR codes, c
 |---|---|
 | Stack | Next.js 16 (App Router, Node runtime) + PostgreSQL on the client's Hostinger VPS, behind Nginx. Drizzle ORM. Better Auth for sessions, email codes and owner 2FA. `rate-limiter-flexible` on PostgreSQL. Cloudflare Turnstile on public forms. |
 | QR ID | 12 random characters (Crockford Base32, about 60 bits). Printed as `AR-7K3M-9P2Q-XH4T`. Cannot be guessed. |
-| Setup code | 10 random characters (about 50 bits), printed **under a scratch-off panel** on the back of the card. Stored only as a keyed hash. Used once. |
+| Printed card | QR + printed ID + domain only. **Nothing secret is printed** (no scratch-off panel). |
 | Who can claim | Only a QR that shop staff have marked **Sold**. Unsold stock on the shelf cannot be claimed at all. |
-| Sign-up | Only through a sold QR + its setup code + an email code. There is no open sign-up on the website. |
-| Approval | Every new account waits for the owner. The QR is reserved for that claim while it waits. |
-| Binding | Once approved, the QR is bound to the account permanently. A database trigger blocks any change. The only exception is an owner-only "replace damaged card", which retires the old QR for good. |
+| Sign-up | The buyer scans a sold QR and sends a **request**: email, name, business, phone. There is no open sign-up on the website. |
+| Approval | Every request waits for the owner. The QR is reserved for that request while it waits. |
+| Setup code | Created **only when the owner approves**, and **emailed** to the requester. 8 random characters (about 40 bits), shown `XXXX-XXXX`, stored only as a keyed hash, valid 7 days, 5 tries, used once. Entering it proves the person owns the email and activates the account. |
+| Binding | When the setup code is entered, the QR is bound to the account permanently. A database trigger blocks any change. The only exception is an owner-only "replace damaged card", which retires the old QR for good. |
 | Scans and taps | Counted on the server, at separate URLs for QR (`/q/…`) and NFC (`/t/…`), with bot and prefetch filtering. Accurate enough to ship (section 10). |
 | Visual uniqueness | Every QR encodes a different ID, so every pattern is different. Batches can also use a design style (dots, rounded eyes, colour). |
 
@@ -32,31 +33,33 @@ Where the two documents differ, **this one wins** for anything about QR codes, c
 
 ## 2. How it works, in plain words
 
-1. **Owner generates a batch** in the owner console, for example 500 codes. Each code gets a random ID and a random
-   setup code. The owner downloads the print file **once**. Setup codes are never shown again.
-2. **The printer prints cards**: QR + short ID + `designtotap.in` on the front, setup code under a scratch-off
-   panel on the back. The client writes the NFC tag with the NFC link and **locks** it.
+1. **Owner generates a batch** in the owner console, for example 500 codes. Each code gets a random ID.
+2. **The printer prints cards**: QR + short ID + `designtotap.in`. Nothing secret is printed. The client writes the
+   NFC tag with the NFC link and **locks** it.
 3. **Cards go on the shelf** as *In stock*. Scanning one shows "This QR is not activated yet. Buy it at the shop."
    Nothing else can be done with it.
 4. **At the sale**, staff scan the card in the console's *Sell* screen. It becomes *Sold* and can be claimed for
    30 days.
-5. **The buyer scans the QR**, scratches the panel, types the setup code, enters their email and the 6-digit code
-   emailed to them, then fills in their name, business and phone.
-6. **The claim waits for the owner**. The QR is reserved for this claim, so nobody else can try it.
-7. **Owner approves.** The account becomes active and the QR is bound to it permanently.
-8. **First sign-in**: the user picks QR Menu, Personal, Business or Gaadi Hatao, picks a template and builds the page.
-9. **From then on**, every scan of that QR and every tap of that NFC card opens that page.
+5. **The buyer scans the QR** and sends a request: email, name, business name and phone.
+6. **The request waits for the owner**. The QR is reserved for it, so nobody else can request it.
+7. **Owner approves.** The server creates a one-time **setup code** and emails it to the requester.
+8. **The buyer enters the setup code** (from the link in the email, by scanning the QR again, or after signing in).
+   The account becomes active and the QR is bound to it permanently.
+9. **Then** the user picks QR Menu, Personal, Business or Gaadi Hatao, picks a template and builds the page.
+10. **From then on**, every scan of that QR and every tap of that NFC card opens that page.
 
 ```mermaid
 stateDiagram-v2
   [*] --> generated: owner creates batch
-  generated --> in_stock: print file downloaded
+  generated --> in_stock: cards printed
   in_stock --> sold: staff sells it
   sold --> in_stock: claim window expires (30 days)
-  sold --> claim_pending: setup code + email verified
+  sold --> claim_pending: buyer sends a request
   claim_pending --> sold: owner rejects and releases
   claim_pending --> held: owner rejects as fraud
-  claim_pending --> active: owner approves
+  claim_pending --> approved: owner approves, setup code emailed
+  approved --> active: buyer enters the setup code
+  approved --> sold: code expires unused (7 days) and owner releases
   active --> suspended: owner suspends account
   suspended --> active: owner reactivates
   active --> retired: owner replaces a damaged card
@@ -75,12 +78,14 @@ stateDiagram-v2
 | Value | Format | Entropy | Stored as | Where it appears |
 |---|---|---|---|---|
 | `public_id` | 12 chars, Crockford Base32 (no I, L, O, U) | ~60 bits | plain, unique index | QR URL, NFC URL, printed `AR-XXXX-XXXX-XXXX` |
-| `setup_code` | 10 chars Crockford Base32, shown `XXXXX-XXXXX` | ~50 bits | `HMAC-SHA256(SETUP_PEPPER, code)` | scratch-off only |
+| `setup_code` | 8 chars Crockford Base32, shown `XXXX-XXXX` | ~40 bits | `HMAC-SHA256(SETUP_PEPPER, code)` | approval email only; created at approval, 7 days, 5 tries, single use |
 | `claim_id` | UUIDv7 | – | plain | server only |
 
 - Generated with `crypto.randomInt` / `crypto.getRandomValues` (CSPRNG). Never sequential, never derived from time.
 - Why not shorter: with 100,000 codes issued, a random 12-character guess finds one roughly once in 10¹³ tries. With
   the per-IP limits below, guessing is useless.
+- Why 8 characters is enough: the code only works for one approved email + QR pair, for 7 days and 5 tries, so a
+  guess succeeds about once in 2 × 10¹¹ tries.
 - Why HMAC for the setup code and not Argon2id: the code is already high-entropy random data, so a keyed fast hash is
   enough and avoids slow hashing on every attempt. The pepper lives in an environment variable, not the database, so a
   database leak alone does not reveal codes. Comparison is constant-time (`crypto.timingSafeEqual`).
@@ -113,9 +118,8 @@ stateDiagram-v2
 
 ### 3.4 The printed card
 
-- Front: QR, `AR-XXXX-XXXX-XXXX`, the domain text `designtotap.in` (people can check where it goes).
-- Back: setup code under a **scratch-off** panel (or inside a sealed sleeve) and the line
-  "Do not buy if the panel is scratched."
+- QR, `AR-XXXX-XXXX-XXXX` and the domain text `designtotap.in` (people can check where it goes). Nothing secret:
+  no setup code, no scratch-off panel. The print shop can receive the plain list (printed ID, QR link, NFC link).
 - Tamper-evident lamination if the card is shown on a counter.
 
 ### 3.5 NFC tags
@@ -138,63 +142,59 @@ Every step is a server action or route handler that checks everything again. The
 |---|---|
 | unknown ID | Generic "This code isn't valid." (same response and timing as other errors) |
 | `generated`, `in_stock` | "Not activated yet. Buy it at the shop." No form. |
-| `sold` | "Set up your page" → step 2 |
-| `claim_pending` | "This QR is being set up." No form. |
+| `sold` | "Set up your page" → request form (step 2) |
+| `claim_pending`, `approved` | Same screen for both: "Waiting for approval" and "I have my setup code" (step 4). No request form. |
 | `held` | "This QR is on hold. Contact the shop." |
 | `active` + page published | 302 to the page |
 | `active` + not published | "Coming soon" with the business name |
 | `suspended`, `retired` | "This QR is no longer active." |
 
-### Step 2 · Setup code (`POST /api/claim/code`)
+### Step 2 · Request (`POST /api/claim/request`)
 
-- Requires a valid Turnstile token (checked with Siteverify on the server).
+- Requires a valid Turnstile token (checked with Siteverify on the server). Fields: email, name, business name, phone
+  (zod: email format and length, name and business 2–60 characters, phone in E.164, unknown fields rejected).
 - Server, in one transaction: lock the QR row (`SELECT … FOR UPDATE`), check state is `sold` and the sale is under
-  30 days old, check attempt counters, compare the HMAC.
-- Wrong code: count the failure (per QR, per IP, globally). Responses never say how close the guess was.
-- Right code: create a **claim ticket**: random 32-byte token, stored hashed, valid 30 minutes, bound to this QR, set
-  as an `HttpOnly; Secure; SameSite=Strict` cookie. The setup code is **not** consumed yet, in case the buyer's email
-  step fails. It is consumed when the claim is submitted.
+  30 days old, check the per-IP and per-QR limits, then:
+  - **new email**: create the user with `status = pending`, a `claims` row (`status = pending`), set the QR
+    `claim_pending` and `claim_id`, write the audit log, queue "1 new request" to the owner;
+  - **existing approved login without a QR** (for example created by the owner): create a `claims` row as a link
+    request; same approval steps;
+  - **email already has a QR, is waiting, suspended or rejected**: record nothing on the QR (it stays `sold` for its real
+    buyer), log the attempt for the owner.
+- The answer is **the same in every case**: "Request sent. If it's approved, we'll email you a setup code." Nothing
+  reveals whether the email has an account.
+- If two people race on one QR, the row lock and the state check let exactly one request in.
+- No email code is needed at this step: the setup code sent after approval proves the person owns the email.
 
-### Step 3 · Email (`POST /api/claim/email` → `POST /api/claim/email/verify`)
+### Step 3 · Owner approval (owner console)
 
-- Needs the claim ticket. Sends a 6-digit code (Better Auth email OTP: `storeOTP: "hashed"`, `expiresIn: 600`,
-  `allowedAttempts: 5`, `resendStrategy: "rotate"`).
-- The screen always says "We sent a code if the address can receive mail". Nothing reveals whether the email already
-  has an account.
-- After the code is verified:
-  - **email already approved** (for example the owner created this login): bind directly. The claim goes to the owner
-    queue only if the owner turned on "approve every QR link".
-  - **email belongs to a suspended or rejected account**: stop. Show "Contact the shop."
-  - **new email**: step 4.
-
-### Step 4 · Details and submit (`POST /api/claim/submit`)
-
-- Needs the claim ticket and the verified email. Fields: name, business name, phone (all validated with zod, length
-  limits, phone in E.164).
-- One transaction:
-  1. lock the QR row, check it is still `sold`;
-  2. create the user with `status = pending`;
-  3. create `claims` row (`status = pending`);
-  4. set QR `claim_pending`, `claim_id`;
-  5. **consume the setup code** (`setup_code_used_at = now()`);
-  6. write audit log;
-  7. queue an email to the owner ("1 new claim").
-- If two people race with the same code, the row lock and the state check let exactly one win.
-
-### Step 5 · Owner approval (owner console)
-
-- The owner sees: QR ID, batch, sale date and staff member, email, name, business, phone, IP country, device, number
-  of failed attempts on this QR, time between sale and claim.
+- The owner sees: QR ID, batch, sale date and staff member, email, name, business, phone, IP country, device, time
+  between sale and request, and other requests from the same IP.
 - **Approve** needs a fresh owner session (step-up: authenticator code within the last 10 minutes). One transaction:
-  user `approved`, claim `approved`, QR `active`, `qr_codes.account_id = user.id` (permanent), audit log, welcome email.
-- **Reject and release**: claim `rejected`, QR back to `sold`. The setup code is **re-issued**: the owner prints a new
-  sticker for the buyer, because the old code was used.
+  claim `approved`, user `approved`, QR `approved`, create the **setup code** (CSPRNG, 8 characters), store
+  `HMAC-SHA256(SETUP_PEPPER, code)` with `expires_at = now() + 7 days`, `tries = 0`, audit log, then queue the
+  approval email with the code and a link to `/activate`. The plaintext code exists only in that email (never in logs,
+  never on screen).
+- **Resend code**: a new code replaces the old one (the old one stops working). Same step-up check.
+- **Reject and release**: claim `rejected`, user `rejected` (if new), QR back to `sold` for the real buyer.
 - **Reject as fraud**: QR `held`, user `rejected`, IP noted. Only the owner can clear it.
 
-### Step 6 · First sign-in
+### Step 4 · Enter the setup code (`POST /api/claim/activate`)
 
-- The user signs in with email + code, chooses the page type (`menu | personal | business | vehicle`), then a template,
-  then builds the page. Publishing makes the QR open the page.
+- Reached from the email link (`/activate`), by scanning the QR again, or after signing in with an email code (the
+  account state is shown only after that code is verified).
+- Requires Turnstile. Input: email + setup code (normalised with the Crockford rules). Limits: 5 tries per code (then it
+  is dead and the owner must resend), 10 per IP per hour, 20 per email per day.
+- One generic answer for a wrong email, a wrong code or an account that isn't approved: "That email and setup code
+  don't match."
+- Right code, in one transaction: lock the QR and user rows, check the QR is `approved` and bound to this claim, mark
+  the code used, set QR `active` and `qr_codes.account_id = user.id` (**permanent**), audit log, start the session
+  (new session id), send the welcome email.
+
+### Step 5 · First use
+
+- The user chooses the page type (`menu | personal | business | vehicle`), then a template, then builds the page.
+  Publishing makes the QR open the page. Later sign-ins use the email code (section 6).
 
 ```mermaid
 sequenceDiagram
@@ -202,19 +202,17 @@ sequenceDiagram
   participant S as Server
   participant O as Owner
   B->>S: GET /q/{id}
-  S-->>B: state = sold → setup page
-  B->>S: setup code + Turnstile
-  S-->>B: claim ticket cookie (30 min)
-  B->>S: email
-  S-->>B: 6-digit code by email
-  B->>S: code
-  B->>S: name, business, phone
-  S->>S: lock QR row, create pending user + claim, consume setup code
-  S-->>O: "new claim" email
+  S-->>B: state = sold → request form
+  B->>S: email, name, business, phone + Turnstile
+  S->>S: lock QR row, create pending user + claim, QR claim_pending
+  S-->>B: "request sent" (same answer for every email)
+  S-->>O: "new request" email
   O->>S: approve (with fresh 2FA)
-  S->>S: user approved, QR active, binding written (permanent)
-  S-->>B: welcome email
-  B->>S: sign in → choose type → build page → publish
+  S->>S: create setup code (HMAC stored), QR approved
+  S-->>B: approval email with setup code
+  B->>S: email + setup code + Turnstile
+  S->>S: code used, QR active, binding written (permanent), session started
+  B->>S: choose type → build page → publish
 ```
 
 ---
@@ -288,7 +286,7 @@ REVOKE DELETE ON qr_codes FROM app_user;
 | Role | Can | Cannot |
 |---|---|---|
 | `owner` | everything | – |
-| `staff` (shop counter, optional) | see stock, mark QRs Sold, see their own sales | see setup codes, approve, export, see user data |
+| `staff` (shop counter, optional) | see stock, mark QRs Sold, see their own sales | approve requests, send setup codes, export, see user data |
 | `user` | edit their own page, see their own analytics and QR | anything else |
 
 ---
@@ -304,14 +302,13 @@ REVOKE DELETE ON qr_codes FROM app_user;
   log** (insert-only table, no update or delete grants).
 - New-device login sends the owner an email with time, IP and device.
 
-### Batch generation and the print file
+### Batch generation and printing
 
 - A batch is up to 5,000 codes, created by a background job (pg-boss on PostgreSQL) in one transaction.
-- The **print file** (PDF for the printer + CSV for the print shop) is the only place plaintext setup codes ever exist:
-  - built in memory and encrypted with AES-256-GCM at rest while waiting;
-  - downloadable **once**, within 24 hours, after step-up 2FA; then deleted;
-  - the console never shows setup codes on screen.
-- Lost print file before printing: *Re-issue setup codes* for in-stock codes of that batch (new codes, old ones invalid).
+- The print file (PDF for the printer + CSV for the print shop) holds only printed IDs, QR links and NFC links. It
+  contains nothing secret, so it can be downloaded again.
+- Setup codes are never in a batch or a print file. They are created one at a time at approval and exist in plain text
+  only in the approval email. The console never shows them.
 
 ---
 
@@ -319,12 +316,12 @@ REVOKE DELETE ON qr_codes FROM app_user;
 
 | # | Who / what | Attack | Controls |
 |---|---|---|---|
-| 1 | Passer-by in the shop | Scans a QR on the shelf and tries to claim it | Unsold codes cannot be claimed at all (`in_stock`). Setup code is under a scratch-off panel. Every claim still needs owner approval. |
-| 2 | Passer-by | Photographs a card, waits until it is sold, then claims it first | Needs the setup code under the scratch-off, which they never saw. Claim window starts at sale; the owner sees claims made minutes after a sale from an unusual device. |
-| 3 | Attacker online | Guesses setup codes | 50-bit code, 5 tries per QR per 30 min, QR goes `held` after 10, per-IP and global limits, Turnstile. |
+| 1 | Passer-by in the shop | Scans a QR on the shelf and tries to claim it | Unsold codes cannot be claimed at all (`in_stock`). Every request needs owner approval, and nothing on the card lets anyone skip it. |
+| 2 | Passer-by | Photographs a card, waits until it is sold, then requests it first | The owner approves every request and sees the sale date, the staff member, the time between sale and request, the device and IP country; a request from someone other than the buyer is rejected and the QR goes back to `sold`. The real buyer sees "Waiting for approval" and can tell the shop. Even if approved by mistake, the setup code goes only to the requester's email, and *Replace card* recovers. See open question 1. |
+| 3 | Attacker online | Guesses setup codes | Codes exist only after approval, work only with the approved email, 40-bit, 5 tries then dead, 7-day expiry, per-IP and per-email limits, Turnstile, one generic error. |
 | 4 | Attacker online | Guesses QR IDs to find valid ones | 60-bit IDs, identical "not valid" response, unknown-ID lookups limited per IP, then Turnstile. |
-| 5 | Two buyers | Race to claim the same QR | Row lock + state check in one transaction; setup code consumed on submit. |
-| 6 | Bot | Mass sign-ups | No open sign-up. Claims need a sold QR + code + email code + Turnstile + approval. |
+| 5 | Two buyers | Race to request the same QR | Row lock + state check in one transaction; only one request per QR can be open. |
+| 6 | Bot | Mass sign-ups or requests | No open sign-up. Requests need a sold QR + Turnstile + per-IP and per-QR limits, and still need owner approval; the account works only after the emailed setup code is entered. |
 | 7 | Attacker | Email bombing (sends codes to someone's inbox) | 3 codes per email per 15 min, 10 per day; per-IP limits; Turnstile. |
 | 8 | Attacker | Guesses the 6-digit email code | 5 tries per code, 10 min expiry, codes stored hashed, per-email and per-IP limits. |
 | 9 | Attacker | Finds out which emails have accounts | Same response for every email until the code is verified. |
@@ -332,7 +329,7 @@ REVOKE DELETE ON qr_codes FROM app_user;
 | 11 | Attacker site | CSRF on actions | Server Actions' built-in Origin check (keep Next.js patched: an `Origin: null` bypass was fixed in 2026), SameSite cookies, Origin check on route handlers too. |
 | 12 | Logged-in user | Edits someone else's page or reads their analytics (IDOR) | Ownership check in every handler + PostgreSQL RLS. IDs are never taken from the client for ownership. |
 | 13 | Attacker | Finds and attacks the owner console | 404 without session, optional IP allowlist, Turnstile, password + TOTP/passkey, lockout, login alerts. |
-| 14 | Insider (staff) | Claims or resells codes | Staff cannot see setup codes or approve. Sales are logged per staff member. |
+| 14 | Insider (staff) | Claims or resells codes | Staff cannot approve requests or see setup codes. Sales are logged per staff member. |
 | 15 | Leaked database | Setup codes, OTPs | Setup codes are HMAC'd with a pepper outside the DB; OTPs hashed; owner password Argon2id; backups encrypted. |
 | 16 | Scammer | Sticks a fake QR over a real one (quishing) | Domain printed on the card; pages only on `designtotap.in`; no login is ever asked on a scanned page except the claim; tamper-evident lamination; tell buyers to check the domain. Consider registering obvious look-alike domains. |
 | 17 | Scammer | Rewrites an NFC tag to a scam link | Tags permanently locked after writing; optional NTAG 424 DNA. |
@@ -357,10 +354,14 @@ config file.
 |---|---|---|---|
 | `GET /q/:id`, `/t/:id` | IP | 120 / min (Nginx) | 429 |
 | unknown QR IDs | IP | 20 / 10 min | Turnstile page, then 429 |
-| `POST /api/claim/code` | QR | 5 wrong / 30 min | QR locked 30 min |
-| | QR | 10 wrong total | QR `held`, owner emailed |
-| | IP | 10 / hour, 30 / day | 429 |
+| `POST /api/claim/request` | QR | 1 open request; 3 / day | "Waiting for approval" screen |
+| | IP | 5 / hour, 20 / day | 429 |
+| | global | 100 / hour | Turnstile forced for everyone, owner alerted |
+| `POST /api/claim/activate` | code | 5 wrong | code dead, owner must resend |
+| | IP | 10 / hour | 429 |
+| | email | 20 / day | 429 |
 | | global | 200 wrong / hour | Turnstile forced for everyone, owner alerted |
+| approval email (resend code) | account | 5 / day | owner told to wait |
 | send email code | email | 3 / 15 min, 10 / day | 429 |
 | | IP | 10 / hour | 429 |
 | verify email code | code | 5 tries | code dead, request a new one |
@@ -412,19 +413,19 @@ approximate.**
 ```text
 users            id uuid pk, email citext unique, name, phone, role (owner|staff|user),
                  status (pending|approved|suspended|rejected), kind (menu|personal|business|vehicle|null),
-                 created_at, approved_at, approved_by
-batches          id, name, size, design jsonb, created_by, created_at, print_file_downloaded_at
+                 created_at, approved_at, approved_by, activated_at
+batches          id, name, size, design jsonb, created_by, created_at
 qr_codes         id uuid pk, public_id char(12) unique, batch_id fk,
-                 setup_code_hmac bytea, setup_code_used_at, setup_code_version int,
-                 status (generated|in_stock|sold|claim_pending|active|held|suspended|retired),
-                 sold_at, sold_by fk users, claim_id fk, account_id fk users (set once),
-                 failed_attempts int, locked_until, created_at
-claims           id uuid pk, qr_id fk, email, name, business, phone, status (pending|approved|rejected),
+                 status (generated|in_stock|sold|claim_pending|approved|active|held|suspended|retired),
+                 sold_at, sold_by fk users, claim_id fk, account_id fk users (set once), created_at
+claims           id uuid pk, qr_id fk, user_id fk, email, name, business, phone,
+                 kind (new_account|link), status (pending|approved|rejected|activated),
                  ip_hash, user_agent, created_at, decided_at, decided_by, decision_note
+setup_codes      id uuid pk, claim_id fk unique, code_hmac bytea, expires_at, tries int, used_at,
+                 created_at, created_by   (one live code per claim; resend replaces it)
 profiles         id uuid pk, user_id fk unique, qr_id fk unique, slug unique, kind,
                  draft jsonb (validated), draft_updated_at,
                  published jsonb (validated, null until first publish), published_at, published_version int
-claim_tickets    token_hash pk, qr_id, expires_at, email_verified_at
 scan_events      id bigserial, qr_id, medium (qr|nfc), visitor_hash, device_class, created_at   (90 days)
 link_events      id bigserial, profile_id, link_id, kind, visitor_hash, approximate bool, created_at (90 days)
 daily_stats      profile_id, day, views, visitors, qr_scans, nfc_taps, clicks   (kept)
@@ -472,9 +473,8 @@ removes the client-side read from `/p/{slug}`.
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | `/q/:id`, `/t/:id` | anyone | state screen or 302 to the page; counts scans |
-| POST | `/api/claim/code` | anyone with Turnstile | setup code → claim ticket |
-| POST | `/api/claim/email`, `/api/claim/email/verify` | claim ticket | email code |
-| POST | `/api/claim/submit` | claim ticket + verified email | creates pending user and claim |
+| POST | `/api/claim/request` | anyone with Turnstile | email + details on a sold QR → pending request (same answer for every email) |
+| POST | `/api/claim/activate` | anyone with Turnstile | email + emailed setup code → QR active, permanent binding, session |
 | POST | `/api/auth/*` | Better Auth | sign-in codes, sessions, owner 2FA |
 | GET/PUT | `/api/me/profile` | user | own **draft** only; GET also returns `published_at`, `has_unpublished_changes` |
 | POST | `/api/me/publish` | approved user | copies draft → published, revalidates `/p/{slug}` and the `/q` cache (section 11.1) |
@@ -482,7 +482,7 @@ removes the client-side read from `/p/{slug}`.
 | GET | `/go/:linkId` | anyone | counted redirect for https links |
 | POST | `/api/events` | anyone | beacon for approximate clicks and Gaadi Hatao alerts |
 | POST | `/api/alerts/:qrId` | anyone with Turnstile | Gaadi Hatao relay |
-| * | `/api/owner/*` | owner (step-up for sensitive) | batches, print file, sell, claims, users, replace card, audit |
+| * | `/api/owner/*` | owner (step-up for sensitive) | batches, print file, sell, requests (approve → email setup code, resend, reject, hold), users, replace card, audit |
 | POST | `/api/staff/sell` | staff or owner | marks a QR Sold |
 
 ---
@@ -502,13 +502,13 @@ removes the client-side read from `/p/{slug}`.
 - **VPS**: UFW (22 with keys only, 80, 443), `fail2ban` for SSH, unattended security upgrades, SSH password login off,
   root login off.
 - **Secrets** in `/etc/designtotap/env` (mode 600): `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SETUP_PEPPER`,
-  `PRINT_FILE_KEY`, `TURNSTILE_SECRET`, `SMTP_*`, `DEEPSEEK_API_KEY`. Never in git, never logged.
+  `TURNSTILE_SECRET`, `SMTP_*`, `DEEPSEEK_API_KEY`. Never in git, never logged.
 
 ---
 
 ## 14. Monitoring and response
 
-- Alerts to the owner's email: new claims, a QR going `held`, the global failure circuit tripping, owner login from a new
+- Alerts to the owner's email: new requests, a setup code dying after 5 wrong tries, a QR going `held`, the global failure circuit tripping, owner login from a new
   device, uptime check failing, backup failing.
 - Logs: structured JSON, no OTPs, no setup codes, no full emails in logs (hash or mask).
 - Incident playbook: suspend account → revoke sessions → `held` the QR → check audit log → decide release or
@@ -520,9 +520,13 @@ removes the client-side read from `/p/{slug}`.
 
 | Test | Pass when |
 |---|---|
-| Brute-force setup code with a script | locks after 5, `held` after 10, IP blocked |
-| Claim an in-stock QR | refused, no form shown |
-| Two parallel submits on one QR | exactly one claim exists |
+| Brute-force a setup code with a script | code dead after 5 wrong tries, IP limited, same error throughout |
+| Use a valid setup code with a different email | refused with the generic error |
+| Use a setup code after 7 days, or a second time | refused |
+| Request on an in-stock QR | refused, no form shown |
+| Two parallel requests on one QR | exactly one request exists |
+| Request with an email that already has an account vs a new email | identical response; QR unchanged in the first case |
+| Sign in before entering the setup code | dashboard does not open; only the setup code step is shown |
 | Change `account_id` of an active QR in SQL | trigger raises an error |
 | Reuse a retired QR | refused |
 | Read another user's profile/analytics by changing ids | 404, RLS returns no rows |
@@ -549,9 +553,9 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 | 2 | Schema, migrations, RLS, binding trigger, audit log | SQL tests for trigger and RLS pass |
 | 3 | Better Auth: owner (password + TOTP/passkey), user email OTP with `disableSignUp`, sessions | sign-in tests, lockouts |
 | 4 | Rate limiter + Turnstile helpers | limit tests from section 15 |
-| 5 | Batches, print file (once), sell screen | file downloads once; codes never shown again |
-| 6 | Scan routes `/q` `/t`, state screens, counting | state table in 4.1, tracking filters |
-| 7 | Claim flow steps 2–4, owner approval, replace card | full flow + race test |
+| 5 | Batches, print file (IDs and links only), sell screen | print file has no secrets |
+| 6 | Scan routes `/q` `/t`, state screens, counting | state table in section 4 step 1, tracking filters |
+| 7 | Request (step 2), owner approval with emailed setup code (step 3), activation (step 4), replace card | full flow + race test + setup-code tests from section 15 |
 | 8 | Profiles API (draft and published, section 11.1), publish with cache revalidation, uploads, AI builder (SSRF-safe) | IDOR tests; draft never visible on `/p`; publish shows on another device within 5 s |
 | 9 | Analytics rollups, `/go` links, Gaadi Hatao relay | counts match a scripted test |
 | 10 | Security test list, ZAP scan, go-live checklist | all pass |
@@ -562,11 +566,14 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 
 - Login no longer reveals account state before the email code is verified, and the website has no open sign-up:
   unknown emails are told to scan their QR.
-- QR IDs are 12 characters (`AR-XXXX-XXXX-XXXX`), setup codes are 10 characters (`XXXXX-XXXXX`) with Crockford input
-  cleanup.
-- QR states in the owner console: In stock, Sold, Pending, Active, Held, Retired. A *Sell* action. Unsold, pending and
-  held QRs show their own scan screens.
-- Setup codes are no longer shown in the console. Batches have a one-time print file.
+- QR IDs are 12 characters (`AR-XXXX-XXXX-XXXX`) with Crockford input cleanup.
+- Claim flow (`src/lib/claims.ts`, `components/flow/claim-flow.tsx`, `activate-form.tsx`, `/activate`): a sold QR opens
+  a request form (email, name, business, phone) → "Waiting for approval" → the owner approves in *Users* and a setup
+  code (`XXXX-XXXX`) is "emailed" (the demo shows it in the console and on the activate form) → entering it activates
+  the account, binds the QR and opens page-type onboarding. Sign-in before activation shows only the setup-code step.
+- QR states in the owner console: In stock, Sold, Waiting approval, Code sent, Active, Held, Retired. A *Sell* action.
+  Unsold and held QRs show their own scan screens.
+- Printed cards and the batch export carry no setup code; there is no scratch-off panel or one-time print file.
 - NFC links (`/t/…`) shown in My QR and the batch export.
 - Gaadi Hatao text is Hinglish (Latin script).
 - The editor saves a draft; **Publish** copies it to the live page. The dashboard and editor show "Not published yet"
@@ -576,11 +583,13 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 
 ## 18. Open questions for the client
 
-1. Is a scratch-off panel (or sealed sleeve) possible on the printed cards? The plan depends on the setup code staying
-   hidden until purchase.
+1. Nothing secret is printed now, so the owner's approval is the only thing that stops someone who saw a sold card
+   from requesting it first. Should the *Sell* screen record the buyer's phone or email at the counter, so the owner
+   can match the request to the sale before approving?
 2. Who marks cards Sold at the counter: the owner only, or shop staff accounts?
 3. Claim window after a sale: 30 days is the default. Change it?
-4. When the owner creates a login in advance, should linking a QR to it still need a second approval?
+4. When the owner creates a login in advance, it is treated as approved and the setup code is emailed at once. Is that
+   right, or should the owner approve again when the person scans their QR?
 5. NFC: standard NTAG213/215 (locked) or NTAG 424 DNA (anti-clone, higher cost)?
 6. Should the console be limited to the shop's IP address?
 7. SMS or WhatsApp provider for Gaadi Hatao relays (needs an account and has running costs).

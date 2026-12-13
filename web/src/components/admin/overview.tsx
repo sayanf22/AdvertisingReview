@@ -5,18 +5,19 @@ import { m } from "motion/react";
 import Link from "next/link";
 import { useAccounts } from "@/lib/accounts";
 import { OWNER_BASE } from "@/lib/brand";
-import { codesFor, formatDate, setCodeState, useBatches } from "@/lib/admin-store";
+import { codesFor, formatDate, useBatches } from "@/lib/admin-store";
+import { needsDecision } from "@/lib/claims";
 import { PageHead } from "./admin-shell";
 import { GenerateBatchButton } from "./generate-batch";
 
 export function Overview() {
   const { batches, add, overrides } = useBatches();
-  const { accounts, setStatus } = useAccounts();
-  const pending = accounts.filter((a) => a.status === "pending");
+  const { accounts } = useAccounts();
+  const pending = accounts.filter(needsDecision);
   const codes = codesFor(batches, overrides);
   const active = codes.filter((c) => c.status === "active").length;
   const awaiting = codes.filter((c) => c.status === "in_stock").length;
-  const sold = codes.filter((c) => c.status === "sold" || c.status === "claim_pending").length;
+  const sold = codes.filter((c) => c.status === "sold" || c.status === "claim_pending" || c.status === "approved").length;
   const disabled = codes.length - active - awaiting;
 
   const stats = [
@@ -137,16 +138,9 @@ export function Overview() {
                   <span className="block truncate text-sm font-semibold">{a.businessName}</span>
                   <span className="block truncate text-xs text-slate">{a.email}</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatus(a.email, "approved");
-                    if (a.qrId) setCodeState(a.qrId, "active", { accountEmail: a.email }, "claim_pending");
-                  }}
-                  className="rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-paper hover:bg-graphite"
-                >
-                  Approve
-                </button>
+                <Link href={`${OWNER_BASE}/users`} className="rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-paper hover:bg-graphite">
+                  Review
+                </Link>
               </li>
             ))}
             {pending.length === 0 && <li className="py-8 text-center text-sm font-semibold text-slate">All caught up.</li>}

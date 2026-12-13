@@ -37,7 +37,8 @@ function navFor(): NavItem[] {
 function readAccount(): { email: string; account: Account } | null {
   const email = getUserEmail();
   const account = email ? findAccount(email) : undefined;
-  if (!email || !account || account.status !== "approved") return null;
+  // Approved accounts still need the emailed setup code before the dashboard opens.
+  if (!email || !account || account.status !== "approved" || account.activation) return null;
   const qrId = account.qrId ?? (account.businessSlug ? codeForBusiness(account.businessSlug)?.id : undefined);
   return { email, account: { ...account, qrId } };
 }

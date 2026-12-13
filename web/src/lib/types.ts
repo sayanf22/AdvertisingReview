@@ -116,13 +116,11 @@ export type Profile = {
  * QR lifecycle (see docs/qr-claim-implementation-plan.md section 2).
  * Only `sold` codes can be claimed. `active` codes are bound to one account forever.
  */
-export type CodeStatus = "in_stock" | "sold" | "claim_pending" | "active" | "held" | "retired";
+export type CodeStatus = "in_stock" | "sold" | "claim_pending" | "approved" | "active" | "held" | "retired";
 
 export type QrCode = {
   id: string;
   batchId: string;
-  /** Demo only. In production setup codes exist only in the one-time print file. */
-  setupCode: string;
   status: CodeStatus;
   businessSlug?: string;
 };
@@ -146,6 +144,13 @@ export type Account = {
   /** Chosen on first sign-in. Missing = onboarding not done yet. */
   kind?: ProfileKind;
   status: AccountStatus;
+  /** A QR this account asked to link. It becomes `qrId` only after approval and the emailed setup code. */
+  claimQrId?: string;
+  /**
+   * Setup code emailed after the owner approves. Until it is entered the account cannot sign in.
+   * DEMO ONLY in plain text. Production: HMAC in the database, 7 days, 5 tries, single use.
+   */
+  activation?: { code: string; expiresAt: string; tries: number };
   /** "owner" = created by the owner, "request" = claimed a QR and waits for approval */
   source: "owner" | "request";
   createdAt: string;

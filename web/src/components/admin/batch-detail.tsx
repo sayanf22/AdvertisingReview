@@ -1,16 +1,15 @@
 "use client";
 
-import { ArrowLeft, Download, LayoutGrid, Lock, Printer, Rows3, Search, ShieldAlert, X } from "lucide-react";
-import { AnimatePresence, m } from "motion/react";
+import { ArrowLeft, Download, LayoutGrid, Lock, Printer, Rows3, Search } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
-import { codesFor, downloadCsv, formatDate, markPrintUsed, printUsed, useBatches } from "@/lib/admin-store";
-import { OWNER_BASE } from "@/lib/brand";
+import { codesFor, downloadCsv, formatDate, useBatches } from "@/lib/admin-store";
+import { brand, OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
-import { formatId, formatSetup, nfcUrl, normalizeCode, qrUrl } from "@/lib/codes";
+import { formatId, nfcUrl, normalizeCode, qrUrl } from "@/lib/codes";
 import { getProfile } from "@/lib/profiles";
 import type { CodeStatus } from "@/lib/types";
 import { PageHead } from "./admin-shell";
@@ -23,12 +22,6 @@ export function BatchDetail({ id }: { id: string }) {
   const [view, setView] = useState<"grid" | "list">("grid");
   const [q, setQ] = useState("");
   const [printing, setPrinting] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-  const [used, setUsed] = useState(false);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- demo flag lives in localStorage
-    setUsed(printUsed(id));
-  }, [id]);
 
   const codes = useMemo(() => (batch ? codesFor([batch], overrides) : []), [batch, overrides]);
   const needle = normalizeCode(q.replace(/^AR-?/i, ""));
@@ -47,19 +40,11 @@ export function BatchDetail({ id }: { id: string }) {
 
   const count = (s: CodeStatus) => codes.filter((c) => c.status === s).length;
 
-  /** Public list for the shop: no setup codes. */
+  /** List for the print shop. Cards carry nothing secret: setup codes are emailed after approval. */
   const exportCsv = () =>
     downloadCsv(`${batch.id}-codes.csv`, [["Printed ID", "QR link", "NFC link", "Status"], ...codes.map((c) => [formatId(c.id), qrUrl(c.id), nfcUrl(c.id), c.status])]);
 
-  /** The only time setup codes leave the system. Production: once, within 24 h, after step-up 2FA, then deleted. */
-  const printFile = () => {
-    downloadCsv(`${batch.id}-PRINT-FILE.csv`, [
-      ["Printed ID", "QR link", "NFC link", "Setup code (under scratch-off)"],
-      ...codes.map((c) => [formatId(c.id), qrUrl(c.id), nfcUrl(c.id), formatSetup(c.setupCode)]),
-    ]);
-    markPrintUsed(batch.id);
-    setUsed(true);
-    setConfirm(false);
+  const printCards = () => {
     setPrinting(true);
     window.addEventListener("afterprint", () => setPrinting(false), { once: true });
     window.setTimeout(() => window.print(), 80);
@@ -74,8 +59,8 @@ export function BatchDetail({ id }: { id: string }) {
         <Button variant="secondary" onClick={exportCsv}>
           <Download className="size-4" /> Export list
         </Button>
-        <Button onClick={() => setConfirm(true)} disabled={used} title={used ? "The print file was already downloaded" : undefined}>
-          {used ? <Lock className="size-4" /> : <Printer className="size-4" />} {used ? "Print file used" : "Print file (once)"}
+        <Button onClick={printCards}>
+          <Printer className="size-4" /> Print cards
         </Button>
       </PageHead>
 
@@ -96,7 +81,7 @@ export function BatchDetail({ id }: { id: string }) {
       </div>
 
       <p className="no-print mt-4 flex items-center gap-2 rounded-2xl bg-paper px-4 py-3 text-sm font-medium text-graphite">
-        <Lock className="size-4 shrink-0" /> Setup codes are never shown here. They exist only in the one-time print file.
+        <Lock className="size-4 shrink-0" /> Cards carry only the QR and its ID. A buyer gets a setup code by email after you approve their request.
       </p>
 
       <div className="no-print mt-4 flex flex-wrap items-center gap-3">
@@ -185,7 +170,7 @@ export function BatchDetail({ id }: { id: string }) {
         {shown.length === 0 && <p className="py-10 text-center text-sm font-semibold text-slate">No codes match.</p>}
       </div>
 
-      {/* Printable cards: front QR + ID, setup code for the scratch-off label */}
+      {/* Printable cards: QR + ID + domain. Nothing secret is printed. */}
       <div className="hidden print:block">
         <p className="mb-4 text-sm font-bold">
           {batch.name} · {batch.id}
@@ -196,55 +181,12 @@ export function BatchDetail({ id }: { id: string }) {
               <div key={c.id} className="break-inside-avoid rounded-xl border border-line p-3 text-center">
                 <Qr value={qrUrl(c.id)} className="w-full" margin={2} />
                 <p className="mt-2 font-mono text-[0.625rem] font-bold">{formatId(c.id)}</p>
-                <p className="text-[0.5625rem]">designtotap.in</p>
-                <p className="mt-1 border-t border-dashed border-line pt-1 font-mono text-[0.625rem] font-bold">{formatSetup(c.setupCode)}</p>
+                <p className="text-[0.5625rem]">{brand.domain}</p>
               </div>
             ))}
         </div>
       </div>
 
-      <AnimatePresence>
-        {confirm && (
-          <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="no-print fixed inset-0 z-[60] grid place-items-center bg-ink/50 p-4 backdrop-blur-sm" onClick={() => setConfirm(false)}>
-            <m.div
-              initial={{ y: 20, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 10, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="pf-title"
-              className="w-full max-w-md rounded-[2rem] bg-paper p-7"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <span className="grid size-12 place-items-center rounded-full bg-ink text-paper">
-                  <ShieldAlert className="size-6" />
-                </span>
-                <button type="button" onClick={() => setConfirm(false)} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-mist">
-                  <X className="size-5" />
-                </button>
-              </div>
-              <h2 id="pf-title" className="mt-5 text-2xl font-extrabold tracking-tight">
-                Download the print file?
-              </h2>
-              <ul className="mt-3 space-y-1.5 text-sm text-graphite">
-                <li>It contains every setup code for this batch.</li>
-                <li>You can download it only once. Codes are never shown again.</li>
-                <li>Send it straight to the printer and delete your copy.</li>
-              </ul>
-              <div className="mt-6 grid gap-2 sm:grid-cols-2">
-                <Button variant="secondary" onClick={() => setConfirm(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={printFile}>
-                  <Printer className="size-4" /> Download and print
-                </Button>
-              </div>
-              <p className="mt-4 text-center text-xs font-medium text-slate">With the backend this also asks for your authenticator code.</p>
-            </m.div>
-          </m.div>
-        )}
-      </AnimatePresence>
     </>
   );
 }

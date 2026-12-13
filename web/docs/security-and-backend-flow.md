@@ -32,8 +32,9 @@ route in the UI is never the protection.
 
 **Superseded by [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 4 and 6.** In short:
 
-- There is no open sign-up. New accounts are created only by claiming a **sold** QR (setup code + email code),
-  or by the owner. Every claim waits for owner approval.
+- There is no open sign-up. New accounts start only as a request on a **sold** QR (email + details), or are created
+  by the owner. Every request waits for owner approval; approval emails a one-time setup code, and the account works
+  only after that code is entered.
 - Sign-in is passwordless (6-digit email code, hashed, 10 minutes, 5 tries). The sign-in form answers the same for
   every email; account state is shown only after the code is verified.
 - Changing a login email is done by the owner only.
@@ -41,7 +42,8 @@ route in the UI is never the protection.
 ## 3. QR setup flow
 
 **Superseded by [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 2–5**: QR states
-`in_stock → sold → claim_pending → active`, 10-character setup codes under a scratch-off panel, `/q` and `/t`
+`in_stock → sold → claim_pending → approved → active`, nothing secret printed on the card, an 8-character setup code
+emailed only after approval, `/q` and `/t`
 answering 302 to `/p/{slug}`, and a permanent QR-to-account binding enforced by a database trigger.
 
 ## 4. Sessions and requests
@@ -134,7 +136,7 @@ Both lists are kept when switching, so changing mode never deletes work. Backend
 | `components/templates/live-profile.tsx` (demo only) | removed; `/p/{slug}` renders `profiles.published` on the server |
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
 | Owner console | `GET/POST /api/owner/users`, `PATCH /api/owner/users/{email}`, `POST /api/owner/batches`, `GET /api/owner/codes` |
-| QR | `GET /q/{id}` (redirect), `POST /api/setup/{id}/verify` |
+| QR claim (`lib/claims.ts`) | `GET /q/{id}` (redirect), `POST /api/claim/request`, `POST /api/claim/activate`, owner approve/resend/reject under `/api/owner/*` |
 
 Swapping the demo modules for these calls does not change any screen.
 
@@ -144,7 +146,7 @@ Swapping the demo modules for these calls does not change any screen.
   HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, COOP.
   Add a nonce-based Content-Security-Policy with the backend.
 - VPS: firewall (only 80/443 and SSH with keys), SSH password login off, automatic security updates,
-  reverse proxy rate limits on `/login`, `/setup/*`, the console path and the AI endpoint.
+  reverse proxy rate limits on `/login`, `/setup/*`, `/activate`, the console path and the AI endpoint.
 - Secrets in environment variables or a vault; never in git or logs.
 - Audit log table: owner sign-ins, approvals, suspensions, batch generation, QR re-assignment (who, what, when, IP).
 - Backups: daily PostgreSQL dumps, encrypted, kept off the server, restore tested.

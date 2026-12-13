@@ -1,4 +1,4 @@
-import { ArrowRight, Ban, Clock, KeyRound, Mail, PackageCheck, ShieldAlert, SquarePen, Store } from "lucide-react";
+import { ArrowRight, Ban, KeyRound, Mail, MailCheck, PackageCheck, ShieldAlert, Store } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { FlowShell } from "@/components/flow/flow-shell";
 import { ButtonLink } from "@/components/ui/button";
@@ -6,9 +6,9 @@ import { Qr } from "@/components/ui/qr";
 import { formatId, getCode, qrUrl } from "@/lib/codes";
 
 const steps = [
-  { icon: KeyRound, title: "Setup code", line: "Scratch the panel on the back" },
-  { icon: Mail, title: "Your email", line: "We send you a code" },
-  { icon: SquarePen, title: "Approval, then build", line: "The shop approves your page" },
+  { icon: Mail, title: "Your email", line: "Send a request with your details" },
+  { icon: MailCheck, title: "Shop approves", line: "We email you a setup code" },
+  { icon: KeyRound, title: "Enter code, then build", line: "Your page goes live on this QR" },
 ];
 
 /**
@@ -38,7 +38,9 @@ export function ScanScreen({ id }: { id: string; medium: "qr" | "nfc" }) {
     case "in_stock":
       return notice(<Store className="size-6" />, "Not activated yet", "This QR hasn't been sold. Buy it at the shop to set it up.");
     case "claim_pending":
-      return notice(<Clock className="size-6" />, "Being set up", "This QR is waiting for the shop's approval.");
+    case "approved":
+      // Same screen for "waiting" and "code sent", so a passer-by learns nothing; the claim flow shows the right step.
+      redirect(`/setup/${code.id}`);
     case "held":
       return notice(<ShieldAlert className="size-6" />, "On hold", "This QR is on hold. Please contact the shop.");
     case "retired":

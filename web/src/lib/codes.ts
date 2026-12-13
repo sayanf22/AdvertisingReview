@@ -3,9 +3,9 @@ import type { Batch, CodeStatus, QrCode } from "./types";
 
 /**
  * DEMO QR data, generated deterministically so screens are stable.
- * Production (docs/qr-claim-implementation-plan.md section 3):
- * - public IDs and setup codes come from a CSPRNG, never from a seeded generator;
- * - setup codes exist only as HMACs in the database and in the one-time print file.
+ * Production (docs/qr-claim-implementation-plan.md section 3): public IDs come from a CSPRNG.
+ * Nothing secret is printed on the card. The setup code is created only when the owner approves
+ * a request, and is emailed to the requester.
  */
 export const batches: Batch[] = [
   { id: "B-0003", name: "December launch", count: 48, createdAt: "2026-12-08" },
@@ -16,7 +16,10 @@ export const batches: Batch[] = [
 /** Crockford Base32: no I, L, O, U, so codes are easy to read and type. */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const ID_LENGTH = 12;
-export const SETUP_LENGTH = 10;
+/** Emailed setup code, shown as XXXX-XXXX (40 bits). */
+export const SETUP_LENGTH = 8;
+/** Older demo data drew 10 extra characters per code; keep drawing them so demo IDs stay the same. */
+const LEGACY_DRAW = 10;
 
 function hash(str: string) {
   let h = 2166136261;
@@ -51,8 +54,14 @@ export function normalizeCode(input: string) {
 
 /** Printed form: AR-7K3M-9P2Q-XH4T */
 export const formatId = (id: string) => `AR-${id.slice(0, 4)}-${id.slice(4, 8)}-${id.slice(8, 12)}`;
-/** Printed form: XXXXX-XXXXX */
-export const formatSetup = (code: string) => `${code.slice(0, 5)}-${code.slice(5, 10)}`;
+/** Emailed form: XXXX-XXXX */
+export const formatSetup = (code: string) => (code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4, SETUP_LENGTH)}` : code);
+
+/** New random setup code (CSPRNG). Production does this on the server and stores only an HMAC. */
+export function newSetupCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(SETUP_LENGTH));
+  return Array.from(bytes, (b) => ALPHABET[b & 31]).join("");
+}
 
 /** Which demo page owns which code: [batchId, index] */
 const assignments: Record<string, [string, number]> = {
@@ -76,10 +85,10 @@ export function codesForBatch(batch: Pick<Batch, "id" | "count">): QrCode[] {
   const list: QrCode[] = [];
   for (let i = 0; i < batch.count; i++) {
     const id = pick(next, ID_LENGTH);
-    const setupCode = pick(next, SETUP_LENGTH);
+    pick(next, LEGACY_DRAW);
     const owner = Object.entries(assignments).find(([, [b, idx]]) => b === batch.id && idx === i)?.[0];
     const status: CodeStatus = owner ? "active" : (fixed[batch.id]?.[i] ?? "in_stock");
-    list.push({ id, batchId: batch.id, setupCode, status, businessSlug: owner });
+    list.push({ id, batchId: batch.id, status, businessSlug: owner });
   }
   return list;
 }
@@ -111,6 +120,7 @@ export const statusLabel: Record<CodeStatus, string> = {
   in_stock: "In stock",
   sold: "Sold",
   claim_pending: "Waiting approval",
+  approved: "Code sent",
   active: "Active",
   held: "On hold",
   retired: "Retired",

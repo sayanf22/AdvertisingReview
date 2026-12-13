@@ -52,7 +52,7 @@ export function MyQr() {
             <QrCode className="size-7" />
           </span>
           <p className="mt-5 text-xl font-bold">No QR linked yet</p>
-          <p className="mt-1.5 max-w-sm text-[0.9375rem] text-slate">Scan the QR you were given and enter its setup code. It links to this account.</p>
+          <p className="mt-1.5 max-w-sm text-[0.9375rem] text-slate">Scan the QR you bought and send a request with this email. After the shop approves it, enter the setup code we email you.</p>
           <ButtonLink href="/" variant="secondary" className="mt-7">
             Back to home
           </ButtonLink>

@@ -1,12 +1,13 @@
 "use client";
 
-import { Check, Mail, Plus, Search, UserRound, X } from "lucide-react";
+import { Check, KeyRound, Mail, Plus, Search, UserRound, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, inputClass } from "@/components/ui/field";
-import { codesFor, formatDate, setCodeState, useBatches } from "@/lib/admin-store";
-import { formatId } from "@/lib/codes";
+import { codesFor, formatDate, useBatches } from "@/lib/admin-store";
+import { approveClaim, needsDecision, rejectClaim } from "@/lib/claims";
+import { formatId, formatSetup } from "@/lib/codes";
 import { isEmail, normalizeEmail, today, useAccounts } from "@/lib/accounts";
 import { cn } from "@/lib/cn";
 import type { Account, AccountStatus } from "@/lib/types";
@@ -25,10 +26,18 @@ export function UsersManager() {
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
 
+  const [sent, setSent] = useState<{ email: string; code: string } | null>(null);
+  const approve = (email: string) => {
+    // Production: step-up 2FA, one transaction, audit log; the code is emailed and stored only as an HMAC.
+    const code = approveClaim(email);
+    if (code) setSent({ email, code });
+  };
+  const inTab = (a: Account, t: AccountStatus) => (t === "pending" ? needsDecision(a) : a.status === t && !(t === "approved" && needsDecision(a)));
+
   const needle = q.trim().toLowerCase();
   const list = accounts.filter(
     (a) =>
-      a.status === tab &&
+      inTab(a, tab) &&
       (!needle || a.email.includes(needle) || a.businessName.toLowerCase().includes(needle) || a.ownerName.toLowerCase().includes(needle)),
   );
 
@@ -43,7 +52,7 @@ export function UsersManager() {
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         <div className="no-scrollbar flex gap-2 overflow-x-auto">
           {tabs.map((t) => {
-            const n = accounts.filter((a) => a.status === t.id).length;
+            const n = accounts.filter((a) => inTab(a, t.id)).length;
             return (
               <button
                 key={t.id}
@@ -93,56 +102,45 @@ export function UsersManager() {
                     {a.ownerName} · {a.email}
                   </p>
                   <p className="mt-1 text-xs font-medium text-slate">
-                    {a.source === "request" ? "Claimed a QR" : "Created by owner"} · {formatDate(a.createdAt)}
-                    {a.qrId && <span className="font-mono"> · {formatId(a.qrId)}</span>}
+                    {needsDecision(a) && a.status === "approved" ? "Asks to link a QR" : a.source === "request" ? "Requested from a QR" : "Created by owner"} · {formatDate(a.createdAt)}
+                    {(a.claimQrId ?? a.qrId) && <span className="font-mono"> · {formatId((a.claimQrId ?? a.qrId)!)}</span>}
                   </p>
+                  {a.activation && (
+                    <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
+                      <KeyRound className="size-3.5" /> Setup code emailed, not entered yet
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="flex shrink-0 gap-2">
-                {a.status === "pending" && (
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {needsDecision(a) && (
                   <>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        // Production: step-up 2FA, one transaction, audit log. The binding can never change after this.
-                        setStatus(a.email, "approved");
-                        if (a.qrId) setCodeState(a.qrId, "active", { accountEmail: a.email }, "claim_pending");
-                      }}
-                    >
+                    <Button size="sm" onClick={() => approve(a.email)} title="Approve and email a setup code">
                       <Check className="size-4" strokeWidth={3} /> Approve
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      title="Reject and put the QR back on sale (a new setup code is printed for the buyer)"
-                      onClick={() => {
-                        setStatus(a.email, "rejected");
-                        if (a.qrId) setCodeState(a.qrId, "sold", {}, "claim_pending");
-                      }}
-                    >
+                    <Button size="sm" variant="secondary" title="Reject and put the QR back on sale for its buyer" onClick={() => rejectClaim(a.email)}>
                       Reject
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title="Reject as fraud and hold the QR"
-                      onClick={() => {
-                        setStatus(a.email, "rejected");
-                        if (a.qrId) setCodeState(a.qrId, "held", {}, "claim_pending");
-                      }}
-                    >
+                    <Button size="sm" variant="ghost" title="Reject as fraud and hold the QR" onClick={() => rejectClaim(a.email, true)}>
                       Hold QR
                     </Button>
                   </>
                 )}
-                {a.status === "approved" && (
-                  <Button size="sm" variant="secondary" onClick={() => setStatus(a.email, "suspended")}>
-                    Suspend
-                  </Button>
+                {a.status === "approved" && !needsDecision(a) && (
+                  <>
+                    {a.activation && (
+                      <Button size="sm" variant="secondary" onClick={() => approve(a.email)} title="Email a new setup code. The old one stops working.">
+                        <Mail className="size-4" /> Resend code
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => setStatus(a.email, "suspended")}>
+                      Suspend
+                    </Button>
+                  </>
                 )}
-                {(a.status === "suspended" || a.status === "rejected") && (
+                {a.status === "suspended" && (
                   <Button size="sm" variant="secondary" onClick={() => setStatus(a.email, "approved")}>
-                    {a.status === "rejected" ? "Approve" : "Reactivate"}
+                    Reactivate
                   </Button>
                 )}
               </div>
@@ -163,12 +161,15 @@ export function UsersManager() {
             exists={(e) => accounts.some((a) => a.email === normalizeEmail(e))}
             onCreate={(acc) => {
               upsert(acc);
-              if (acc.qrId) setCodeState(acc.qrId, "active", { accountEmail: acc.email }, "sold");
               setTab("approved");
+              // Creating a login is an approval: a setup code is emailed, and the QR (if any) links when it is entered.
+              return approveClaim(acc.email);
             }}
           />
         )}
       </AnimatePresence>
+
+      <AnimatePresence>{sent && <SentDialog sent={sent} onClose={() => setSent(null)} />}</AnimatePresence>
     </>
   );
 }
@@ -179,7 +180,7 @@ function CreateUserDialog({
   exists,
 }: {
   onClose: () => void;
-  onCreate: (a: Account) => void;
+  onCreate: (a: Account) => string | undefined;
   exists: (email: string) => boolean;
 }) {
   const id = useId();
@@ -187,7 +188,7 @@ function CreateUserDialog({
   const free = codesFor(batches, overrides).filter((c) => c.status === "sold").slice(0, 40);
   const [form, setForm] = useState({ ownerName: "", businessName: "", email: "", qrId: "" });
   const [error, setError] = useState("");
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ email: string; code?: string } | null>(null);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -198,16 +199,16 @@ function CreateUserDialog({
     if (!isEmail(form.email)) return setError("Enter a valid email.");
     if (exists(form.email)) return setError("This email already has an account.");
     const email = normalizeEmail(form.email);
-    onCreate({
+    const code = onCreate({
       email,
       ownerName: form.ownerName.trim(),
       businessName: form.businessName.trim(),
-      qrId: form.qrId || undefined,
+      claimQrId: form.qrId || undefined,
       status: "approved",
       source: "owner",
       createdAt: today(),
     });
-    setDone(email);
+    setDone({ email, code });
   };
 
   return (
@@ -240,15 +241,7 @@ function CreateUserDialog({
 
         {done ? (
           <div className="mt-6">
-            <div className="flex items-center gap-3 rounded-2xl bg-mist p-4">
-              <span className="grid size-10 place-items-center rounded-full bg-ink text-paper">
-                <Mail className="size-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold">{done}</p>
-                <p className="text-xs text-slate">Can sign in now with an email code.</p>
-              </div>
-            </div>
+            <SentBody email={done.email} code={done.code} />
             <Button size="lg" className="mt-6 w-full" onClick={onClose}>
               Done
             </Button>
@@ -286,6 +279,57 @@ function CreateUserDialog({
             </Button>
           </form>
         )}
+      </m.div>
+    </m.div>
+  );
+}
+
+function SentBody({ email, code }: { email: string; code?: string }) {
+  return (
+    <>
+      <div className="flex items-center gap-3 rounded-2xl bg-mist p-4">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-paper">
+          <Mail className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold">{email}</p>
+          <p className="text-xs text-slate">Setup code emailed. It works once and expires in 7 days.</p>
+        </div>
+      </div>
+      {code && (
+        <p className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-dashed border-steel px-4 py-3 text-xs font-medium text-graphite">
+          Demo only: the emailed code
+          <span className="font-mono text-sm font-bold tracking-[0.15em] text-ink">{formatSetup(code)}</span>
+        </p>
+      )}
+      <p className="mt-3 text-xs text-slate">With the backend the code is never shown here, only sent by email.</p>
+    </>
+  );
+}
+
+function SentDialog({ sent, onClose }: { sent: { email: string; code: string }; onClose: () => void }) {
+  return (
+    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-end bg-ink/50 backdrop-blur-sm sm:place-items-center sm:p-4" onClick={onClose}>
+      <m.div
+        initial={{ y: 40, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 30, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 280, damping: 28 }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sent-title"
+        className="w-full rounded-t-[2rem] bg-paper p-6 sm:max-w-md sm:rounded-[2rem] sm:p-8"
+      >
+        <h2 id="sent-title" className="text-2xl font-extrabold tracking-tight">
+          Approved
+        </h2>
+        <div className="mt-5">
+          <SentBody email={sent.email} code={sent.code} />
+        </div>
+        <Button size="lg" className="mt-6 w-full" onClick={onClose}>
+          Done
+        </Button>
       </m.div>
     </m.div>
   );

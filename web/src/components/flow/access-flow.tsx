@@ -1,16 +1,18 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Ban, Clock, LoaderCircle, Mail, QrCode, RefreshCw, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, Clock, KeyRound, LoaderCircle, Mail, QrCode, RefreshCw } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
+import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CodeInput, demoCode, useAttemptLimit } from "@/components/ui/code-input";
 import { Field, Input } from "@/components/ui/field";
-import { findAccount, isEmail, normalizeEmail, today, updateAccount, upsertAccount } from "@/lib/accounts";
-import { setCodeState } from "@/lib/admin-store";
+import { findAccount, isEmail, normalizeEmail } from "@/lib/accounts";
+import { awaitingSetupCode } from "@/lib/claims";
 import { startUserSession } from "@/lib/session";
+import { ActivateForm } from "./activate-form";
 
-type Step = "email" | "code" | "details" | "pending" | "blocked" | "no-account" | "has-qr";
+type Step = "email" | "code" | "activate" | "pending" | "blocked" | "no-account";
 
 const mask = (e: string) => {
   const [u = "", d = ""] = e.split("@");
@@ -24,12 +26,12 @@ const demoAccounts = [
 ];
 
 /**
- * Email sign-in with owner approval, without account enumeration:
- * the same "check your email" step is shown for every address, and the account state
- * (approved, pending, suspended, none) is revealed only after the emailed code is verified.
- * New accounts can only be created from a sold QR (`qrId`); /login never signs anyone up.
+ * Email sign-in without account enumeration: the same "check your email" step is shown for every
+ * address, and the account state (approved, waiting for the setup code, pending, suspended, none)
+ * is revealed only after the emailed code is verified. /login never signs anyone up: new accounts
+ * come only from a request on a sold QR, approved by the owner (see claim-flow.tsx).
  */
-export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: string; onSignedIn: (email: string) => void; onPending?: () => void; showDemo?: boolean }) {
+export function AccessFlow({ onSignedIn, showDemo }: { onSignedIn: (email: string) => void; showDemo?: boolean }) {
   const id = useId();
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
@@ -39,7 +41,6 @@ export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: s
   const [code, setCode] = useState("");
   const [shake, setShake] = useState(0);
   const [resendIn, setResendIn] = useState(0);
-  const [req, setReq] = useState({ ownerName: "", businessName: "", phone: "" });
   const limit = useAttemptLimit(5, 60);
 
   useEffect(() => {
@@ -70,14 +71,10 @@ export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: s
   /** Runs only after the email code is verified. */
   const route = () => {
     const acc = findAccount(email);
-    if (!acc) return setStep(qrId ? "details" : "no-account");
+    if (!acc) return setStep("no-account");
     if (acc.status === "pending") return setStep("pending");
     if (acc.status !== "approved") return setStep("blocked");
-    if (qrId) {
-      if (acc.qrId && acc.qrId !== qrId) return setStep("has-qr");
-      updateAccount(email, { qrId });
-      setCodeState(qrId, "active", { accountEmail: email }, "sold");
-    }
+    if (awaitingSetupCode(acc)) return setStep("activate");
     startUserSession(email);
     onSignedIn(email);
   };
@@ -96,20 +93,6 @@ export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: s
     }, 600);
   };
 
-  const submitDetails = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!qrId) return;
-    const name = req.ownerName.trim();
-    const business = req.businessName.trim();
-    if (name.length < 2 || business.length < 2) return setError("Add your name and business name.");
-    if (req.phone && !/^\+?[\d\s-]{8,16}$/.test(req.phone.trim())) return setError("Check the phone number.");
-    upsertAccount({ email, ownerName: name.slice(0, 60), businessName: business.slice(0, 60), phone: req.phone.trim() || undefined, qrId, status: "pending", source: "request", createdAt: today() });
-    setCodeState(qrId, "claim_pending", { accountEmail: email }, "sold");
-    setError("");
-    setStep("pending");
-    onPending?.();
-  };
-
   const back = () => {
     setStep("email");
     setError("");
@@ -123,7 +106,7 @@ export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: s
             <Icon>
               <Mail className="size-5" />
             </Icon>
-            <h1 className="mt-6 text-3xl leading-tight font-extrabold tracking-[-0.03em]">{qrId ? "Your email" : "Sign in with email"}</h1>
+            <h1 className="mt-6 text-3xl leading-tight font-extrabold tracking-[-0.03em]">Sign in with email</h1>
             <p className="mt-2 text-[0.9375rem] text-slate">We&apos;ll send you a 6-digit code.</p>
             <Field label="Email" htmlFor={`${id}-email`} className="mt-8">
               <Input id={`${id}-email`} type="email" autoComplete="email" autoFocus maxLength={120} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@yourshop.in" />
@@ -138,6 +121,11 @@ export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: s
                 </>
               )}
             </Button>
+            <Link href="/activate" className="mt-5 flex items-center gap-3 rounded-2xl border border-line px-4 py-3 text-sm font-semibold transition-colors hover:border-ink">
+              <KeyRound className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">Approved? Enter the setup code from your email</span>
+              <ArrowRight className="size-4 shrink-0" />
+            </Link>
             {showDemo && (
               <div className="mt-6 rounded-2xl bg-mist p-4">
                 <p className="text-xs font-semibold text-graphite">Demo accounts</p>
@@ -187,34 +175,11 @@ export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: s
           </form>
         )}
 
-        {step === "details" && (
-          <form onSubmit={submitDetails}>
-            <Icon>
-              <UserRound className="size-5" />
-            </Icon>
-            <h1 className="mt-6 text-3xl leading-tight font-extrabold tracking-[-0.03em]">About you</h1>
-            <p className="mt-2 text-[0.9375rem] text-slate">The shop checks these before approving your page.</p>
-            <div className="mt-8 space-y-4">
-              <Field label="Your name" htmlFor={`${id}-n`}>
-                <Input id={`${id}-n`} value={req.ownerName} maxLength={60} autoComplete="name" onChange={(e) => setReq({ ...req, ownerName: e.target.value })} autoFocus />
-              </Field>
-              <Field label="Business or page name" htmlFor={`${id}-b`}>
-                <Input id={`${id}-b`} value={req.businessName} maxLength={60} onChange={(e) => setReq({ ...req, businessName: e.target.value })} />
-              </Field>
-              <Field label="Phone" htmlFor={`${id}-p`} hint="Optional">
-                <Input id={`${id}-p`} type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={req.phone} onChange={(e) => setReq({ ...req, phone: e.target.value })} />
-              </Field>
-            </div>
-            <Err text={error} />
-            <Button type="submit" size="lg" className="mt-4 w-full">
-              Send for approval
-            </Button>
-          </form>
-        )}
+        {step === "activate" && <ActivateForm email={email} onDone={onSignedIn} />}
 
         {step === "pending" && (
           <Notice icon={<Clock className="size-7" />} title="Waiting for approval" dark>
-            The shop will review <span className="font-semibold text-ink">{email}</span>. You&apos;ll get an email once it&apos;s approved.
+            The shop is reviewing <span className="font-semibold text-ink">{email}</span>. Once it&apos;s approved, we&apos;ll email you a setup code.
             <div className="mt-8 grid w-full gap-3">
               <Button size="lg" variant="secondary" onClick={() => route()}>
                 <RefreshCw className="size-4" /> Check again
@@ -234,21 +199,13 @@ export function AccessFlow({ qrId, onSignedIn, onPending, showDemo }: { qrId?: s
 
         {step === "no-account" && (
           <Notice icon={<QrCode className="size-7" />} title="No account yet">
-            To sign up, scan the QR on the card you bought and follow the steps.
+            To get a page, scan the QR on the card you bought and send a request. The shop approves it and emails you a setup code.
             <Button size="lg" variant="secondary" className="mt-8 w-full" onClick={back}>
               Use another email
             </Button>
           </Notice>
         )}
 
-        {step === "has-qr" && (
-          <Notice icon={<QrCode className="size-7" />} title="Already linked">
-            This email already has a QR. Each account keeps one QR. Please contact the shop.
-            <Button size="lg" variant="secondary" className="mt-8 w-full" onClick={back}>
-              Use another email
-            </Button>
-          </Notice>
-        )}
       </m.div>
     </AnimatePresence>
   );

@@ -39,14 +39,15 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | Public | `/` (or `/home` when signed in) | Landing |
 | | `/templates` | Studio: page type → template → palette → fine-tune |
 | | `/p/[slug]` | Public page (no platform branding) |
-| | `/q/[id]`, `/t/[id]`, `/setup/[id]` | QR scan, NFC tap, setup code (sold QRs only), email, approval |
-| | `/login` | Email code, request access, waiting for approval |
+| | `/q/[id]`, `/t/[id]`, `/setup/[id]` | QR scan, NFC tap, request (sold QRs only): email and details → waiting for approval → setup code |
+| | `/activate` | Enter the setup code emailed after approval |
+| | `/login` | Email code sign-in; shows the setup-code step if the account isn't activated yet |
 | User | `/dashboard/start` | First sign-in: page type, menu style (QR Menu only) and template |
 | | `/dashboard` | Home: 7-day stats, page, setup checklist, QR |
 | | `/dashboard/editor` | Content (tap a section in the preview to edit it), Design (templates, palettes, fine-tune) and AI pre-fill |
 | | `/dashboard/analytics` | Views, QR scans, NFC taps, clicks per button, sources, hours, devices |
 | | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account and page type |
-| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator, Sell (mark cards sold), users and approvals, batches with one-time print file, codes |
+| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator, Sell (mark cards sold), users and approvals (approve emails a setup code; the demo shows it), batches and printable cards, codes |
 
 Signed-in users opening `/` go to their dashboard. The owner console answers 404 without an owner session.
 

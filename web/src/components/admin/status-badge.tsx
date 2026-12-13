@@ -6,6 +6,7 @@ const styles: Record<CodeStatus, { cls: string; dot: string }> = {
   active: { cls: "bg-ink text-paper", dot: "bg-paper" },
   sold: { cls: "bg-paper text-ink border border-ink", dot: "bg-ink" },
   claim_pending: { cls: "bg-cloud text-ink", dot: "bg-ink animate-pulse-dot" },
+  approved: { cls: "bg-mist text-ink border border-ink", dot: "bg-ink animate-pulse-dot" },
   in_stock: { cls: "bg-paper text-graphite border border-line", dot: "bg-steel" },
   held: { cls: "bg-paper text-ink border-2 border-dashed border-ink", dot: "bg-ink" },
   retired: { cls: "bg-cloud text-slate line-through", dot: "bg-slate" },

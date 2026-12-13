@@ -16,9 +16,9 @@ const ease = [0.22, 1, 0.36, 1] as const;
 
 const steps = [
   { title: "Scan", line: "Scan the QR or tap the NFC card." },
-  { title: "Request", line: "Send your email and business details." },
-  { title: "Approve", line: "The shop approves. Your setup code arrives by email." },
-  { title: "Build", line: "Enter the code, add your links. AI fills the rest." },
+  { title: "Request", line: "Send the email you gave at the shop, and your details." },
+  { title: "Approve", line: "The shop approves. Enter the emailed setup code and create a password." },
+  { title: "Build", line: "Add your links. AI fills the rest." },
   { title: "Live", line: "The same QR now opens your page." },
 ];
 
@@ -371,10 +371,10 @@ function ApproveScene() {
         <Check className="size-7" strokeWidth={3} />
       </m.div>
       <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.4 }} className="mt-2.5 text-sm font-bold">
-        Activated
+        Code accepted
       </m.p>
       <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.55 }} className="text-xs text-slate">
-        Editor unlocked
+        Next: create your password
       </m.p>
     </div>
   );

@@ -19,7 +19,10 @@ asked. They are the agreed plan:
   pg-boss, Nodemailer with the client's SMTP, Cloudflare Turnstile.
 - Users sign up only by scanning a **sold** QR and sending a request (email, name, business, phone). Nothing secret is
   printed on the card. The owner approves, the server emails a one-time **setup code** (8 characters, HMAC stored,
-  7 days, 5 tries), and the user enters it to activate the account (plan section 4).
+  7 days, 5 tries), and the user enters it, then creates a password (plan section 4).
+- Staff type the buyer's email at the sale; only that email can request the QR (plan section 4, step 0).
+- Users sign in with email + password: Better Auth `emailAndPassword` with `disableSignUp`, Argon2id, 15–128
+  characters, Have I Been Pwned, 1-hour single-use reset links, sessions revoked on reset (plan section 6).
 - When the setup code is entered the QR is bound to the account permanently (database trigger). Only the owner's "replace damaged card"
   retires a QR, and a retired QR is never reused.
 - On first sign-in the user picks a page type: QR Menu (view-only), Personal, Business or Gaadi Hatao.

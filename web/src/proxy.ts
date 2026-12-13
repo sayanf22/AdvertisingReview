@@ -42,13 +42,17 @@ export function proxy(req: NextRequest) {
   }
 
   const res = NextResponse.next();
-  if (pathname.startsWith("/dashboard")) {
+  if (pathname.startsWith("/dashboard") || authPages.has(pathname)) {
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
     res.headers.set("Cache-Control", "no-store");
   }
+  // Reset links carry a secret token in the URL: never send it on to another site.
+  if (pathname === "/reset-password") res.headers.set("Referrer-Policy", "no-referrer");
   return res;
 }
 
+const authPages = new Set(["/login", "/activate", "/forgot-password", "/reset-password"]);
+
 export const config = {
-  matcher: ["/", "/home", "/login", "/dashboard", "/dashboard/:path*", "/ar-hq", "/ar-hq/:path*"],
+  matcher: ["/", "/home", "/login", "/activate", "/forgot-password", "/reset-password", "/dashboard", "/dashboard/:path*", "/ar-hq", "/ar-hq/:path*"],
 };

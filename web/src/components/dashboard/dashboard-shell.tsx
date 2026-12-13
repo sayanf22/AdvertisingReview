@@ -9,7 +9,7 @@ import { Logo } from "@/components/ui/logo";
 import { findAccount } from "@/lib/accounts";
 import { cn } from "@/lib/cn";
 import { codeForBusiness } from "@/lib/codes";
-import { endUserSession, getUserEmail } from "@/lib/session";
+import { endUserSession, getUserEmail, getUserSessionVersion } from "@/lib/session";
 import type { Account } from "@/lib/types";
 
 type Ctx = { email: string; account: Account; refresh: () => void };
@@ -37,8 +37,10 @@ function navFor(): NavItem[] {
 function readAccount(): { email: string; account: Account } | null {
   const email = getUserEmail();
   const account = email ? findAccount(email) : undefined;
-  // Approved accounts still need the emailed setup code before the dashboard opens.
+  // Approved accounts still need the setup code and a password before the dashboard opens.
+  // A session from before a password reset or suspension (older sessionVersion) is refused.
   if (!email || !account || account.status !== "approved" || account.activation) return null;
+  if ((account.sessionVersion ?? 0) !== getUserSessionVersion()) return null;
   const qrId = account.qrId ?? (account.businessSlug ? codeForBusiness(account.businessSlug)?.id : undefined);
   return { email, account: { ...account, qrId } };
 }

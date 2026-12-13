@@ -6,15 +6,21 @@ import { allCodes, getCode } from "@/lib/codes";
 
 export const metadata: Metadata = { title: "Set up your QR", robots: { index: false } };
 
+const open = new Set(["in_stock", "sold", "claim_pending"]);
+
 export function generateStaticParams() {
-  return allCodes.filter((c) => c.status === "sold" || c.status === "claim_pending").map((c) => ({ id: c.id }));
+  return allCodes.filter((c) => open.has(c.status)).map((c) => ({ id: c.id }));
 }
 
-/** Only sold QRs (or ones already waiting for approval) can be set up. Everything else is a 404. */
+/**
+ * Bound, held and retired QRs are a 404. The rest is decided by ClaimFlow from the current state:
+ * only a Sold card shows the request form. DEMO: sales live in the browser, so the state is read
+ * there. Production: this page reads the state on the server and never sends the form for unsold cards.
+ */
 export default async function SetupPage({ params }: PageProps<"/setup/[id]">) {
   const { id } = await params;
   const code = getCode(id);
-  if (!code || (code.status !== "sold" && code.status !== "claim_pending")) notFound();
+  if (!code || !open.has(code.status)) notFound();
   return (
     <FlowShell>
       <ClaimFlow qrId={code.id} />

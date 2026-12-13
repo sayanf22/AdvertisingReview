@@ -18,11 +18,12 @@ Where the two documents differ, **this one wins** for anything about QR codes, c
 
 | Topic | Decision |
 |---|---|
-| Stack | Next.js 16 (App Router, Node runtime) + PostgreSQL on the client's Hostinger VPS, behind Nginx. Drizzle ORM. Better Auth for sessions, email codes and owner 2FA. `rate-limiter-flexible` on PostgreSQL. Cloudflare Turnstile on public forms. |
+| Stack | Next.js 16 (App Router, Node runtime) + PostgreSQL on the client's Hostinger VPS, behind Nginx. Drizzle ORM. Better Auth for email + password sign-in, password reset, sessions and owner 2FA. `rate-limiter-flexible` on PostgreSQL. Cloudflare Turnstile on public forms. |
 | QR ID | 12 random characters (Crockford Base32, about 60 bits). Printed as `AR-7K3M-9P2Q-XH4T`. Cannot be guessed. |
 | Printed card | QR + printed ID + domain only. **Nothing secret is printed** (no scratch-off panel). |
-| Who can claim | Only a QR that shop staff have marked **Sold**. Unsold stock on the shelf cannot be claimed at all. |
+| Who can claim | Only a QR that shop staff have marked **Sold**, and only from the **buyer's email typed in at the sale**. Unsold stock cannot be claimed at all; any other email gets nowhere. |
 | Sign-up | The buyer scans a sold QR and sends a **request**: email, name, business, phone. There is no open sign-up on the website. |
+| Password | Set by the user right after entering the setup code. 15–128 characters (NIST SP 800-63B-4), breached-password check, Argon2id. Sign-in is email + password; forgot password by a 1-hour email link. |
 | Approval | Every request waits for the owner. The QR is reserved for that request while it waits. |
 | Setup code | Created **only when the owner approves**, and **emailed** to the requester. 8 random characters (about 40 bits), shown `XXXX-XXXX`, stored only as a keyed hash, valid 7 days, 5 tries, used once. Entering it proves the person owns the email and activates the account. |
 | Binding | When the setup code is entered, the QR is bound to the account permanently. A database trigger blocks any change. The only exception is an owner-only "replace damaged card", which retires the old QR for good. |
@@ -38,15 +39,17 @@ Where the two documents differ, **this one wins** for anything about QR codes, c
    NFC tag with the NFC link and **locks** it.
 3. **Cards go on the shelf** as *In stock*. Scanning one shows "This QR is not activated yet. Buy it at the shop."
    Nothing else can be done with it.
-4. **At the sale**, staff scan the card in the console's *Sell* screen. It becomes *Sold* and can be claimed for
-   30 days.
-5. **The buyer scans the QR** and sends a request: email, name, business name and phone.
-6. **The request waits for the owner**. The QR is reserved for it, so nobody else can request it.
-7. **Owner approves.** The server creates a one-time **setup code** and emails it to the requester.
-8. **The buyer enters the setup code** (from the link in the email, by scanning the QR again, or after signing in).
-   The account becomes active and the QR is bound to it permanently.
+4. **At the sale**, staff scan the card in the console's *Sell* screen and type the **buyer's email**. The card
+   becomes *Sold* and can be claimed for 30 days, **only from that email**.
+5. **The buyer scans the QR** and sends a request: the same email, name, business name and phone. A request from any
+   other email is silently dropped (same screen), so a seen or photographed card is useless to anyone else.
+6. **The request waits for the owner**. The QR is reserved for it.
+7. **Owner approves.** The server creates a one-time **setup code** and emails it to that address.
+8. **The buyer enters the setup code** (from the link in the email, or by scanning the QR again), then **creates a
+   password**. The account becomes active and the QR is bound to it permanently.
 9. **Then** the user picks QR Menu, Personal, Business or Gaadi Hatao, picks a template and builds the page.
-10. **From then on**, every scan of that QR and every tap of that NFC card opens that page.
+10. **Later** the user signs in with email + password. Forgot password sends a reset link by email.
+11. **From then on**, every scan of that QR and every tap of that NFC card opens that page.
 
 ```mermaid
 stateDiagram-v2
@@ -136,6 +139,15 @@ stateDiagram-v2
 
 Every step is a server action or route handler that checks everything again. The browser is never trusted.
 
+### Step 0 · Sale binds the buyer's email (`POST /api/staff/sell`)
+
+- At the counter, staff scan the card on the *Sell* screen and type the **buyer's email** (required, zod email,
+  lowercased). One transaction: lock the QR row, check `in_stock`, set `sold`, `sold_at`, `sold_by`,
+  `sold_to_email`, audit log.
+- Only this email can ever request this QR. This is what makes a seen or photographed card useless to anyone else.
+- Wrong email typed at the counter: the owner (not staff) can correct `sold_to_email` while the QR is still `sold`,
+  with step-up 2FA and a reason, audit-logged.
+
 ### Step 1 · Scan (`GET /q/{id}`)
 
 | QR state | What the visitor sees |
@@ -155,21 +167,21 @@ Every step is a server action or route handler that checks everything again. The
   (zod: email format and length, name and business 2–60 characters, phone in E.164, unknown fields rejected).
 - Server, in one transaction: lock the QR row (`SELECT … FOR UPDATE`), check state is `sold` and the sale is under
   30 days old, check the per-IP and per-QR limits, then:
-  - **new email**: create the user with `status = pending`, a `claims` row (`status = pending`), set the QR
-    `claim_pending` and `claim_id`, write the audit log, queue "1 new request" to the owner;
-  - **existing approved login without a QR** (for example created by the owner): create a `claims` row as a link
-    request; same approval steps;
-  - **email already has a QR, is waiting, suspended or rejected**: record nothing on the QR (it stays `sold` for its real
-    buyer), log the attempt for the owner.
-- The answer is **the same in every case**: "Request sent. If it's approved, we'll email you a setup code." Nothing
-  reveals whether the email has an account.
-- If two people race on one QR, the row lock and the state check let exactly one request in.
-- No email code is needed at this step: the setup code sent after approval proves the person owns the email.
+  - **email is not the sale email**: record nothing on the QR (it stays `sold`), count it against the IP, alert the
+    owner after 3 mismatches on one QR;
+  - **new email = sale email**: create the user with `status = pending`, a `claims` row (`status = pending`), set the
+    QR `claim_pending` and `claim_id`, audit log, queue "1 new request" to the owner;
+  - **existing approved login without a QR, = sale email** (for example created by the owner): a link request; same
+    approval steps;
+  - **email already has a QR, is waiting, suspended or rejected**: record nothing, log the attempt for the owner.
+- The answer is **the same in every case** (text, status code, and padded to the same response time): "Request sent.
+  If it's approved, we'll email you a setup code." Nothing reveals whether the email matched or has an account.
+- If two requests race on one QR, the row lock and the state check let exactly one in.
 
 ### Step 3 · Owner approval (owner console)
 
-- The owner sees: QR ID, batch, sale date and staff member, email, name, business, phone, IP country, device, time
-  between sale and request, and other requests from the same IP.
+- The owner sees: QR ID, batch, sale date, staff member, "same email as the sale" (always true for a recorded request),
+  name, business, phone, IP country, device, time between sale and request.
 - **Approve** needs a fresh owner session (step-up: authenticator code within the last 10 minutes). One transaction:
   claim `approved`, user `approved`, QR `approved`, create the **setup code** (CSPRNG, 8 characters), store
   `HMAC-SHA256(SETUP_PEPPER, code)` with `expires_at = now() + 7 days`, `tries = 0`, audit log, then queue the
@@ -179,39 +191,47 @@ Every step is a server action or route handler that checks everything again. The
 - **Reject and release**: claim `rejected`, user `rejected` (if new), QR back to `sold` for the real buyer.
 - **Reject as fraud**: QR `held`, user `rejected`, IP noted. Only the owner can clear it.
 
-### Step 4 · Enter the setup code (`POST /api/claim/activate`)
+### Step 4 · Setup code, then password (`POST /api/claim/activate/check` → `POST /api/claim/activate`)
 
-- Reached from the email link (`/activate`), by scanning the QR again, or after signing in with an email code (the
-  account state is shown only after that code is verified).
-- Requires Turnstile. Input: email + setup code (normalised with the Crockford rules). Limits: 5 tries per code (then it
-  is dead and the owner must resend), 10 per IP per hour, 20 per email per day.
-- One generic answer for a wrong email, a wrong code or an account that isn't approved: "That email and setup code
-  don't match."
-- Right code, in one transaction: lock the QR and user rows, check the QR is `approved` and bound to this claim, mark
-  the code used, set QR `active` and `qr_codes.account_id = user.id` (**permanent**), audit log, start the session
-  (new session id), send the welcome email.
+- Reached from the email link (`/activate`), by scanning the QR again, or after signing in (the state is shown only
+  after the right password; an account without a password can't sign in, so it is sent to `/activate`).
+- **4a · check**: Turnstile, email + setup code (normalised with the Crockford rules). One generic answer for a wrong
+  email, a wrong code or an account that isn't approved: "That email and setup code don't match." Limits: 5 tries per
+  code (then it is dead and the owner must resend), 10 per IP per hour, 20 per email per day. A right code returns an
+  **activation ticket**: 32 random bytes, stored hashed, 15 minutes, bound to this claim, in an
+  `HttpOnly; Secure; SameSite=Strict` cookie. The code is not used up yet.
+- **4b · password**: ticket + new password (twice in the UI). Password rules (NIST SP 800-63B-4, section 6.1) checked
+  on the server. One transaction: lock the QR and user rows, check the QR is `approved` and bound to this claim, hash
+  the password (Argon2id), mark the setup code used, delete the ticket, set QR `active` and
+  `qr_codes.account_id = user.id` (**permanent**), `users.email_verified = true`, `activated_at = now()`, audit log,
+  start a new session, send the welcome email.
 
-### Step 5 · First use
+### Step 5 · First use and later sign-ins
 
 - The user chooses the page type (`menu | personal | business | vehicle`), then a template, then builds the page.
-  Publishing makes the QR open the page. Later sign-ins use the email code (section 6).
+  Publishing makes the QR open the page.
+- Later: sign in with email + password; forgot password by email link (section 6).
 
 ```mermaid
 sequenceDiagram
   participant B as Buyer
+  participant St as Staff
   participant S as Server
   participant O as Owner
+  St->>S: sell QR, buyer email (sold_to_email)
   B->>S: GET /q/{id}
   S-->>B: state = sold → request form
   B->>S: email, name, business, phone + Turnstile
-  S->>S: lock QR row, create pending user + claim, QR claim_pending
-  S-->>B: "request sent" (same answer for every email)
+  S->>S: email = sold_to_email? → pending user + claim, QR claim_pending
+  S-->>B: "request sent" (same answer either way)
   S-->>O: "new request" email
   O->>S: approve (with fresh 2FA)
   S->>S: create setup code (HMAC stored), QR approved
   S-->>B: approval email with setup code
   B->>S: email + setup code + Turnstile
-  S->>S: code used, QR active, binding written (permanent), session started
+  S-->>B: activation ticket (HttpOnly, 15 min)
+  B->>S: ticket + new password
+  S->>S: Argon2id hash, code used, QR active, binding written (permanent), session started
   B->>S: choose type → build page → publish
 ```
 
@@ -262,24 +282,48 @@ REVOKE DELETE ON qr_codes FROM app_user;
 
 | Item | Users (shopkeepers) | Owner |
 |---|---|---|
-| Sign-up | Only via a sold QR claim (section 4), or created by the owner | Created once from the server command line |
-| Sign-in | Email + 6-digit code (no password) | Email + password + authenticator code (TOTP) or passkey |
-| Password storage | – | Argon2id, m = 19 MiB, t = 2, p = 1 (OWASP minimum) |
+| Sign-up | Only via a request on a sold QR from the sale email, approved by the owner, then setup code + password (section 4), or created by the owner (then setup code + password) | Created once from the server command line |
+| Sign-in | Email + password | Email + password + authenticator code (TOTP) or passkey |
+| Password rules | 15–128 characters, spaces allowed, no composition rules, no forced expiry, checked against common and breached passwords (Have I Been Pwned, k-anonymity) and against the email, name and business name | 15+ characters, same checks |
+| Password storage | Argon2id, m = 19 MiB, t = 2, p = 1 (OWASP minimum), unique salt per hash | same |
+| Forgot password | Email link, 1 hour, single use, token stored hashed; all sessions revoked after the reset | Owner recovery codes (shown once at setup) |
 | Session cookie | `__Secure-` prefixed, `HttpOnly`, `Secure`, `SameSite=Lax` | same, `SameSite=Strict` |
 | Session length | 7 days absolute, 24 h idle | 2 h absolute, 30 min idle |
-| Sensitive actions | – | Step-up: fresh authenticator code within 10 min (approve, export, replace card, change roles) |
-| Revocation | All sessions revoked on suspend or email change | Sign out everywhere button |
+| Sensitive actions | Change password needs the current password | Step-up: fresh authenticator code within 10 min (approve, resend code, export, replace card, change roles) |
+| Revocation | All sessions revoked on password reset, suspend or email change; other sessions on password change | Sign out everywhere button |
 
-- Better Auth email OTP with `disableSignUp: true` for normal sign-in, so the sign-in form can never create accounts.
-  Accounts are created only inside the claim transaction.
-- The sign-in screen gives **the same answer** for every email ("check your email"). The account state (pending,
-  suspended, no account) is shown only after the code is verified, so the form cannot be used to find out who has an
-  account.
+### 6.1 Better Auth configuration (users)
+
+```ts
+emailAndPassword: {
+  enabled: true,
+  disableSignUp: true,                    // accounts are created only inside the claim transaction
+  requireEmailVerification: true,         // set true by the setup code (it proves the inbox)
+  minPasswordLength: 15,
+  maxPasswordLength: 128,
+  password: { hash: argon2idHash, verify: argon2idVerify }, // @node-rs/argon2, m=19456, t=2, p=1
+  resetPasswordTokenExpiresIn: 60 * 60,   // 1 hour
+  revokeSessionsOnPasswordReset: true,
+  sendResetPassword: ({ user, url }) => { void queueEmail(user.email, "reset", url) }, // not awaited: no timing leak
+},
+plugins: [haveIBeenPwned(), twoFactor() /* owner */, passkey() /* owner */],
+```
+
+- **Sign-in** answers "Email or password is incorrect." for an unknown email, a wrong password and an account without a
+  password, and always runs one password hash so the timing is the same. The account state (pending, suspended, setup
+  code still needed) is shown only after the right password.
+- **Forgot password** always answers "If there's an account for this email, we sent a link". Only activated, approved
+  accounts get a link. The reset page reads the token once, removes it from the address bar, and is served with
+  `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Better Auth checks the new password before it spends
+  the token, so a rejected password leaves the link usable.
+- **Change password** needs the current password and revokes the other sessions (`revokeOtherSessions: true`).
 - Sessions live in PostgreSQL and are checked on every server action, route handler and data read. `proxy.ts` only does
   fast redirects; it is **not** the security check (Next.js advisories in 2025–2026 showed proxy/middleware checks can be
   bypassed).
 - Every query for user data filters by the session's user id **and** PostgreSQL Row-Level Security enforces it, with the
   app connecting as a non-owner role that sets `app.user_id` per transaction.
+- Use the current patched releases at build time (checked 11 Dec 2026: `next` 16.5.1, `better-auth` 1.7.30,
+  `drizzle-orm` 0.45.4, `zod` 4.6.7, `@node-rs/argon2` 2.2.2) and re-check advisories before go-live.
 
 ### Roles
 
@@ -316,15 +360,18 @@ REVOKE DELETE ON qr_codes FROM app_user;
 
 | # | Who / what | Attack | Controls |
 |---|---|---|---|
-| 1 | Passer-by in the shop | Scans a QR on the shelf and tries to claim it | Unsold codes cannot be claimed at all (`in_stock`). Every request needs owner approval, and nothing on the card lets anyone skip it. |
-| 2 | Passer-by | Photographs a card, waits until it is sold, then requests it first | The owner approves every request and sees the sale date, the staff member, the time between sale and request, the device and IP country; a request from someone other than the buyer is rejected and the QR goes back to `sold`. The real buyer sees "Waiting for approval" and can tell the shop. Even if approved by mistake, the setup code goes only to the requester's email, and *Replace card* recovers. See open question 1. |
+| 1 | Passer-by in the shop | Scans a QR on the shelf and tries to claim it | Unsold codes cannot be claimed at all (`in_stock`). |
+| 2 | Passer-by | Photographs a card, waits until it is sold, then requests it first | The QR accepts a request only from the email typed at the sale. Any other email changes nothing (the QR stays `sold`, the buyer is not blocked) and gets the same screen, so the attacker can't even tell it failed. The setup code goes only to the sale email, so the attacker would need the buyer's inbox. Owner approval is a second, independent check. |
+| 2a | Attacker | Guesses the buyer's email | They still need the setup code, which is sent only to that inbox; mismatches are counted and alert the owner. |
+| 2b | Attacker | Reads someone's sale email over their shoulder and requests first | The request would be from the buyer's own email: approval sends the code to the buyer, not the attacker. The attacker gains nothing. |
 | 3 | Attacker online | Guesses setup codes | Codes exist only after approval, work only with the approved email, 40-bit, 5 tries then dead, 7-day expiry, per-IP and per-email limits, Turnstile, one generic error. |
 | 4 | Attacker online | Guesses QR IDs to find valid ones | 60-bit IDs, identical "not valid" response, unknown-ID lookups limited per IP, then Turnstile. |
 | 5 | Two buyers | Race to request the same QR | Row lock + state check in one transaction; only one request per QR can be open. |
 | 6 | Bot | Mass sign-ups or requests | No open sign-up. Requests need a sold QR + Turnstile + per-IP and per-QR limits, and still need owner approval; the account works only after the emailed setup code is entered. |
 | 7 | Attacker | Email bombing (sends codes to someone's inbox) | 3 codes per email per 15 min, 10 per day; per-IP limits; Turnstile. |
-| 8 | Attacker | Guesses the 6-digit email code | 5 tries per code, 10 min expiry, codes stored hashed, per-email and per-IP limits. |
-| 9 | Attacker | Finds out which emails have accounts | Same response for every email until the code is verified. |
+| 8 | Attacker | Guesses or sprays passwords (credential stuffing) | 15-character minimum, breached-password check, Argon2id, 5 failures per 15 min per account and per IP then lock 15 min and email the user, Turnstile after 3 failures, global circuit breaker. |
+| 8a | Attacker | Steals or reuses a reset link | Random 32-byte token, stored hashed, 1 hour, single use, `Referrer-Policy: no-referrer`, removed from the address bar, all sessions revoked after reset, user emailed "your password was changed". |
+| 9 | Attacker | Finds out which emails have accounts | Same answer and timing for every email on sign-in, request, setup code and forgot password. State is shown only after the right password. |
 | 10 | Attacker | Steals a session | `HttpOnly` cookies, nonce-based CSP, no user HTML, short owner sessions, revoke on suspend. |
 | 11 | Attacker site | CSRF on actions | Server Actions' built-in Origin check (keep Next.js patched: an `Origin: null` bypass was fixed in 2026), SameSite cookies, Origin check on route handlers too. |
 | 12 | Logged-in user | Edits someone else's page or reads their analytics (IDOR) | Ownership check in every handler + PostgreSQL RLS. IDs are never taken from the client for ownership. |
@@ -357,15 +404,18 @@ config file.
 | `POST /api/claim/request` | QR | 1 open request; 3 / day | "Waiting for approval" screen |
 | | IP | 5 / hour, 20 / day | 429 |
 | | global | 100 / hour | Turnstile forced for everyone, owner alerted |
-| `POST /api/claim/activate` | code | 5 wrong | code dead, owner must resend |
+| | QR | 3 requests from a non-sale email | owner alerted |
+| `POST /api/claim/activate/check` | code | 5 wrong | code dead, owner must resend |
 | | IP | 10 / hour | 429 |
 | | email | 20 / day | 429 |
 | | global | 200 wrong / hour | Turnstile forced for everyone, owner alerted |
 | approval email (resend code) | account | 5 / day | owner told to wait |
-| send email code | email | 3 / 15 min, 10 / day | 429 |
+| user sign-in | account | 5 wrong / 15 min | locked 15 min, user emailed |
+| | IP | 20 wrong / hour | Turnstile, then 429 |
+| | global | 500 wrong / hour | Turnstile forced for everyone, owner alerted |
+| forgot password | email | 3 / hour | same answer, nothing sent |
 | | IP | 10 / hour | 429 |
-| verify email code | code | 5 tries | code dead, request a new one |
-| | IP | 20 / hour | 429 |
+| reset password | token | 5 tries | token dead |
 | owner login | IP | 5 / 15 min | 429 |
 | | account | 10 / hour | locked 1 hour, owner emailed |
 | profile save | user | 60 / min | 429 |
@@ -417,7 +467,10 @@ users            id uuid pk, email citext unique, name, phone, role (owner|staff
 batches          id, name, size, design jsonb, created_by, created_at
 qr_codes         id uuid pk, public_id char(12) unique, batch_id fk,
                  status (generated|in_stock|sold|claim_pending|approved|active|held|suspended|retired),
-                 sold_at, sold_by fk users, claim_id fk, account_id fk users (set once), created_at
+                 sold_at, sold_by fk users, sold_to_email citext, claim_id fk,
+                 account_id fk users (set once), created_at
+activation_tickets token_hash pk, claim_id fk, expires_at (15 min)
+account, verification   (Better Auth: Argon2id password hash in account.password; reset tokens in verification)
 claims           id uuid pk, qr_id fk, user_id fk, email, name, business, phone,
                  kind (new_account|link), status (pending|approved|rejected|activated),
                  ip_hash, user_agent, created_at, decided_at, decided_by, decision_note
@@ -474,7 +527,9 @@ removes the client-side read from `/p/{slug}`.
 |---|---|---|---|
 | GET | `/q/:id`, `/t/:id` | anyone | state screen or 302 to the page; counts scans |
 | POST | `/api/claim/request` | anyone with Turnstile | email + details on a sold QR → pending request (same answer for every email) |
-| POST | `/api/claim/activate` | anyone with Turnstile | email + emailed setup code → QR active, permanent binding, session |
+| POST | `/api/claim/activate/check` | anyone with Turnstile | email + emailed setup code → 15-minute activation ticket cookie |
+| POST | `/api/claim/activate` | activation ticket | new password → QR active, permanent binding, session |
+| POST | `/api/auth/sign-in/email`, `/api/auth/request-password-reset`, `/api/auth/reset-password`, `/api/auth/change-password` | Better Auth | email + password sign-in, forgot, reset, change |
 | POST | `/api/auth/*` | Better Auth | sign-in codes, sessions, owner 2FA |
 | GET/PUT | `/api/me/profile` | user | own **draft** only; GET also returns `published_at`, `has_unpublished_changes` |
 | POST | `/api/me/publish` | approved user | copies draft → published, revalidates `/p/{slug}` and the `/q` cache (section 11.1) |
@@ -493,7 +548,7 @@ removes the client-side read from `/p/{slug}`.
   Next.js on every security release (2026 had several proxy-bypass, SSRF and DoS fixes).
 - **Database**: PostgreSQL 16+, listening on localhost only. App role without DDL rights; migrations run by a separate
   role. Daily `pg_dump` encrypted with age/GPG, copied off the server.
-- **Libraries**: Drizzle ORM, Better Auth (email OTP, two-factor, passkey, admin), `rate-limiter-flexible`, zod, sharp,
+- **Libraries**: Drizzle ORM, Better Auth (email and password, Have I Been Pwned, two-factor, passkey, admin), `@node-rs/argon2`, `rate-limiter-flexible`, zod, sharp,
   pg-boss, Nodemailer (client's SMTP), `qrcode` for rendering.
 - **Edge**: Nginx with TLS (Let's Encrypt, auto-renew), HTTP/2, `limit_req` zones, real-IP handling, gzip/brotli. Optional
   free Cloudflare proxy for DDoS absorption.
@@ -526,14 +581,20 @@ removes the client-side read from `/p/{slug}`.
 | Request on an in-stock QR | refused, no form shown |
 | Two parallel requests on one QR | exactly one request exists |
 | Request with an email that already has an account vs a new email | identical response; QR unchanged in the first case |
-| Sign in before entering the setup code | dashboard does not open; only the setup code step is shown |
+| Request a sold QR with an email that isn't the sale email | same screen; QR stays `sold`; nothing in the owner queue |
+| Sign in before activation | "Email or password is incorrect" (no password exists yet) |
+| Set a 14-character, a breached, or an email-based password | refused |
+| Sign-in with unknown email vs wrong password | identical response and similar timing |
+| 6th wrong password in 15 min | account locked, user emailed |
+| Forgot password for unknown vs known email | identical response and timing; only the known, activated one gets an email |
+| Reuse a reset link, or use it after 1 hour | refused |
+| Old session after a password reset | rejected on the next request |
 | Change `account_id` of an active QR in SQL | trigger raises an error |
 | Reuse a retired QR | refused |
 | Read another user's profile/analytics by changing ids | 404, RLS returns no rows |
 | Edit the page, open `/p/{slug}` before and after Publish | before: old version; after: new version on another device within 5 s |
 | Publish with a media id owned by another user, or from a suspended account | refused, nothing changes |
 | Sign-in form with unknown vs known email | identical response and similar timing |
-| 4th email code within 15 min | 429 |
 | Owner console without session, with user session | 404 both |
 | Cross-site form post to a server action | rejected |
 | Upload a renamed `.html` as `.png` | rejected |
@@ -551,7 +612,7 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 |---|---|---|
 | 1 | VPS hardening, PostgreSQL, Nginx, TLS, systemd, backups | SSL Labs A+, backup restore works |
 | 2 | Schema, migrations, RLS, binding trigger, audit log | SQL tests for trigger and RLS pass |
-| 3 | Better Auth: owner (password + TOTP/passkey), user email OTP with `disableSignUp`, sessions | sign-in tests, lockouts |
+| 3 | Better Auth: owner (password + TOTP/passkey), users email + password (`disableSignUp`, Argon2id, Have I Been Pwned, reset links, session revocation), sessions | sign-in, lockout, reset and enumeration tests from section 15 |
 | 4 | Rate limiter + Turnstile helpers | limit tests from section 15 |
 | 5 | Batches, print file (IDs and links only), sell screen | print file has no secrets |
 | 6 | Scan routes `/q` `/t`, state screens, counting | state table in section 4 step 1, tracking filters |
@@ -564,13 +625,20 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 
 ## 17. Frontend changes made now (demo only, no backend)
 
-- Login no longer reveals account state before the email code is verified, and the website has no open sign-up:
+- Login no longer reveals account state before the right password is entered, and the website has no open sign-up:
   unknown emails are told to scan their QR.
 - QR IDs are 12 characters (`AR-XXXX-XXXX-XXXX`) with Crockford input cleanup.
+- *Sell* requires the buyer's email; only that email can request the card (`soldTo`, demo cards are sold to
+  `buyerN@demo.in`, shown on the request form as a demo hint).
 - Claim flow (`src/lib/claims.ts`, `components/flow/claim-flow.tsx`, `activate-form.tsx`, `/activate`): a sold QR opens
   a request form (email, name, business, phone) → "Waiting for approval" → the owner approves in *Users* and a setup
-  code (`XXXX-XXXX`) is "emailed" (the demo shows it in the console and on the activate form) → entering it activates
-  the account, binds the QR and opens page-type onboarding. Sign-in before activation shows only the setup-code step.
+  code (`XXXX-XXXX`) is "emailed" (the demo shows it in the console and on the activate form) → setup code → create a
+  password → the QR is bound and page-type onboarding opens.
+- Email + password sign-in (`src/lib/auth.ts`, `components/flow/access-flow.tsx`), forgot password (`/forgot-password`,
+  demo shows the emailed link) and reset (`/reset-password`, token read once and removed from the URL, no-referrer),
+  change password in *Account*. Rules in `src/lib/password.ts`. Demo passwords are hashed in the browser with
+  PBKDF2-SHA256 (600,000 iterations); seeded demo accounts use the demo password shown on the sign-in page.
+- A password reset, password change or suspension bumps the account's session version, so older sessions stop working.
 - QR states in the owner console: In stock, Sold, Waiting approval, Code sent, Active, Held, Retired. A *Sell* action.
   Unsold and held QRs show their own scan screens.
 - Printed cards and the batch export carry no setup code; there is no scratch-off panel or one-time print file.
@@ -583,9 +651,9 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 
 ## 18. Open questions for the client
 
-1. Nothing secret is printed now, so the owner's approval is the only thing that stops someone who saw a sold card
-   from requesting it first. Should the *Sell* screen record the buyer's phone or email at the counter, so the owner
-   can match the request to the sale before approving?
+1. ~~How to stop someone who saw a sold card from requesting it first~~ **Decided:** staff type the buyer's email at
+   the sale and only that email can request the card (section 4, step 0). Buyers without an email can't set up a
+   card; confirm that is acceptable, or the owner creates the login for them.
 2. Who marks cards Sold at the counter: the owner only, or shop staff accounts?
 3. Claim window after a sale: 30 days is the default. Change it?
 4. When the owner creates a login in advance, it is treated as approved and the setup code is emailed at once. Is that
@@ -605,7 +673,7 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
   [`Origin: null` advisory](https://github.com/vercel/next.js/security/advisories/GHSA-mq59-m269-xvcx);
   [proxy.ts is not authorization](https://www.permit.io/blog/nextjs-16-proxy-authorization);
   2026 security releases ([May](https://vercel.com/changelog/next-js-may-2026-security-release)).
-- Better Auth [email OTP plugin](https://better-auth.com/docs/plugins/email-otp) (`allowedAttempts`, `storeOTP`, `disableSignUp`) and
+- Better Auth [email and password](https://better-auth.com/docs/authentication/email-password) (`requestPasswordReset`, `revokeSessionsOnPasswordReset`, `disableSignUp`) and
   [rate limits](https://better-auth.com/docs/concepts/rate-limit).
 - [rate-limiter-flexible](https://github.com/animir/node-rate-limiter-flexible) (PostgreSQL store).
 - Cloudflare Turnstile [works on any site](https://developers.cloudflare.com/turnstile/get-started/) and

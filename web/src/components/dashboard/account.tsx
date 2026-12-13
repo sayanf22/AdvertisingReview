@@ -1,10 +1,13 @@
 "use client";
 
-import { LogOut, Repeat, ShieldCheck } from "lucide-react";
+import { KeyRound, LoaderCircle, LogOut, Repeat, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { PasswordInput } from "@/components/ui/password-input";
 import { updateAccount } from "@/lib/accounts";
+import { changePassword } from "@/lib/auth";
 import { formatDate } from "@/lib/admin-store";
 import { endUserSession } from "@/lib/session";
 import { pageKinds } from "@/lib/templates";
@@ -77,7 +80,8 @@ export function AccountPanel() {
               <ShieldCheck className="size-5" />
             </span>
             <p className="mt-5 text-base font-bold">Sign-in</p>
-            <p className="mt-1 text-sm text-slate">A one-time code is emailed each time you sign in.</p>
+            <p className="mt-1 text-sm text-slate">You sign in with your email and password. Changing it signs out your other devices.</p>
+            <ChangePassword email={email} />
             <Button
               variant="secondary"
               className="mt-6 w-full"
@@ -92,5 +96,60 @@ export function AccountPanel() {
         </div>
       </div>
     </DashPage>
+  );
+}
+
+function ChangePassword({ email }: { email: string }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [cur, setCur] = useState("");
+  const [next, setNext] = useState("");
+  const [msg, setMsg] = useState<{ ok?: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!open) {
+    return (
+      <Button variant="secondary" className="mt-5 w-full" onClick={() => (setOpen(true), setMsg(null))}>
+        <KeyRound className="size-4" /> Change password
+      </Button>
+    );
+  }
+  return (
+    <form
+      className="mt-5 space-y-4 rounded-2xl bg-mist p-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        const r = await changePassword(email, cur, next);
+        setBusy(false);
+        if ("ok" in r) {
+          setMsg({ ok: true, text: "Password changed. Other devices are signed out." });
+          setCur("");
+          setNext("");
+          setOpen(false);
+        } else setMsg({ text: r.error });
+      }}
+    >
+      <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
+      <Field label="Current password" htmlFor={`${id}-c`}>
+        <PasswordInput id={`${id}-c`} value={cur} onChange={setCur} autoComplete="current-password" />
+      </Field>
+      <Field label="New password" htmlFor={`${id}-n`}>
+        <PasswordInput id={`${id}-n`} value={next} onChange={setNext} autoComplete="new-password" meter />
+      </Field>
+      {msg && (
+        <p className="text-sm font-semibold" role="alert">
+          {msg.text}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={busy || !cur || !next}>
+          {busy ? <LoaderCircle className="size-4 animate-spin" /> : "Save"}
+        </Button>
+        <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

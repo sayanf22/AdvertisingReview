@@ -71,6 +71,10 @@ export function useAccounts() {
     };
   }, []);
 
-  const setStatus = useCallback((email: string, status: AccountStatus) => updateAccount(email, { status }), []);
+  // Suspending signs the account out everywhere (production: delete its sessions).
+  const setStatus = useCallback((email: string, status: AccountStatus) => {
+    const v = findAccount(email)?.sessionVersion ?? 0;
+    updateAccount(email, status === "suspended" ? { status, sessionVersion: v + 1 } : { status });
+  }, []);
   return { accounts, setStatus, upsert: upsertAccount };
 }

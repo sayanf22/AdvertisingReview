@@ -40,8 +40,9 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | | `/templates` | Studio: page type → template → palette → fine-tune |
 | | `/p/[slug]` | Public page (no platform branding) |
 | | `/q/[id]`, `/t/[id]`, `/setup/[id]` | QR scan, NFC tap, request (sold QRs only): email and details → waiting for approval → setup code |
-| | `/activate` | Enter the setup code emailed after approval |
-| | `/login` | Email code sign-in; shows the setup-code step if the account isn't activated yet |
+| | `/activate` | Enter the setup code emailed after approval, then create a password |
+| | `/login` | Email + password sign-in |
+| | `/forgot-password`, `/reset-password` | Reset link by email (1 hour, single use) |
 | User | `/dashboard/start` | First sign-in: page type, menu style (QR Menu only) and template |
 | | `/dashboard` | Home: 7-day stats, page, setup checklist, QR |
 | | `/dashboard/editor` | Content (tap a section in the preview to edit it), Design (templates, palettes, fine-tune) and AI pre-fill |
@@ -60,4 +61,6 @@ Signed-in users opening `/` go to their dashboard. The owner console answers 404
 | Pending / Suspended | `new.shop@demo.in` / `fitzone@demo.in` |
 | Owner | `/ar-hq/login`, any email, 8+ character password, code `246810` |
 
-The sign-in code is shown on screen in the demo. Clear site data to reset.
+Demo password for the seeded accounts: `demo password 2026` (shown on the sign-in page). New accounts create their
+own password after the setup code. Setup codes and reset links appear on screen in the demo instead of by email.
+Seeded Sold cards were sold to `buyer1@demo.in`, `buyer2@demo.in` … (shown on the request form). Clear site data to reset.

@@ -105,6 +105,11 @@ export function UsersManager() {
                     {needsDecision(a) && a.status === "approved" ? "Asks to link a QR" : a.source === "request" ? "Requested from a QR" : "Created by owner"} · {formatDate(a.createdAt)}
                     {(a.claimQrId ?? a.qrId) && <span className="font-mono"> · {formatId((a.claimQrId ?? a.qrId)!)}</span>}
                   </p>
+                  {needsDecision(a) && a.claimQrId && (
+                    <p className="mt-1.5 mr-1.5 inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
+                      <Check className="size-3.5" strokeWidth={3} /> Same email the buyer gave at the sale
+                    </p>
+                  )}
                   {a.activation && (
                     <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
                       <KeyRound className="size-3.5" /> Setup code emailed, not entered yet

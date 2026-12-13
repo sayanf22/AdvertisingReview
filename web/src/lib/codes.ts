@@ -82,13 +82,16 @@ const fixed: Record<string, Record<number, CodeStatus>> = {
 
 export function codesForBatch(batch: Pick<Batch, "id" | "count">): QrCode[] {
   const next = rng(hash(batch.id));
+  let demoBuyer = { "B-0003": 1, "B-0002": 10 }[batch.id] ?? 20;
   const list: QrCode[] = [];
   for (let i = 0; i < batch.count; i++) {
     const id = pick(next, ID_LENGTH);
     pick(next, LEGACY_DRAW);
     const owner = Object.entries(assignments).find(([, [b, idx]]) => b === batch.id && idx === i)?.[0];
     const status: CodeStatus = owner ? "active" : (fixed[batch.id]?.[i] ?? "in_stock");
-    list.push({ id, batchId: batch.id, status, businessSlug: owner });
+    // Demo sales: each seeded Sold card was sold to its own demo buyer email.
+    const soldTo = status === "sold" || status === "claim_pending" ? `buyer${demoBuyer++}@demo.in` : undefined;
+    list.push({ id, batchId: batch.id, status, businessSlug: owner, soldTo });
   }
   return list;
 }

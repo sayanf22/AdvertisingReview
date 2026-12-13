@@ -12,7 +12,7 @@ const BATCH_KEY = "ar-admin-batches";
 const CODE_KEY = "ar-code-state-v2";
 const EVENT = "ar-codes-change";
 
-type CodeOverride = { status: CodeStatus; soldAt?: string; accountEmail?: string };
+type CodeOverride = { status: CodeStatus; soldAt?: string; accountEmail?: string; soldTo?: string };
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -46,7 +46,7 @@ export function setCodeState(id: string, status: CodeStatus, extra: Partial<Code
 }
 
 export function applyOverrides(codes: QrCode[], o = readOverrides()): QrCode[] {
-  return codes.map((c) => (o[c.id] ? { ...c, status: c.status === "active" ? c.status : o[c.id]!.status } : c));
+  return codes.map((c) => (o[c.id] ? { ...c, status: c.status === "active" ? c.status : o[c.id]!.status, soldTo: o[c.id]!.soldTo ?? c.soldTo } : c));
 }
 
 export function useBatches() {

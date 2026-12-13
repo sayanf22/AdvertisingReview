@@ -8,6 +8,7 @@ import { inputClass } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
 import { codesFor, setCodeState, useBatches } from "@/lib/admin-store";
 import { cn } from "@/lib/cn";
+import { isEmail, normalizeEmail } from "@/lib/accounts";
 import { formatId, normalizeCode, qrUrl, statusLabel } from "@/lib/codes";
 import { PageHead } from "./admin-shell";
 import { StatusBadge } from "./status-badge";
@@ -37,17 +38,29 @@ export function SellScreen() {
     .sort((a, b) => (b[1].soldAt ?? "").localeCompare(a[1].soldAt ?? ""))
     .slice(0, 6);
 
+  const [buyer, setBuyer] = useState("");
+  const [buyerError, setBuyerError] = useState("");
+
+  /**
+   * The buyer's email is required: only that email can later request this QR, so someone who saw
+   * the card can't claim it. Production: also audit-logged; changing it later needs the owner.
+   */
   const sell = () => {
-    if (!code || code.status !== "in_stock") return;
-    if (setCodeState(code.id, "sold", { soldAt: new Date().toISOString() }, code.status)) {
+    if (!code || (code.status !== "in_stock" && code.status !== "sold")) return;
+    const email = normalizeEmail(buyer);
+    if (!isEmail(email)) return setBuyerError("Enter the buyer's email. Only this email can set up the card.");
+    const extra = code.status === "sold" ? { soldTo: email } : { soldTo: email, soldAt: new Date().toISOString() };
+    if (setCodeState(code.id, "sold", extra, code.status)) {
       setDone(code.id);
       setInput("");
+      setBuyer("");
+      setBuyerError("");
     }
   };
 
   return (
     <>
-      <PageHead title="Sell" line="Scan a card when it's sold. Only sold cards can be set up by buyers." />
+      <PageHead title="Sell" line="Scan a card when it's sold and type the buyer's email. Only that email can set it up." />
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <section className="rounded-3xl bg-paper p-5 md:p-7">
@@ -94,20 +107,38 @@ export function SellScreen() {
                   <p className="text-xs text-slate">Batch {code.batchId}</p>
                   <StatusBadge status={code.status} className="mt-2" />
                 </div>
-                {code.status === "in_stock" ? (
-                  <Button onClick={sell}>
-                    <PackageCheck className="size-4" /> Mark as sold
-                  </Button>
-                ) : (
-                  <p className="text-sm font-semibold text-graphite">Already {statusLabel[code.status].toLowerCase()}.</p>
-                )}
+                {code.status !== "in_stock" && code.status !== "sold" && <p className="text-sm font-semibold text-graphite">Already {statusLabel[code.status].toLowerCase()}.</p>}
               </m.div>
-            ) : id.length === 12 ? (
-              <m.p key="none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 text-sm font-semibold">
-                No card with this ID.
-              </m.p>
             ) : null}
           </AnimatePresence>
+          {code && (code.status === "in_stock" || code.status === "sold") && !done && (
+            <div className="mt-4 space-y-3">
+              {code.status === "sold" && <p className="text-sm text-graphite">Sold to <span className="font-semibold text-ink">{code.soldTo ?? "no email"}</span>. Enter a new email only if the buyer gave the wrong one.</p>}
+              <label htmlFor="buyer-email" className="block text-sm font-semibold">
+                Buyer&apos;s email
+              </label>
+              <input
+                id="buyer-email"
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                autoCapitalize="none"
+                maxLength={120}
+                value={buyer}
+                onChange={(e) => (setBuyer(e.target.value), setBuyerError(""))}
+                placeholder="buyer@example.com"
+                className={inputClass}
+              />
+              <p className="min-h-5 text-sm font-semibold" role="alert">
+                {buyerError}
+              </p>
+              <Button onClick={sell} className="w-full sm:w-auto">
+                <PackageCheck className="size-4" /> {code.status === "sold" ? "Update buyer email" : "Mark as sold"}
+              </Button>
+              <p className="text-xs text-slate">Only this email can request the card. Tell the buyer to use it when they scan.</p>
+            </div>
+          )}
+          {!code && !done && id.length === 12 && <p className="mt-6 text-sm font-semibold">No card with this ID.</p>}
         </section>
 
         <section className="rounded-3xl bg-paper p-5 md:p-7">

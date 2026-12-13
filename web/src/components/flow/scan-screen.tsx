@@ -1,4 +1,4 @@
-import { ArrowRight, Ban, KeyRound, Mail, MailCheck, PackageCheck, ShieldAlert, Store } from "lucide-react";
+import { ArrowRight, Ban, KeyRound, Mail, MailCheck, PackageCheck, ShieldAlert } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { FlowShell } from "@/components/flow/flow-shell";
 import { ButtonLink } from "@/components/ui/button";
@@ -6,9 +6,9 @@ import { Qr } from "@/components/ui/qr";
 import { formatId, getCode, qrUrl } from "@/lib/codes";
 
 const steps = [
-  { icon: Mail, title: "Your email", line: "Send a request with your details" },
+  { icon: Mail, title: "Your email", line: "The one you gave at the shop" },
   { icon: MailCheck, title: "Shop approves", line: "We email you a setup code" },
-  { icon: KeyRound, title: "Enter code, then build", line: "Your page goes live on this QR" },
+  { icon: KeyRound, title: "Code and password, then build", line: "Your page goes live on this QR" },
 ];
 
 /**
@@ -36,7 +36,9 @@ export function ScanScreen({ id }: { id: string; medium: "qr" | "nfc" }) {
 
   switch (code.status) {
     case "in_stock":
-      return notice(<Store className="size-6" />, "Not activated yet", "This QR hasn't been sold. Buy it at the shop to set it up.");
+      // DEMO: a sale made on the Sell screen is stored in the browser, so the setup page decides.
+      // Production: the server knows the state and shows "Not activated yet" here.
+      redirect(`/setup/${code.id}`);
     case "claim_pending":
     case "approved":
       // Same screen for "waiting" and "code sent", so a passer-by learns nothing; the claim flow shows the right step.

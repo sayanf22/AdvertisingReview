@@ -1,18 +1,18 @@
 "use client";
 
-import { Check, Clock, KeyRound, LoaderCircle, MailCheck, ShieldAlert, UserRound } from "lucide-react";
+import { Check, Clock, KeyRound, LoaderCircle, MailCheck, ShieldAlert, Store, UserRound } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
-import { qrState, requestClaim } from "@/lib/claims";
+import { qrState, requestClaim, soldTo } from "@/lib/claims";
 import { cn } from "@/lib/cn";
 import { formatId } from "@/lib/codes";
 import { ActivateForm } from "./activate-form";
 
 const steps = ["Your details", "Approval", "Setup code"];
-type Step = 0 | 1 | 2 | "held" | "closed";
+type Step = 0 | 1 | 2 | "held" | "closed" | "unsold" | "loading";
 
 /**
  * Sold QR → email and details → owner approval → setup code emailed → enter code → build the page.
@@ -22,19 +22,26 @@ type Step = 0 | 1 | 2 | "held" | "closed";
 export function ClaimFlow({ qrId }: { qrId: string }) {
   const id = useId();
   const router = useRouter();
-  const [step, setStep] = useState<Step>(0);
+  // Nothing is shown until the QR state is known, so an unsold card never flashes the form.
+  const [step, setStep] = useState<Step>("loading");
   const [form, setForm] = useState({ email: "", ownerName: "", businessName: "", phone: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState("");
 
+  // DEMO ONLY: shows the email recorded at the sale so the flow can be tried. Production never reveals it.
+  const [demoBuyer, setDemoBuyer] = useState<string>();
+
   useEffect(() => {
-    const s = qrState(qrId);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- demo state lives in localStorage
+    setDemoBuyer(soldTo(qrId));
+    const s = qrState(qrId);
     if (s === "claim_pending") setStep(1);
     else if (s === "approved") setStep(2);
     else if (s === "held") setStep("held");
-    else if (s !== "sold") setStep("closed");
+    else if (s === "in_stock") setStep("unsold");
+    else if (s === "sold") setStep(0);
+    else setStep("closed");
   }, [qrId]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -52,16 +59,21 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
     }, 600);
   };
 
-  if (step === "held" || step === "closed") {
+  if (step === "loading") return <LoaderCircle className="mx-auto my-10 size-6 animate-spin text-slate" aria-label="Loading" />;
+
+  if (step === "held" || step === "closed" || step === "unsold") {
+    const copy = {
+      held: ["On hold", "This QR is on hold until the shop checks it. Please contact the shop."],
+      closed: ["Can't be set up", "This QR is already linked or no longer available. Please contact the shop."],
+      unsold: ["Not activated yet", "This QR hasn't been sold. Buy it at the shop to set it up."],
+    }[step];
     return (
       <div className="flex flex-col items-center py-2 text-center">
         <span className="grid size-14 place-items-center rounded-full bg-mist">
-          <ShieldAlert className="size-6" />
+          {step === "unsold" ? <Store className="size-6" /> : <ShieldAlert className="size-6" />}
         </span>
-        <h1 className="mt-5 text-2xl font-extrabold tracking-tight">{step === "held" ? "On hold" : "Can't be set up"}</h1>
-        <p className="mt-2 max-w-xs text-[0.9375rem] text-slate">
-          {step === "held" ? "This QR is on hold until the shop checks it. Please contact the shop." : "This QR is already linked or no longer available. Please contact the shop."}
-        </p>
+        <h1 className="mt-5 text-2xl font-extrabold tracking-tight">{copy[0]}</h1>
+        <p className="mt-2 max-w-xs text-[0.9375rem] text-slate">{copy[1]}</p>
         <p className="mt-6 rounded-full bg-mist px-3 py-1 font-mono text-xs font-semibold">{formatId(qrId)}</p>
       </div>
     );
@@ -91,7 +103,7 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
               <p className="mt-2 text-[0.9375rem] text-slate">The shop checks these details. Once approved, we email you a setup code.</p>
               <p className="mt-1 font-mono text-xs font-semibold text-graphite">{formatId(qrId)}</p>
               <div className="mt-7 space-y-4">
-                <Field label="Email" htmlFor={`${id}-e`}>
+                <Field label="Email" htmlFor={`${id}-e`} hint="The one you gave at the shop">
                   <Input id={`${id}-e`} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" maxLength={120} value={form.email} onChange={set("email")} placeholder="you@yourshop.in" />
                 </Field>
                 <Field label="Your name" htmlFor={`${id}-n`}>
@@ -110,6 +122,14 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
               <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy}>
                 {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Send for approval"}
               </Button>
+              {demoBuyer && (
+                <div className="mt-6 flex items-center justify-between gap-3 rounded-2xl bg-mist px-4 py-3">
+                  <span className="text-xs font-medium text-graphite">Demo: this card was sold to</span>
+                  <button type="button" onClick={() => setForm((f) => ({ ...f, email: demoBuyer }))} className="truncate text-sm font-bold hover:underline">
+                    {demoBuyer}
+                  </button>
+                </div>
+              )}
             </form>
           )}
 
@@ -123,7 +143,7 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
               <p className="mt-2 text-[0.9375rem] text-slate">
                 {sentTo ? (
                   <>
-                    When the shop approves it, we&apos;ll email a setup code to <span className="font-semibold text-ink">{sentTo}</span>.
+                    If <span className="font-semibold text-ink">{sentTo}</span> is the email given at the shop and the shop approves, we&apos;ll email a setup code to it.
                   </>
                 ) : (
                   "This QR has a request waiting for the shop. The setup code is emailed after approval."

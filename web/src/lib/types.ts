@@ -122,6 +122,8 @@ export type QrCode = {
   id: string;
   batchId: string;
   status: CodeStatus;
+  /** Buyer's email, recorded by staff at the sale. Only this email can request the QR. */
+  soldTo?: string;
   businessSlug?: string;
 };
 
@@ -151,6 +153,13 @@ export type Account = {
    * DEMO ONLY in plain text. Production: HMAC in the database, 7 days, 5 tries, single use.
    */
   activation?: { code: string; expiresAt: string; tries: number };
+  /** Set when the account is activated. Never a plain password (see lib/password.ts). */
+  password?: import("./password").PasswordHash;
+  /** Password reset: only the SHA-256 of the emailed token is kept. 1 hour, single use. */
+  reset?: { tokenHash: string; expiresAt: string };
+  /** Bumped on password change/reset and suspend: every older session stops working. */
+  sessionVersion?: number;
+  activatedAt?: string;
   /** "owner" = created by the owner, "request" = claimed a QR and waits for approval */
   source: "owner" | "request";
   createdAt: string;

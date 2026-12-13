@@ -35,8 +35,9 @@ route in the UI is never the protection.
 - There is no open sign-up. New accounts start only as a request on a **sold** QR (email + details), or are created
   by the owner. Every request waits for owner approval; approval emails a one-time setup code, and the account works
   only after that code is entered.
-- Sign-in is passwordless (6-digit email code, hashed, 10 minutes, 5 tries). The sign-in form answers the same for
-  every email; account state is shown only after the code is verified.
+- Sign-in is email + password (Argon2id, 15+ characters, breached-password check); forgot password by a 1-hour email link. The sign-in form answers the same for
+  every email; account state is shown only after the right password.
+- A QR can be requested only from the buyer email staff typed at the sale (plan section 4, step 0).
 - Changing a login email is done by the owner only.
 
 ## 3. QR setup flow

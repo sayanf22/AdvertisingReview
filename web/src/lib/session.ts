@@ -17,9 +17,11 @@ function getCookie(name: string) {
   return hit ? decodeURIComponent(hit.slice(name.length + 1)) : null;
 }
 
-export const startUserSession = (email: string) => setCookie(USER_COOKIE, email, 60 * 60 * 8);
+/** The session remembers the account's sessionVersion; bumping it (password reset, suspend) signs out every device. */
+export const startUserSession = (email: string, version = 0) => setCookie(USER_COOKIE, `${email}|${version}`, 60 * 60 * 8);
 export const endUserSession = () => setCookie(USER_COOKIE, "", 0);
-export const getUserEmail = () => getCookie(USER_COOKIE);
+export const getUserEmail = () => getCookie(USER_COOKIE)?.split("|")[0] || null;
+export const getUserSessionVersion = () => Number(getCookie(USER_COOKIE)?.split("|")[1] ?? 0) || 0;
 
 export const startOwnerSession = (email: string) => setCookie(OWNER_COOKIE, email, 60 * 60 * 2);
 export const endOwnerSession = () => setCookie(OWNER_COOKIE, "", 0);

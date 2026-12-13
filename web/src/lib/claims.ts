@@ -3,6 +3,7 @@
 import { findAccount, isEmail, normalizeEmail, today, updateAccount, upsertAccount } from "./accounts";
 import { readOverrides, setCodeState } from "./admin-store";
 import { getCode, newSetupCode, normalizeCode, SETUP_LENGTH } from "./codes";
+import { hashPassword, passwordProblem } from "./password";
 import type { Account } from "./types";
 
 /**
@@ -22,6 +23,13 @@ export function qrState(qrId: string) {
   return readOverrides()[base.id]?.status ?? base.status;
 }
 
+/** The buyer email staff recorded at the sale. */
+export function soldTo(qrId: string) {
+  const base = getCode(qrId);
+  if (!base) return undefined;
+  return readOverrides()[base.id]?.soldTo ?? base.soldTo;
+}
+
 export type ClaimInput = { email: string; ownerName: string; businessName: string; phone?: string };
 
 /**
@@ -37,6 +45,11 @@ export function requestClaim(qrId: string, input: ClaimInput): { ok: true } | { 
   if (ownerName.length < 2 || businessName.length < 2) return { error: "Add your name and business name." };
   if (phone && !/^\+?[\d\s-]{8,16}$/.test(phone)) return { error: "Check the phone number." };
   if (qrState(qrId) !== "sold") return { error: "This QR can't be set up right now. Please contact the shop." };
+
+  // The QR only accepts a request from the email given at the counter. Anyone else gets the same
+  // "request sent" screen, nothing is recorded on the QR, and the owner is alerted (production).
+  // So someone who saw or photographed the card can neither claim it nor block the real buyer.
+  if (soldTo(qrId) !== email) return { ok: true };
 
   const acc = findAccount(email);
   if (!acc) {
@@ -80,13 +93,16 @@ export function rejectClaim(email: string, hold = false) {
   if (qr) setCodeState(qr, hold ? "held" : "sold", { accountEmail: undefined });
 }
 
-export type ActivateResult = { ok: true; email: string } | { error: string; dead?: boolean };
+export type CodeCheck = { ok: true; email: string; name: string; business: string } | { error: string; dead?: boolean };
 
 /**
- * Step 3: the requester enters the emailed setup code. One generic error for wrong email, wrong code
+ * Step 3a: the requester enters the emailed setup code. One generic error for wrong email, wrong code
  * or no approval, so the form can't be used to find accounts. 5 tries, then the code is dead.
+ * The code is not used up here; it is used up together with the new password (step 3b), so a
+ * closed tab never leaves a half-activated account. Production: a right code returns a 15-minute,
+ * HttpOnly activation ticket bound to this claim instead of keeping the code in the page.
  */
-export function activate(emailInput: string, codeInput: string): ActivateResult {
+export function checkSetupCode(emailInput: string, codeInput: string): CodeCheck {
   const email = normalizeEmail(emailInput);
   const code = normalizeCode(codeInput).slice(0, SETUP_LENGTH);
   const generic = { error: "That email and setup code don't match." };
@@ -99,11 +115,26 @@ export function activate(emailInput: string, codeInput: string): ActivateResult 
     updateAccount(email, { activation: { ...act, tries } });
     return tries >= SETUP_CODE_TRIES ? { error: "Too many wrong tries. Ask the shop to send a new code.", dead: true } : { error: `${generic.error} ${SETUP_CODE_TRIES - tries} tries left.` };
   }
+  return { ok: true, email, name: acc.ownerName, business: acc.businessName };
+}
+
+/**
+ * Step 3b: set the password. Checks the code again, then in one step: stores the password hash,
+ * uses up the code, binds the QR for good and starts a fresh session version.
+ */
+export async function completeActivation(emailInput: string, codeInput: string, password: string): Promise<{ ok: true; email: string; version: number } | { error: string }> {
+  const check = checkSetupCode(emailInput, codeInput);
+  if (!("ok" in check)) return check;
+  const problem = passwordProblem(password, { email: check.email, name: check.name, business: check.business });
+  if (problem) return { error: problem };
+  const acc = findAccount(check.email)!;
+  const hash = await hashPassword(password);
   const qrId = acc.claimQrId ?? acc.qrId;
-  updateAccount(email, { activation: undefined, claimQrId: undefined, qrId });
+  const version = (acc.sessionVersion ?? 0) + 1;
+  updateAccount(check.email, { activation: undefined, claimQrId: undefined, qrId, password: hash, activatedAt: new Date().toISOString(), sessionVersion: version });
   // Permanent binding. Production: one transaction, database trigger, audit log.
-  if (qrId) setCodeState(qrId, "active", { accountEmail: email });
-  return { ok: true, email };
+  if (qrId) setCodeState(qrId, "active", { accountEmail: check.email });
+  return { ok: true, email: check.email, version };
 }
 
 /** True when the account was approved but the emailed setup code was not entered yet. */

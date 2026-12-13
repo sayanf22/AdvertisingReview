@@ -1,4 +1,4 @@
-# Advertising Review – security and backend flow
+# Designtotap – security and backend flow
 
 The current build is **frontend only**. Accounts, sessions, codes and drafts are demo data in the browser
 (`localStorage` and readable cookies), so nothing here is secure yet. This document is the plan the

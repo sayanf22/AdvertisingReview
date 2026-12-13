@@ -2,7 +2,7 @@
 inclusion: always
 ---
 
-# Backend implementation guide (AdvertisingReview)
+# Backend implementation guide (Designtotap)
 
 The frontend in `web/` runs on demo data. When building the backend, implement these documents without waiting to be
 asked. They are the agreed plan:

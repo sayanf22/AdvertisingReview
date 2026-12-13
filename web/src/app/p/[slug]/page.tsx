@@ -10,7 +10,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const profile = getProfile(slug);
-  return profile ? { title: profile.name, description: profile.tagline } : { title: "AdvertisingReview" };
+  return profile ? { title: profile.name, description: profile.tagline } : { title: "Designtotap" };
 }
 
 export default function ProfilePage({ params }: PageProps<"/p/[slug]">) {

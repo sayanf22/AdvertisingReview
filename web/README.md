@@ -1,4 +1,4 @@
-# AdvertisingReview – frontend
+# Designtotap – frontend
 
 NFC & QR page platform, built by WhyCreatives. **Frontend only**: accounts, codes, drafts and analytics are demo
 data in the browser. The backend plan is in [docs/qr-claim-implementation-plan.md](docs/qr-claim-implementation-plan.md) (QR claim, approval, permanent binding, rate limits, tracking) and [docs/security-and-backend-flow.md](docs/security-and-backend-flow.md) (platform security, API contract). Steering rules in `../.kiro/steering/` make these apply automatically.

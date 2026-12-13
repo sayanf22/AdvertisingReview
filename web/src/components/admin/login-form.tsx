@@ -69,7 +69,7 @@ export function AdminLoginForm() {
               type="email"
               required
               autoComplete="username"
-              placeholder="owner@advertisingreview.in"
+              placeholder="owner@designtotap.in"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />

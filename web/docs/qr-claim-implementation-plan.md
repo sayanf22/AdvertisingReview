@@ -1,4 +1,4 @@
-# AdvertisingReview – QR claim, approval and permanent binding
+# Designtotap – QR claim, approval and permanent binding
 
 **Implementation plan · backend not built yet · written 11 December 2026**
 
@@ -34,7 +34,7 @@ Where the two documents differ, **this one wins** for anything about QR codes, c
 
 1. **Owner generates a batch** in the owner console, for example 500 codes. Each code gets a random ID and a random
    setup code. The owner downloads the print file **once**. Setup codes are never shown again.
-2. **The printer prints cards**: QR + short ID + `advertisingreview.in` on the front, setup code under a scratch-off
+2. **The printer prints cards**: QR + short ID + `designtotap.in` on the front, setup code under a scratch-off
    panel on the back. The client writes the NFC tag with the NFC link and **locks** it.
 3. **Cards go on the shelf** as *In stock*. Scanning one shows "This QR is not activated yet. Buy it at the shop."
    Nothing else can be done with it.
@@ -90,9 +90,9 @@ stateDiagram-v2
 
 | Medium | URL | Counted as |
 |---|---|---|
-| QR | `https://advertisingreview.in/q/{public_id}` | QR scan |
-| NFC | `https://advertisingreview.in/t/{public_id}` | NFC tap |
-| Sharing | `https://advertisingreview.in/p/{slug}` | Page view (shared link) |
+| QR | `https://designtotap.in/q/{public_id}` | QR scan |
+| NFC | `https://designtotap.in/t/{public_id}` | NFC tap |
+| Sharing | `https://designtotap.in/p/{slug}` | Page view (shared link) |
 
 - `/q` and `/t` answer with **302** to `/p/{slug}`, `Cache-Control: no-store`, so every scan reaches the server and
   people who share the page share `/p/…`, not the QR link. This keeps scan counts honest (section 10).
@@ -113,14 +113,14 @@ stateDiagram-v2
 
 ### 3.4 The printed card
 
-- Front: QR, `AR-XXXX-XXXX-XXXX`, the domain text `advertisingreview.in` (people can check where it goes).
+- Front: QR, `AR-XXXX-XXXX-XXXX`, the domain text `designtotap.in` (people can check where it goes).
 - Back: setup code under a **scratch-off** panel (or inside a sealed sleeve) and the line
   "Do not buy if the panel is scratched."
 - Tamper-evident lamination if the card is shown on a counter.
 
 ### 3.5 NFC tags
 
-- The client writes `https://advertisingreview.in/t/{public_id}` and then **permanently locks** the tag
+- The client writes `https://designtotap.in/t/{public_id}` and then **permanently locks** the tag
   (NTAG213/215/216 static lock bits), so nobody can rewrite it to a scam link.
 - Optional upgrade for anti-cloning: **NTAG 424 DNA** with SUN messages. Each tap adds a fresh AES-signed counter to the
   URL, which the server verifies, so copied tags and replayed links are rejected. Costs more per tag; the plan keeps
@@ -334,7 +334,7 @@ REVOKE DELETE ON qr_codes FROM app_user;
 | 13 | Attacker | Finds and attacks the owner console | 404 without session, optional IP allowlist, Turnstile, password + TOTP/passkey, lockout, login alerts. |
 | 14 | Insider (staff) | Claims or resells codes | Staff cannot see setup codes or approve. Sales are logged per staff member. |
 | 15 | Leaked database | Setup codes, OTPs | Setup codes are HMAC'd with a pepper outside the DB; OTPs hashed; owner password Argon2id; backups encrypted. |
-| 16 | Scammer | Sticks a fake QR over a real one (quishing) | Domain printed on the card; pages only on `advertisingreview.in`; no login is ever asked on a scanned page except the claim; tamper-evident lamination; tell buyers to check the domain. Consider registering obvious look-alike domains. |
+| 16 | Scammer | Sticks a fake QR over a real one (quishing) | Domain printed on the card; pages only on `designtotap.in`; no login is ever asked on a scanned page except the claim; tamper-evident lamination; tell buyers to check the domain. Consider registering obvious look-alike domains. |
 | 17 | Scammer | Rewrites an NFC tag to a scam link | Tags permanently locked after writing; optional NTAG 424 DNA. |
 | 18 | Attacker | Clones an NFC tag | A clone points to the same real page (harmless). With NTAG 424 DNA, clones fail verification. |
 | 19 | Attacker | Inflates scan or click counts | Server-side counting with bot/prefetch filtering, per-IP caps, unique-visitor counts (section 10). |
@@ -501,7 +501,7 @@ removes the client-side read from `/p/{slug}`.
   `Permissions-Policy` (baseline already in `next.config.ts`).
 - **VPS**: UFW (22 with keys only, 80, 443), `fail2ban` for SSH, unattended security upgrades, SSH password login off,
   root login off.
-- **Secrets** in `/etc/advertisingreview/env` (mode 600): `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SETUP_PEPPER`,
+- **Secrets** in `/etc/designtotap/env` (mode 600): `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SETUP_PEPPER`,
   `PRINT_FILE_KEY`, `TURNSTILE_SECRET`, `SMTP_*`, `DEEPSEEK_API_KEY`. Never in git, never logged.
 
 ---

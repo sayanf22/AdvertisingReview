@@ -85,7 +85,7 @@ export function ScanScreen({ id }: { id: string; medium: "qr" | "nfc" }) {
         Start setup
         <ArrowRight className="size-4 transition-transform group-hover/btn:translate-x-0.5" />
       </ButtonLink>
-      <p className="mt-4 text-center text-xs font-medium text-slate">Only use this page on advertisingreview.in</p>
+      <p className="mt-4 text-center text-xs font-medium text-slate">Only use this page on designtotap.in</p>
     </FlowShell>
   );
 }

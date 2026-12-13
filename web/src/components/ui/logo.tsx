@@ -21,7 +21,7 @@ export function LogoMark({ className }: { className?: string }) {
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn("text-[1.0625rem] leading-none font-bold tracking-tight whitespace-nowrap", className)}>
-      AdvertisingReview
+      Designtotap
     </span>
   );
 }

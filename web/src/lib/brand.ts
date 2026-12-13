@@ -1,9 +1,9 @@
 /** Single place for the platform's name, domain and private routes. */
 export const brand = {
-  name: "AdvertisingReview",
+  name: "Designtotap",
   /** Used for links and QR URLs only. The visible brand is `name`. */
-  domain: "advertisingreview.in",
-  url: "https://advertisingreview.in",
+  domain: "designtotap.in",
+  url: "https://designtotap.in",
 } as const;
 
 /**

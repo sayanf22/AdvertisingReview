@@ -2,7 +2,7 @@
 inclusion: always
 ---
 
-# Security first (AdvertisingReview)
+# Security first (Designtotap)
 
 Security is the top priority for every change in this project: frontend, backend, infrastructure and copy. The client
 expects people near the shop to try to claim QR codes, guess codes and spam sign-ins. Build as if they will.

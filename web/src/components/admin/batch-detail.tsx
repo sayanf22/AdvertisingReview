@@ -196,7 +196,7 @@ export function BatchDetail({ id }: { id: string }) {
               <div key={c.id} className="break-inside-avoid rounded-xl border border-line p-3 text-center">
                 <Qr value={qrUrl(c.id)} className="w-full" margin={2} />
                 <p className="mt-2 font-mono text-[0.625rem] font-bold">{formatId(c.id)}</p>
-                <p className="text-[0.5625rem]">advertisingreview.in</p>
+                <p className="text-[0.5625rem]">designtotap.in</p>
                 <p className="mt-1 border-t border-dashed border-line pt-1 font-mono text-[0.625rem] font-bold">{formatSetup(c.setupCode)}</p>
               </div>
             ))}

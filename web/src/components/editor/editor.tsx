@@ -116,6 +116,8 @@ export function Editor() {
                     onApply={(p) => {
                       update(p);
                       setTab("content");
+                      setSelected(undefined);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
                     }}
                   />
                 </m.div>
@@ -176,7 +178,8 @@ export function Editor() {
         </PhoneFrame>
       </aside>
 
-      {/* Preview (mobile) */}
+      {/* Preview (mobile). Hidden on the AI tab, which shows its own result and would be covered by it. */}
+      {tab !== "ai" && (
       <button
         type="button"
         onClick={() => setPreview(true)}
@@ -184,6 +187,7 @@ export function Editor() {
       >
         <Eye className="size-4" /> Preview & tap to edit
       </button>
+      )}
       <AnimatePresence>
         {preview && (
           <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex flex-col bg-mist lg:hidden">

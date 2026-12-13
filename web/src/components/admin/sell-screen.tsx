@@ -41,6 +41,13 @@ export function SellScreen() {
   const [buyer, setBuyer] = useState("");
   const [buyerError, setBuyerError] = useState("");
 
+  // Opened from the Codes list (/sell?id=…): prefill the card.
+  useEffect(() => {
+    const pre = new URLSearchParams(window.location.search).get("id");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- query string is only readable after mount
+    if (pre) setInput(pre.slice(0, 80));
+  }, []);
+
   /**
    * The buyer's email is required: only that email can later request this QR, so someone who saw
    * the card can't claim it. Production: also audit-logged; changing it later needs the owner.

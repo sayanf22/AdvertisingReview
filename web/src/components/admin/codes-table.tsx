@@ -3,7 +3,7 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
 import { codesFor, setCodeState, useBatches } from "@/lib/admin-store";
@@ -80,14 +80,17 @@ export function CodesTable() {
       <div className="mt-4 overflow-hidden rounded-3xl bg-paper">
         <ul className="divide-y divide-line md:hidden">
           {filtered.slice(0, limit).map((c) => (
-            <li key={c.id} className="flex items-center gap-3 p-4">
+            <li key={c.id} className="flex flex-wrap items-center gap-3 p-4">
               <Qr value={qrUrl(c.id)} className="size-12 shrink-0" />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[8.5rem] flex-1">
                 <p className="truncate font-mono text-[13px] font-bold">{formatId(c.id)}</p>
                 <p className="text-xs text-slate">{c.batchId}</p>
                 <StatusBadge status={c.status} className="mt-1.5" />
               </div>
-              <RowActions code={c} />
+              {/* Wraps under the ID on narrow screens or with large text. */}
+              <div className="ml-auto shrink-0">
+                <RowActions code={c} />
+              </div>
             </li>
           ))}
         </ul>
@@ -156,9 +159,10 @@ function RowActions({ code }: { code: QrCode }) {
   return (
     <span className="inline-flex items-center gap-1">
       {code.status === "in_stock" && (
-        <Button size="sm" variant="secondary" onClick={() => setCodeState(code.id, "sold", { soldAt: new Date().toISOString() }, code.status)}>
-          Sold
-        </Button>
+        // Selling always goes through the Sell screen, which requires the buyer's email.
+        <ButtonLink size="sm" variant="secondary" href={`${OWNER_BASE}/sell?id=${code.id}`}>
+          Sell
+        </ButtonLink>
       )}
       {code.status === "held" && (
         <Button size="sm" variant="secondary" title="Checked and safe: put back on sale" onClick={() => setCodeState(code.id, "sold", {}, code.status)}>

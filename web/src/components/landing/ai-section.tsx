@@ -62,10 +62,12 @@ export function AiSection() {
   return (
     <section id="ai" className="scroll-mt-16 px-3 sm:px-4 md:px-6">
       <div ref={ref} className="section-y overflow-hidden rounded-[2rem] bg-ink text-paper md:rounded-[3rem]">
-        <div className="wrap grid items-center gap-12 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
-          <div>
-            <p className="eyebrow inline-flex items-center gap-2 text-white/70">
-              <AiMark className="text-sm" /> AI profile builder · Live demo
+        {/* minmax(0, …) columns and min-w-0 children: the column can never grow wider than the card,
+            even with large phone text settings. */}
+        <div className="wrap grid grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-16">
+          <div className="min-w-0">
+            <p className="eyebrow flex items-center gap-2 text-white/70">
+              <AiMark className="shrink-0 text-sm" /> <span className="min-w-0">AI profile builder · Live demo</span>
             </p>
             <h2 className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl">
               Add links.
@@ -77,9 +79,9 @@ export function AiSection() {
             </p>
 
             <div className="mt-9 rounded-[1.75rem] border border-white/15 bg-white/[0.04] p-4 sm:p-5">
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {aiSources.map((s) => (
-                  <label key={s.kind} className="flex items-center gap-2.5 rounded-2xl bg-white/[0.06] p-2 pl-2.5 focus-within:ring-1 focus-within:ring-white/50">
+                  <label key={s.kind} className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-white/[0.06] p-2 pl-2.5 focus-within:ring-1 focus-within:ring-white/50">
                     <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10">
                       <LinkIcon kind={s.kind} className="size-4" />
                     </span>
@@ -89,7 +91,8 @@ export function AiSection() {
                       aria-label={s.label}
                       placeholder={s.label}
                       maxLength={120}
-                      className="h-9 min-w-0 flex-1 bg-transparent text-sm font-medium text-paper outline-none placeholder:text-white/50"
+                      size={1}
+                      className="h-9 w-full min-w-0 flex-1 truncate bg-transparent text-sm font-medium text-paper outline-none placeholder:text-white/50"
                     />
                   </label>
                 ))}
@@ -111,7 +114,7 @@ export function AiSection() {
                 </span>
               </div>
 
-              <ol className="mt-4 grid gap-1.5 sm:grid-cols-2">
+              <ol className="mt-4 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {tasks.map((t, i) => {
                   const state = phase === "done" || i < done ? "done" : phase === "running" && i === done ? "active" : "todo";
                   return (
@@ -132,7 +135,7 @@ export function AiSection() {
             </ButtonLink>
           </div>
 
-          <div className="relative rounded-[2rem] bg-white/[0.05] px-4 py-8">
+          <div className="relative min-w-0 rounded-[2rem] bg-white/[0.05] px-4 py-8">
             <PhoneFrame className="max-w-[15.5rem] sm:max-w-[17rem]">
               <AnimatePresence mode="wait">
                 {phase === "done" ? (

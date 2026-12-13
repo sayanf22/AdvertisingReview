@@ -17,11 +17,12 @@ export function GaadiTitle({ className }: { className?: string }) {
 /** Indian-style number plate. */
 export function Plate({ plate, big }: { plate: string; big?: boolean }) {
   return (
-    <span className={cn("inline-flex items-stretch overflow-hidden rounded-lg border-2 border-[#0a0a0a] bg-white text-[#0a0a0a] shadow-sm", big ? "h-16" : "h-12")}>
+    <span className={cn("inline-flex max-w-full items-stretch overflow-hidden rounded-lg border-2 border-[#0a0a0a] bg-white text-[#0a0a0a] shadow-sm", big ? "h-16" : "h-12")}>
       <span className={cn("flex flex-col items-center justify-center bg-[#1d4ed8] font-bold text-white", big ? "w-8 text-[10px]" : "w-6 text-[8px]")}>
         IND
       </span>
-      <span className={cn("flex items-center font-mono font-extrabold tracking-[0.12em] whitespace-nowrap", big ? "px-4 text-[1.6rem]" : "px-3 text-lg")}>
+      {/* Capped by screen width too, so the plate never runs off a phone even with large text settings. */}
+      <span className={cn("flex items-center font-mono font-extrabold tracking-[0.12em] whitespace-nowrap", big ? "px-3 text-[min(1.6rem,6.6vw)] sm:px-4" : "px-3 text-[min(1.125rem,5vw)]")}>
         {plate || "XX 00 XX 0000"}
       </span>
     </span>

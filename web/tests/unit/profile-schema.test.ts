@@ -10,9 +10,9 @@ function withoutMedia(p: Profile): Profile {
   const copy = structuredClone(p);
   delete copy.logoUrl;
   delete copy.style.bgImage;
-  copy.gallery = copy.gallery.map(({ src: _src, ...g }) => g);
-  copy.menuPages = copy.menuPages?.map(({ src: _src, ...g }) => g);
-  copy.menu = copy.menu?.map((c) => ({ ...c, items: c.items.map(({ img: _img, ...i }) => i) }));
+  copy.gallery = copy.gallery.map((g) => ({ id: g.id, label: g.label }));
+  copy.menuPages = copy.menuPages?.map((g) => ({ id: g.id, label: g.label }));
+  for (const c of copy.menu ?? []) for (const i of c.items) delete i.img;
   return copy;
 }
 

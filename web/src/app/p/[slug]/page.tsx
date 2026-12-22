@@ -1,33 +1,32 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import { LiveProfile, ProfileSkeleton } from "@/components/templates/live-profile";
-import { getProfile, profiles } from "@/lib/profiles";
-
-export function generateStaticParams() {
-  return profiles.map((p) => ({ slug: p.slug }));
-}
-
-export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
-  const { slug } = await params;
-  const profile = getProfile(slug);
-  return profile ? { title: profile.name, description: profile.tagline } : { title: "Designtotap" };
-}
-
-export default function ProfilePage({ params }: PageProps<"/p/[slug]">) {
-  return (
-    <Suspense fallback={<ProfileSkeleton />}>
-      <ProfileContent params={params} />
-    </Suspense>
-  );
-}
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { PageNoLongerActive, PublicProfile } from "@/components/templates/public-profile";
+import { publicPage } from "@/server/next/public-page";
 
 /**
- * Demo: the published version lives in the owner's browser, so the client component
- * picks it up. Backend: load profiles.published for this slug on the server and
- * call notFound() when there is none.
+ * The live page (plan section 11.1, D3): rendered on the server for every request from the published
+ * version only (cached data, expired at once on publish, suspend, reactivate and replace card).
+ * The draft is never read here and nothing comes from the visitor's browser.
+ *
+ *   published, account and card active → the page
+ *   suspended account or card          → "This page is no longer active."
+ *   no published page / unknown slug   → 404 "This page isn't available." (./not-found.tsx)
  */
-async function ProfileContent({ params }: { params: PageProps<"/p/[slug]">["params"] }) {
-  const { slug } = await params;
-  const safe = /^[a-z0-9-]{1,60}$/.test(slug) ? slug : "";
-  return <LiveProfile slug={safe} fallback={(safe && getProfile(safe)) || null} />;
+
+const NOINDEX = { index: false, follow: false } as const;
+
+export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
+  await connection();
+  const page = await publicPage((await params).slug);
+  if (page.state !== "live") return { title: "Designtotap", robots: NOINDEX };
+  return { title: page.profile.name || "Designtotap", description: page.profile.tagline || undefined };
+}
+
+export default async function ProfilePage({ params }: PageProps<"/p/[slug]">) {
+  await connection();
+  const page = await publicPage((await params).slug);
+  if (page.state === "none") notFound();
+  if (page.state === "inactive") return <PageNoLongerActive />;
+  return <PublicProfile profile={page.profile} />;
 }

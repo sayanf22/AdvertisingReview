@@ -135,17 +135,6 @@ export function publishDraft(email: string, draft: Profile): { slug: string } | 
   }
 }
 
-/** Demo only: the live page reads the published version saved in this browser for a slug. */
-export function loadPublishedBySlug(slug: string): Profile | undefined {
-  try {
-    const email = localStorage.getItem(slugKey(slug));
-    if (!email || findAccount(email)?.businessSlug !== slug) return undefined;
-    return readPublished(email)?.profile;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Re-renders when anything is published (this tab or another tab). */
 export function usePublishTick() {
   const [tick, setTick] = useState(0);

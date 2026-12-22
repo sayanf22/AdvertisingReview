@@ -32,6 +32,11 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local email capture and uploaded media (EMAIL_CAPTURE_DIR, MEDIA_DIR in .env.example)
+/.mail/
+/.media/
 
 # vercel
 .vercel

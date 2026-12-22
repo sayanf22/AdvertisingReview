@@ -12,8 +12,8 @@ export const batches: Batch[] = [
   { id: "B-0001", name: "First test", count: 8, createdAt: "2026-11-28" },
 ];
 
-/** Crockford Base32: no I, L, O, U, so codes are easy to read and type. */
-const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/** Crockford Base32: no I, L, O, U, so codes are easy to read and type. Shared with the server (src/server/crypto.ts). */
+export const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const ID_LENGTH = 12;
 /** Card code printed on the back of each card, shown as XXXX-XXXX (40 bits). */
 export const CARD_CODE_LENGTH = 8;

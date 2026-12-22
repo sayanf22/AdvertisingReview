@@ -57,6 +57,9 @@ describe("config", () => {
       await expect(import("@/server/config")).resolves.toBeDefined();
       await expect(import("@/server/crypto")).resolves.toBeDefined();
       await expect(import("@/server/log")).resolves.toBeDefined();
+      await expect(import("@/server/db/index")).resolves.toBeDefined();
+      await expect(import("@/server/db/context")).resolves.toBeDefined();
+      await expect(import("@/server/audit")).resolves.toBeDefined();
     } finally {
       Object.assign(process.env, saved);
     }

@@ -3,12 +3,14 @@ import { shareBoss, workerBossOptions } from "@/server/boss";
 import { config } from "@/server/config";
 import { closeDb } from "@/server/db";
 import { log } from "@/server/log";
+import { BATCH_QUEUES, startBatchWorker } from "./jobs/batch";
 import { startEmailWorker } from "./jobs/email";
 
 /**
  * Background worker process (D3): `npm run worker` (systemd unit designtotap-worker in production).
- * Runs pg-boss jobs as dtt_app: email sending now; batch generation, cleanup and analytics roll-ups
- * are added by later phases. Stops gracefully on SIGTERM/SIGINT (active jobs finish first).
+ * Runs pg-boss jobs as dtt_app: email sending, batch generation and code re-issue, hourly print-file
+ * and claim-ticket clean-ups; analytics roll-ups are added by a later phase. Stops gracefully on
+ * SIGTERM/SIGINT (active jobs finish first).
  */
 
 async function main() {
@@ -19,7 +21,8 @@ async function main() {
   shareBoss(boss);
 
   await startEmailWorker(boss);
-  log.info("worker started", { queues: ["email.send"] });
+  await startBatchWorker(boss);
+  log.info("worker started", { queues: ["email.send", ...BATCH_QUEUES] });
 
   let stopping = false;
   const stop = async (signal: string) => {

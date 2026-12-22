@@ -15,7 +15,7 @@ import { LIMITS } from "../limits";
 import { log } from "../log";
 import { limiter } from "../ratelimit";
 import { circuitForced, countCircuit } from "../security-state";
-import { verifyTurnstile } from "../turnstile";
+import { TURNSTILE_REQUIRED, verifyTurnstile } from "../turnstile";
 import { canResetPassword, findAccountById, findCredentialByEmail, type AccountRow } from "./accounts";
 import { hashPassword, verifyPassword } from "./argon2";
 import { isEmail, normalizeEmail } from "./email";
@@ -42,7 +42,7 @@ const codeWrong = (left: number) => `That code isn't right. ${left} ${left === 1
 const CARD_PROBLEM = "This card can't be set up right now. Please contact the shop.";
 const WAIT_RESEND = "Please wait a moment before asking again.";
 const RESEND_DAY = "You've asked for a new code too many times today. Try again tomorrow.";
-export const TURNSTILE_REQUIRED = { code: "turnstile_required", error: "Please complete the robot check and try again." } as const;
+export { TURNSTILE_REQUIRED };
 const lockedMessage = (seconds: number) =>
   `Too many wrong passwords. Sign-in is paused for ${Math.max(1, Math.ceil(seconds / 60))} minutes.`;
 

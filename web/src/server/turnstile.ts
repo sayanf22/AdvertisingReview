@@ -15,6 +15,8 @@ import { log } from "./log";
  */
 
 export const TURNSTILE_HEADER = "x-turnstile-token";
+/** The answer when a check is missing or failed (app endpoints use `error`, Better Auth ones `message`). */
+export const TURNSTILE_REQUIRED = { code: "turnstile_required", error: "Please complete the robot check and try again." } as const;
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const TIMEOUT_MS = 5_000;
 /** Cloudflare documents a maximum token length of 2048 characters. */

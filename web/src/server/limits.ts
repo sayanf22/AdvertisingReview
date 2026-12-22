@@ -17,6 +17,8 @@ export const LIMITS = {
   /** GET /q/:id, /t/:id. The 120/min per IP is enforced by Nginx (deploy/), listed here for completeness. */
   scan: {
     nginxPerIpPerMinute: 120,
+    /** The same visitor scanning the same card again within this many seconds counts once (section 10). */
+    debounceSeconds: 30,
     /** Unknown QR ids per IP: after 20 in 10 min the scan screen asks for Turnstile (D19). */
     unknownIdsSoft: { points: 20, duration: 10 * MINUTE },
     /** Hard cap on unknown ids per IP: 429. */

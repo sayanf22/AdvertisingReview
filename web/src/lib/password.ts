@@ -1,7 +1,7 @@
-"use client";
-
 /**
- * Password rules and DEMO hashing.
+ * Password rules and DEMO hashing. Isomorphic: the rules (`passwordProblem`, `PASSWORD_MIN/MAX`,
+ * `passwordStrength`) also run on the server (src/server/auth/password-policy.ts). The PBKDF2 demo
+ * helpers below stay until the demo screens stop importing them (plan.md B3/E3).
  *
  * Rules follow NIST SP 800-63B-4 (final, July 2025) for a password used on its own:
  * at least 15 characters, up to 128, any characters (spaces allowed), no composition rules,

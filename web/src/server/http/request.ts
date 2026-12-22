@@ -4,11 +4,14 @@ import { fail } from "./response";
 /** Default body cap for JSON endpoints. Larger bodies are refused before parsing. */
 export const DEFAULT_MAX_BYTES = 16 * 1024;
 
-/** Reads at most `maxBytes` of the body; throws (400) as soon as the limit is passed. */
-async function readCapped(req: Request, maxBytes: number): Promise<string> {
+/**
+ * Reads at most `maxBytes` of the body; throws as soon as the limit is passed (400 by default, or the
+ * error `tooLarge` returns, e.g. a 413 for uploads).
+ */
+export async function readBytes(req: Request, maxBytes: number, tooLarge: () => Error = () => fail.badRequest()): Promise<Buffer> {
   const declared = Number(req.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > maxBytes) throw fail.badRequest();
-  if (!req.body) return "";
+  if (Number.isFinite(declared) && declared > maxBytes) throw tooLarge();
+  if (!req.body) return Buffer.alloc(0);
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -18,11 +21,15 @@ async function readCapped(req: Request, maxBytes: number): Promise<string> {
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel().catch(() => {});
-      throw fail.badRequest();
+      throw tooLarge();
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+async function readCapped(req: Request, maxBytes: number): Promise<string> {
+  return (await readBytes(req, maxBytes)).toString("utf8");
 }
 
 /**

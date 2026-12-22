@@ -3,12 +3,13 @@ import { EMAIL_QUEUE, EMAIL_QUEUE_OPTIONS, openEmail, type SealedJob } from "@/s
 import { renderEmail } from "@/server/email/templates";
 import { getTransport, PermanentEmailError, TransientEmailError } from "@/server/email/transport";
 import { ensureQueue } from "@/server/boss";
+import { config } from "@/server/config";
 import { LIMITS } from "@/server/limits";
 import { log } from "@/server/log";
 
 /**
  * Worker for `email.send` (D14): opens the sealed payload, renders the template, sends through the
- * transport with the job id as idempotency key, at most LIMITS.email.sendsPerSecond.
+ * transport with the job id as idempotency key, at most LIMITS.email.sendsPerSecond through Resend.
  *
  * Job output never contains the recipient, the subject or the body: only status words.
  * Transient failures (429, 5xx, network) are retried by pg-boss with backoff; permanent ones are
@@ -35,7 +36,8 @@ export async function sendOne(job: Job<SealedJob>): Promise<JobResult> {
     return { id: job.id, status: "deadletter", output: { result: "unreadable" } };
   }
   const message = renderEmail(payload.kind, payload.data as never);
-  await throttle();
+  // The spacing protects Resend's rate limit; the local capture file has none.
+  if (config().EMAIL_TRANSPORT === "resend") await throttle();
   try {
     await getTransport().send({ id: job.id, kind: payload.kind, to: payload.to, ...message });
     log.info("email sent", { jobId: job.id, kind: payload.kind });
@@ -55,7 +57,9 @@ export async function startEmailWorker(boss: PgBoss) {
   await ensureQueue(boss, EMAIL_QUEUE, EMAIL_QUEUE_OPTIONS);
   await boss.work<SealedJob>(
     EMAIL_QUEUE,
-    { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1, perJobResults: true },
+    // burstWhenBatchFull: while there is a backlog, fetch the next job at once instead of waiting a
+    // full poll interval (otherwise the worker sends at most one email per second).
+    { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 1, perJobResults: true, burstWhenBatchFull: true },
     async (jobs: Job<SealedJob>[]) => {
       const results: JobResult[] = [];
       for (const job of jobs) results.push(await sendOne(job));

@@ -6,7 +6,7 @@
  * Keep the patterns specific: a bare "bot" would also match phone models such as "CUBOT".
  */
 const BOTS =
-  /whatsapp|facebookexternalhit|facebot|meta-externalagent|telegrambot|slackbot|slack-imgproxy|twitterbot|discordbot|googlebot|google-inspectiontool|adsbot-google|mediapartners-google|bingbot|bingpreview|linkedinbot|skypeuripreview|applebot|pinterestbot|redditbot|embedly|linespider|yandex|baiduspider|duckduckbot|bytespider|petalbot|ahrefsbot|semrushbot|headlesschrome|curl\/|wget\/|python-requests|python-urllib|go-http-client|okhttp|axios\/|node-fetch|java\/|libwww-perl|designtotapuptime/i;
+  /whatsapp|facebookexternalhit|facebot|meta-externalagent|telegrambot|slackbot|slack-imgproxy|twitterbot|discordbot|googlebot|google-inspectiontool|adsbot-google|mediapartners-google|bingbot|bingpreview|linkedinbot|skypeuripreview|applebot|pinterestbot|redditbot|embedly|linespider|yandex|baiduspider|duckduckbot|bytespider|petalbot|ahrefsbot|semrushbot|headlesschrome|curl\/|wget\/|python-requests|python-urllib|go-http-client|okhttp|axios\/|node-fetch|java\/|libwww-perl|^node$|^undici|designtotapuptime/i;
 
 export function isBot(userAgent: string | null | undefined): boolean {
   const ua = (userAgent ?? "").trim();

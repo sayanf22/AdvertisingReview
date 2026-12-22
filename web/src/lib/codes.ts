@@ -51,6 +51,27 @@ export function normalizeCode(input: string) {
     .replace(/[^0-9A-HJKMNP-TV-Z]/g, "");
 }
 
+/**
+ * The canonical 12-character QR id from what a person typed or a scanner read: the printed form
+ * (`AR-7K3M-9P2Q-XH4T`), lowercase, spaces and dashes, Crockford look-alikes. `null` when it can't be
+ * an id. Shared by the server (scan routes, sell, owner APIs) and the screens.
+ */
+export function parsePublicId(input: string): string | null {
+  if (typeof input !== "string" || input.length > 64) return null;
+  const clean = normalizeCode(input.trim().replace(/^AR[-\s]/i, ""));
+  if (clean.length === ID_LENGTH) return clean;
+  // "AR7K3M9P2QXH4T": the prefix without its dash.
+  if (clean.length === ID_LENGTH + 2 && clean.startsWith("AR")) return clean.slice(2);
+  return null;
+}
+
+/** The canonical 8-character card code (`XXXX-XXXX`, spaces and look-alikes allowed), or `null`. */
+export function parseCardCode(input: string): string | null {
+  if (typeof input !== "string" || input.length > 32) return null;
+  const clean = normalizeCode(input);
+  return clean.length === CARD_CODE_LENGTH ? clean : null;
+}
+
 /** Printed form: AR-7K3M-9P2Q-XH4T */
 export const formatId = (id: string) => `AR-${id.slice(0, 4)}-${id.slice(4, 8)}-${id.slice(8, 12)}`;
 /** Printed form: XXXX-XXXX */

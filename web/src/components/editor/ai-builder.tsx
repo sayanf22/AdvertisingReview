@@ -7,46 +7,12 @@ import { AiMark } from "@/components/ui/ai-mark";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { LinkIcon } from "@/components/ui/link-icon";
+import { aiSources, prefill, type AiValues } from "@/lib/ai-prefill";
 import { cn } from "@/lib/cn";
-import { initialsOf } from "@/lib/draft";
-import type { LinkKind, Profile } from "@/lib/types";
+import type { Profile } from "@/lib/types";
 
-type InputMode = "url" | "tel" | "text";
-export const aiSources: { kind: LinkKind; label: string; placeholder: string; inputMode: InputMode }[] = [
-  { kind: "website", label: "Website", placeholder: "yourshop.in", inputMode: "url" },
-  { kind: "instagram", label: "Instagram", placeholder: "@yourshop", inputMode: "text" },
-  { kind: "whatsapp", label: "WhatsApp", placeholder: "98765 43210", inputMode: "tel" },
-  { kind: "maps", label: "Google Maps", placeholder: "Paste the Maps link", inputMode: "url" },
-];
-
-export type AiValues = Partial<Record<LinkKind, string>>;
-
-/** Demo stand-in for the DeepSeek pre-fill. The real call runs on the server (SSRF-safe, rate limited). */
-export function prefill(base: Profile, v: AiValues, businessName: string): Profile {
-  const name = businessName || base.name || "Your business";
-  const links = aiSources
-    .filter((s) => v[s.kind]?.trim())
-    .map((s, i) => ({
-      id: `ai${i}`,
-      kind: s.kind,
-      label: s.kind === "whatsapp" ? "Chat on WhatsApp" : s.kind === "maps" ? "Directions" : s.label,
-      url: v[s.kind]!.trim(),
-    }));
-  const parts = [
-    v.maps?.trim() && "find us on the map",
-    (v.instagram?.trim() || v.website?.trim()) && "follow us online",
-    v.whatsapp?.trim() && "message us on WhatsApp",
-  ].filter(Boolean);
-  return {
-    ...base,
-    name,
-    initials: initialsOf(name),
-    category: base.category || "Local business",
-    tagline: base.tagline || "Visit, call or message us.",
-    about: `${name}. ${parts.join(", ").replace(/^./, (c) => c.toUpperCase())}.`,
-    links: links.length ? links : base.links,
-  };
-}
+/** Moved to src/lib/ai-prefill.ts (shared with the server's fallback); re-exported for existing imports. */
+export { aiSources, prefill, type AiValues };
 
 /** AI pre-fill inside the editor. The result shows in the live preview; nothing changes until "Apply". */
 export function AiPanel({ profile, businessName, onApply }: { profile: Profile; businessName: string; onApply: (p: Profile) => void }) {

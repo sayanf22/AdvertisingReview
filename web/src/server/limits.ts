@@ -1,0 +1,153 @@
+/**
+ * Every rate limit, lockout and lifetime number of the backend, in one place
+ * (docs/qr-claim-implementation-plan.md section 9 "Rate limits", sections 3.1, 4 and 6).
+ *
+ * These are the client's starting values. Change them here only; nothing else in the code base
+ * hard-codes a limit. Durations are in seconds unless the name says otherwise.
+ */
+
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** A counter of `points` events per `duration` seconds (rate-limiter-flexible semantics). */
+export type Rule = { points: number; duration: number };
+
+export const LIMITS = {
+  /** GET /q/:id, /t/:id. The 120/min per IP is enforced by Nginx (deploy/), listed here for completeness. */
+  scan: {
+    nginxPerIpPerMinute: 120,
+    /** Unknown QR ids per IP: after 20 in 10 min the scan screen asks for Turnstile (D19). */
+    unknownIdsSoft: { points: 20, duration: 10 * MINUTE },
+    /** Hard cap on unknown ids per IP: 429. */
+    unknownIdsHard: { points: 60, duration: 10 * MINUTE },
+  },
+
+  /** POST /api/claim/code (card code on a sold card). */
+  cardCode: {
+    /** Wrong codes in a row on one card before it locks. */
+    failsInRow: 5,
+    lockSeconds: 30 * MINUTE,
+    /** Wrong codes in total on one card before it goes On hold and the owner is emailed. */
+    failsToHold: 10,
+    perIpHour: { points: 10, duration: HOUR },
+    perIpDay: { points: 30, duration: DAY },
+    /** Wrong codes across all cards per hour before Turnstile is forced for everyone. */
+    globalWrongPerHour: { points: 200, duration: HOUR },
+    /** Claim ticket issued after the right code. */
+    ticketSeconds: 30 * MINUTE,
+  },
+
+  /** POST /api/claim/signup. */
+  signup: {
+    /** Sign-up requests per card in total; the next one puts the card On hold. */
+    perCard: 3,
+    /** Sign-ups that may wait for the owner at the same time on one card. */
+    waitingPerCard: 1,
+    perIpHour: { points: 5, duration: HOUR },
+    perIpDay: { points: 20, duration: DAY },
+    /** Over this the answer stays the same and nothing is recorded. */
+    perEmailDay: { points: 3, duration: DAY },
+    globalPerHour: { points: 100, duration: HOUR },
+  },
+
+  /** The 6-digit approval code emailed at approval. */
+  approvalCode: {
+    lifetimeSeconds: 7 * DAY,
+    /** Wrong codes before the code dies (the user asks for a new one). */
+    tries: 5,
+    /** POST /api/auth/verify-approval per IP. */
+    verifyPerIpHour: { points: 10, duration: HOUR },
+    /** New code at most once a minute and 5 times a day per account. */
+    resendEverySeconds: MINUTE,
+    resendPerDay: { points: 5, duration: DAY },
+  },
+
+  /** User sign-in (POST /api/auth/sign-in/account). */
+  signIn: {
+    /** Wrong passwords per email (known or not) before a 15-minute lock and an email to the account. */
+    perEmail: { points: 5, duration: 15 * MINUTE },
+    lockSeconds: 15 * MINUTE,
+    /** Failures (per IP or per email, 15 min) after which Turnstile is required. */
+    turnstileAfter: 3,
+    turnstileWindowSeconds: 15 * MINUTE,
+    /** Wrong passwords per IP per hour, then 429. */
+    perIpHour: { points: 20, duration: HOUR },
+    globalWrongPerHour: { points: 500, duration: HOUR },
+    /** Pending-verification session after the right password, before the approval code. */
+    pendingVerificationSeconds: 15 * MINUTE,
+  },
+
+  /** Forgot / reset / change password. */
+  password: {
+    forgotPerEmailHour: { points: 3, duration: HOUR },
+    forgotPerIpHour: { points: 10, duration: HOUR },
+    /** Reset link lifetime (Better Auth resetPasswordTokenExpiresIn). */
+    resetLinkSeconds: HOUR,
+    /** Rejected new passwords per reset link before the link dies. */
+    resetTriesPerToken: { points: 5, duration: HOUR },
+    /** POST /api/auth/reset-token-valid per IP. */
+    tokenCheckPerIpHour: { points: 10, duration: HOUR },
+  },
+
+  /** Owner console login (POST /api/auth/sign-in/email + two-factor). */
+  ownerLogin: {
+    failuresPerIp: { points: 5, duration: 15 * MINUTE },
+    failuresPerAccount: { points: 10, duration: HOUR },
+    lockSeconds: HOUR,
+    /** TOTP and backup-code checks (sign-in second step and step-up) per IP. */
+    twoFactorPerIp: { points: 5, duration: 15 * MINUTE },
+    /** A step-up authenticator code is valid for sensitive actions for this long. */
+    stepUpSeconds: 10 * MINUTE,
+  },
+
+  /** Session lifetimes (plan section 6 table). */
+  sessions: {
+    userAbsoluteSeconds: 7 * DAY,
+    userIdleSeconds: DAY,
+    ownerAbsoluteSeconds: 2 * HOUR,
+    ownerIdleSeconds: 30 * MINUTE,
+    /** sessions.last_seen_at is written at most this often. */
+    touchEverySeconds: MINUTE,
+  },
+
+  /** Global failure circuits: when tripped, Turnstile is forced for everyone for this long. */
+  circuits: {
+    forceSeconds: HOUR,
+    /** At most one owner alert per circuit per this period. */
+    alertEverySeconds: HOUR,
+  },
+
+  /** Logged-in user and public page endpoints (FEAT-004). */
+  profileSavePerMinute: { points: 60, duration: MINUTE },
+  imageUpload: { perHour: { points: 20, duration: HOUR }, totalBytes: 50 * 1024 * 1024 },
+  aiBuilderPerDay: { points: 10, duration: DAY },
+  gaadiHatao: {
+    perQrAndIp: { points: 3, duration: 10 * MINUTE },
+    perQrDay: { points: 30, duration: DAY },
+  },
+  eventsPerIpHour: { points: 300, duration: HOUR },
+
+  /** Emails: Resend free plan allows 10 requests/s and 100 emails/day; the worker sends at most 5/s. */
+  email: { sendsPerSecond: 5 },
+
+  /**
+   * Better Auth's own limiter (rate_limits table): a coarse second layer per IP and path in front of
+   * the limits above. Window in seconds.
+   */
+  betterAuth: {
+    default: { window: MINUTE, max: 100 },
+    rules: {
+      "/sign-in/account": { window: MINUTE, max: 30 },
+      "/sign-in/email": { window: MINUTE, max: 10 },
+      "/two-factor/*": { window: MINUTE, max: 10 },
+      "/passkey/*": { window: MINUTE, max: 20 },
+      "/request-password-reset": { window: MINUTE, max: 10 },
+      "/reset-password": { window: MINUTE, max: 10 },
+      "/reset-token-valid": { window: MINUTE, max: 20 },
+      "/verify-approval": { window: MINUTE, max: 20 },
+      "/resend-approval": { window: MINUTE, max: 10 },
+      "/change-password": { window: MINUTE, max: 10 },
+    },
+  },
+} as const;

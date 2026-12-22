@@ -21,8 +21,11 @@ import { config } from "./config";
  * - All randomness comes from the CSPRNG; `randomInt` has no modulo bias.
  */
 
-/** "pepper" = CARD_PEPPER. Every other name is an HKDF key from APP_SECRET with label `hmac:<name>`. */
-export type HmacKey = "pepper" | "ip" | "email";
+/**
+ * "pepper" = CARD_PEPPER. Every other name is an HKDF key from APP_SECRET with label `hmac:<name>`.
+ * "rl" = rate-limit keys (no raw IP or email is stored in rate_limits_app).
+ */
+export type HmacKey = "pepper" | "ip" | "email" | "rl";
 
 const HKDF_SALT = "designtotap/v1";
 const derived = new Map<string, Buffer>();

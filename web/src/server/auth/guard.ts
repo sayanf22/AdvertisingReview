@@ -3,7 +3,7 @@ import { clientIp } from "../http/ip";
 import { assertSameOrigin } from "../http/origin";
 import { readJson } from "../http/request";
 import { fail, route } from "../http/response";
-import { requireOwner, requireStaffOrOwner, type AppSession } from "./session";
+import { requireOwner, requireStaffOrOwner, requireUser, type AppSession } from "./session";
 import { requireStepUp } from "./step-up";
 
 /**
@@ -26,6 +26,21 @@ export function ownerRoute<C = unknown>(options: Options, handler: (req: Request
     assertSameOrigin(req);
     if (options.stepUp) await requireStepUp(session);
     return handler(req, ctx, { session, ip: clientIp(req) });
+  });
+}
+
+export type UserContext = { session: AppSession; userId: string; ip: string };
+
+/**
+ * Wrapper for the signed-in user's endpoints (/api/me/*): an activated user session (401 otherwise),
+ * same-origin on state-changing methods (403). The user id for every query comes from the session,
+ * never from the request.
+ */
+export function userRoute<C = unknown>(handler: (req: Request, ctx: C, user: UserContext) => Promise<Response>) {
+  return route<C>(async (req, ctx) => {
+    const session = await requireUser(req.headers);
+    assertSameOrigin(req);
+    return handler(req, ctx, { session, userId: session.user.id, ip: clientIp(req) });
   });
 }
 

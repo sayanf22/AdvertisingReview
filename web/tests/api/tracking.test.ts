@@ -1,0 +1,314 @@
+import { randomBytes } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vitest";
+import type { Analytics } from "@/lib/analytics";
+import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jobs";
+import { addDays, shopDay } from "@/server/analytics/time";
+import { stopBoss } from "@/server/boss";
+import { withSystem } from "@/server/db/context";
+import { alertEvents, dailySalts, dailyStats, linkEvents, scanEvents } from "@/server/db/schema";
+import { scan } from "../support/cards";
+import { Client, freshIp } from "../support/http";
+import { BROWSER_UA, pageUser, publishedPage, WHATSAPP_UA } from "../support/pages";
+
+/**
+ * Phase D, counting (plan section 10, D20, D28; section 15 row "WhatsApp preview / Sec-Purpose: prefetch
+ * not counted"), Gaadi Hatao alert limits, and the analytics API with scripted counts.
+ */
+
+afterAll(async () => {
+  await stopBoss();
+});
+
+const LINKS = [
+  { id: "l1", kind: "website" as const, label: "Website", url: "shop.example/menu" },
+  { id: "l2", kind: "phone" as const, label: "Call us", url: "98765 43210" },
+  { id: "l3", kind: "email" as const, label: "Email", url: "hello@shop.example" },
+  { id: "l4", kind: "whatsapp" as const, label: "WhatsApp", url: "+91 98765 43210" },
+];
+
+const views = (userId: string, medium: "qr" | "nfc" | "link") =>
+  withSystem(async (tx) => (await tx.select().from(scanEvents).where(and(eq(scanEvents.userId, userId), eq(scanEvents.medium, medium)))).length);
+const clicks = (userId: string) => withSystem((tx) => tx.select().from(linkEvents).where(eq(linkEvents.userId, userId)));
+
+/** A visitor's browser: one IP, one user agent, cookies kept. */
+function visitor(ua = BROWSER_UA) {
+  const client = new Client();
+  return {
+    client,
+    beacon: (event: Record<string, unknown>, headers: Record<string, string> = {}) => client.post("/api/events", event, { headers: { "user-agent": ua, ...headers } }),
+    go: (slug: string, linkId: string, opts: { method?: "GET" | "HEAD"; headers?: Record<string, string> } = {}) =>
+      fetch(`${client.base}/go/${slug}/${linkId}`, { method: opts.method ?? "GET", redirect: "manual", headers: { "x-real-ip": client.ip, "user-agent": ua, ...opts.headers } }),
+  };
+}
+
+describe("POST /api/events", () => {
+  it("counts a shared-link view once per visitor per 30 s, and nothing for scans, bots, prefetch or cross-site posts", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const v = visitor();
+    expect((await v.beacon({ type: "view", slug: page.slug, source: "link", at: Date.now() })).status).toBe(204);
+    expect((await v.beacon({ type: "view", slug: page.slug, source: "link" })).status).toBe(204);
+    expect(await views(page.user.id, "link")).toBe(1);
+    await visitor().beacon({ type: "view", slug: page.slug, source: "link" });
+    expect(await views(page.user.id, "link")).toBe(2);
+
+    // Arrived through /q: the scan counted, the beacon doesn't count again and clears the marker.
+    const scanned = visitor();
+    scanned.client.cookies.set("dtt_src", "qr");
+    const res = await scanned.beacon({ type: "view", slug: page.slug, source: "qr" });
+    expect(res.status).toBe(204);
+    expect(res.headers.getSetCookie().join(";")).toMatch(/dtt_src=;.*Max-Age=0/);
+    expect(scanned.client.cookies.has("dtt_src")).toBe(false);
+
+    await visitor(WHATSAPP_UA).beacon({ type: "view", slug: page.slug, source: "link" });
+    await visitor("facebookexternalhit/1.1").beacon({ type: "view", slug: page.slug, source: "link" });
+    await visitor().beacon({ type: "view", slug: page.slug, source: "link" }, { "sec-purpose": "prefetch" });
+    await visitor().client.post("/api/events", { type: "view", slug: page.slug, source: "link" }, { headers: { "user-agent": BROWSER_UA }, origin: "https://evil.example" });
+    expect(await views(page.user.id, "link")).toBe(2);
+  });
+
+  it("counts beacon clicks only for phone and email buttons, flagged approximate", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const v = visitor();
+    for (const [linkId, kind] of [["l1", "website"], ["l2", "phone"], ["l3", "email"], ["l4", "whatsapp"], ["nope", "link"]]) {
+      expect((await v.beacon({ type: "click", slug: page.slug, linkId, kind })).status).toBe(204);
+    }
+    const rows = await clicks(page.user.id);
+    expect(rows.map((r) => [r.linkId, r.approximate]).sort()).toEqual([
+      ["l2", true],
+      ["l3", true],
+    ]);
+  });
+
+  it("refuses malformed or oversized bodies and ignores unknown or inactive pages", async () => {
+    const v = visitor();
+    expect((await v.beacon({ type: "view", slug: "x", source: "link", extra: 1 })).status).toBe(400);
+    expect((await v.beacon({ type: "hack", slug: "x" })).status).toBe(400);
+    expect((await v.beacon({ type: "alert", slug: "x", message: "y".repeat(3000) })).status).toBe(400);
+    expect((await v.beacon({ type: "view", slug: "no-such-page", source: "link" })).status).toBe(204);
+    const unpublished = await pageUser();
+    expect((await v.beacon({ type: "view", slug: unpublished.slug, source: "link" })).status).toBe(204);
+    expect(await views(unpublished.user.id, "link")).toBe(0);
+  });
+
+  it("drops events over 300 an hour per IP", async () => {
+    const page = await publishedPage("business");
+    const ip = freshIp();
+    const send = (i: number) =>
+      new Client(ip).post("/api/events", { type: "view", slug: page.slug, source: "link" }, { headers: { "user-agent": `${BROWSER_UA} v${i}` } });
+    for (let i = 0; i < 300; i += 25) await Promise.all(Array.from({ length: 25 }, (_, k) => send(i + k)));
+    const counted = await views(page.user.id, "link");
+    expect(counted).toBe(300);
+    expect((await send(1000)).status).toBe(204);
+    expect(await views(page.user.id, "link")).toBe(300);
+  });
+});
+
+describe("GET /go/{slug}/{linkId}", () => {
+  it("redirects to the page's own https link and counts it once per visitor per 30 s", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const v = visitor();
+    const res = await v.go(page.slug, "l1");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://shop.example/menu");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect((await v.go(page.slug, "l1")).status).toBe(302);
+    const wa = await v.go(page.slug, "l4");
+    expect(wa.headers.get("location")).toBe("https://wa.me/919876543210");
+    const rows = await clicks(page.user.id);
+    expect(rows.map((r) => [r.linkId, r.approximate]).sort()).toEqual([
+      ["l1", false],
+      ["l4", false],
+    ]);
+
+    // The target never comes from the request.
+    const sneaky = await fetch(`${v.client.base}/go/${page.slug}/l1?to=https://evil.example`, { redirect: "manual", headers: { "user-agent": BROWSER_UA } });
+    expect(sneaky.headers.get("location")).toBe("https://shop.example/menu");
+  });
+
+  it("doesn't count HEAD, prefetch, link previews or bots", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    expect((await visitor().go(page.slug, "l1", { method: "HEAD" })).status).toBe(302);
+    expect((await visitor().go(page.slug, "l1", { headers: { "sec-purpose": "prefetch" } })).status).toBe(302);
+    expect((await visitor(WHATSAPP_UA).go(page.slug, "l1")).status).toBe(302);
+    expect((await visitor("curl/8.5.0").go(page.slug, "l1")).status).toBe(302);
+    expect(await clicks(page.user.id)).toHaveLength(0);
+  });
+
+  it("answers 404 for phone and email buttons, unknown links and pages that aren't live", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const unpublished = await pageUser();
+    for (const [slug, id] of [[page.slug, "l2"], [page.slug, "l3"], [page.slug, "zz"], ["no-such-page", "l1"], [unpublished.slug, "l1"], [page.slug, "a/b"]]) {
+      expect((await visitor().go(slug!, id!)).status, `${slug}/${id}`).toBe(404);
+    }
+  });
+
+  it("QR scans from WhatsApp previews and prefetch are not counted either", async () => {
+    const page = await publishedPage("business");
+    await scan(`/q/${page.user.publicId}`, { ua: WHATSAPP_UA });
+    await scan(`/q/${page.user.publicId}`, { headers: { "sec-purpose": "prefetch;prerender" } });
+    await scan(`/t/${page.user.publicId}`, { headers: { purpose: "prefetch" } });
+    expect(await views(page.user.id, "qr")).toBe(0);
+    expect(await views(page.user.id, "nfc")).toBe(0);
+    await scan(`/q/${page.user.publicId}`);
+    expect(await views(page.user.id, "qr")).toBe(1);
+  });
+});
+
+describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
+  const alert = (client: Client, slug: string, body: Record<string, unknown>) => client.post<{ ok?: true; code?: string; error?: string }>(`/api/alerts/${slug}`, body);
+
+  it("needs Turnstile from the 2nd alert per network and allows 3 per 10 minutes", async () => {
+    const page = await publishedPage("vehicle");
+    const c = new Client();
+    expect((await alert(c, page.slug, { message: 0 })).status).toBe(200);
+    const second = await alert(c, page.slug, { message: 1 });
+    expect(second.status).toBe(400);
+    expect(second.body.code).toBe("turnstile_required");
+    expect((await alert(c, page.slug, { message: 1, turnstileToken: "fail-token" })).status).toBe(400);
+    expect((await alert(c, page.slug, { message: 1, turnstileToken: "ok" })).status).toBe(200);
+    expect((await alert(c, page.slug, { message: 2, turnstileToken: "ok" })).status).toBe(200);
+    const fourth = await alert(c, page.slug, { message: 3, turnstileToken: "ok" });
+    expect(fourth.status).toBe(429);
+    expect(fourth.headers.get("retry-after")).toBeTruthy();
+    expect((await alert(new Client(), page.slug, { message: 0 })).status).toBe(200);
+
+    const rows = await withSystem((tx) => tx.select().from(alertEvents).where(eq(alertEvents.userId, page.user.id)));
+    expect(rows.map((r) => r.messageIndex).sort()).toEqual([0, 0, 1, 2]);
+    expect(rows.every((r) => r.ipHash.length === 32 && r.delivered === false)).toBe(true);
+  });
+
+  it("pauses a car's alerts after 30 in a day", async () => {
+    const page = await publishedPage("vehicle");
+    const results = await Promise.all(Array.from({ length: 30 }, () => alert(new Client(), page.slug, { message: 0 })));
+    expect(results.every((r) => r.status === 200)).toBe(true);
+    const paused = await alert(new Client(), page.slug, { message: 0 });
+    expect(paused.status).toBe(429);
+    expect(paused.body.error).toBe("Is gaadi ke alerts aaj ke liye band hain.");
+  });
+
+  it("refuses unknown messages, non-vehicle pages and cross-site posts", async () => {
+    const car = await publishedPage("vehicle");
+    const shop = await publishedPage("business");
+    expect((await alert(new Client(), car.slug, { message: 5 })).status).toBe(400);
+    expect((await alert(new Client(), car.slug, { message: "0" })).status).toBe(400);
+    expect((await alert(new Client(), shop.slug, { message: 0 })).status).toBe(404);
+    expect((await alert(new Client(), "no-such-car", { message: 0 })).status).toBe(404);
+    expect((await new Client().post(`/api/alerts/${car.slug}`, { message: 0 }, { origin: "https://evil.example" })).status).toBe(403);
+  });
+});
+
+describe("GET /api/me/analytics", () => {
+  it("returns the Analytics shape with scripted counts for the user's own page only", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const other = await publishedPage("business", { links: LINKS });
+    for (let i = 0; i < 3; i++) await scan(`/q/${page.user.publicId}`);
+    for (let i = 0; i < 2; i++) await scan(`/t/${page.user.publicId}`);
+    await visitor().beacon({ type: "view", slug: page.slug, source: "link" });
+    await visitor().go(page.slug, "l1");
+    await visitor().go(page.slug, "l1");
+    await visitor().beacon({ type: "click", slug: page.slug, linkId: "l2", kind: "phone" });
+    await scan(`/q/${other.user.publicId}`);
+
+    const res = await page.client.get<Analytics>("/api/me/analytics?days=7");
+    expect(res.status).toBe(200);
+    const a = res.body;
+    expect(Object.keys(a).sort()).toEqual(["change", "devices", "hours", "links", "series", "sources", "totals"]);
+    expect(a.series).toHaveLength(7);
+    expect(a.series.at(-1)).toEqual({ label: expect.stringMatching(/^\d{1,2} [A-Z][a-z]{2}$/), views: 6, clicks: 3 });
+    expect(a.totals).toEqual({ views: 6, visitors: 6, scans: 3, taps: 2, clicks: 3, ctr: 50 });
+    expect(a.change).toEqual({ views: 100, clicks: 100, scans: 100, taps: 100 });
+    expect(a.links).toEqual([
+      { id: "l1", label: "Website", kind: "website", clicks: 2 },
+      { id: "l2", label: "Call us", kind: "phone", clicks: 1 },
+      { id: "l3", label: "Email", kind: "email", clicks: 0 },
+      { id: "l4", label: "WhatsApp", kind: "whatsapp", clicks: 0 },
+    ]);
+    expect(a.sources).toEqual([
+      { name: "QR scan", value: 3 },
+      { name: "NFC tap", value: 2 },
+      { name: "Shared link", value: 1 },
+    ]);
+    expect(a.devices).toEqual([
+      { name: "Mobile", value: 6 },
+      { name: "Desktop", value: 0 },
+      { name: "Tablet", value: 0 },
+    ]);
+    expect(a.hours).toHaveLength(24);
+    expect(Math.max(...a.hours)).toBe(100);
+    expect(a.hours.every((h) => Number.isInteger(h) && h >= 0 && h <= 100)).toBe(true);
+    expect(a.alerts).toBeUndefined();
+
+    const theirs = await other.client.get<Analytics>("/api/me/analytics?days=30");
+    expect(theirs.body.totals).toMatchObject({ views: 1, scans: 1, clicks: 0 });
+    expect(theirs.body.series).toHaveLength(30);
+    expect((await page.client.get<Analytics>("/api/me/analytics?days=90")).body.series).toHaveLength(90);
+    expect((await page.client.get<Analytics>("/api/me/analytics")).body.series).toHaveLength(7);
+  });
+
+  it("refuses other ranges, unknown parameters and visitors without a session", async () => {
+    const page = await pageUser();
+    expect((await page.client.get("/api/me/analytics?days=14")).status).toBe(400);
+    expect((await page.client.get("/api/me/analytics?days=7&days=30")).status).toBe(400);
+    expect((await page.client.get("/api/me/analytics?days=7&user=x")).status).toBe(400);
+    expect((await new Client().get("/api/me/analytics?days=7")).status).toBe(401);
+  });
+
+  it("lists alerts per message for Gaadi Hatao pages", async () => {
+    const car = await publishedPage("vehicle");
+    await new Client().post(`/api/alerts/${car.slug}`, { message: 1 });
+    await new Client().post(`/api/alerts/${car.slug}`, { message: 1 });
+    const res = await car.client.get<Analytics>("/api/me/analytics?days=7");
+    expect(res.body.alerts).toEqual(car.draft.vehicle!.messages.map((message, i) => ({ message, count: i === 1 ? 2 : 0 })));
+  });
+
+  it("roll-up is idempotent, keeps counts after the 90-day purge and gives the previous period for change", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const today = shopDay();
+    const at = (day: string, hour = 12) => new Date(`${day}T${String(hour).padStart(2, "0")}:00:00+05:30`);
+    const hash = () => randomBytes(32);
+    const base = { qrId: page.user.cardId, userId: page.user.id };
+    const threeDaysAgo = addDays(today, -3);
+    const tenDaysAgo = addDays(today, -10);
+    await withSystem(async (tx) => {
+      await tx.insert(scanEvents).values([
+        { ...base, medium: "qr", visitorHash: hash(), deviceClass: "mobile", createdAt: at(threeDaysAgo) },
+        { ...base, medium: "qr", visitorHash: hash(), deviceClass: "mobile", createdAt: at(threeDaysAgo, 20) },
+        { ...base, medium: "nfc", visitorHash: hash(), deviceClass: "tablet", createdAt: at(threeDaysAgo) },
+        ...Array.from({ length: 4 }, () => ({ ...base, medium: "qr" as const, visitorHash: hash(), deviceClass: "mobile" as const, createdAt: at(tenDaysAgo) })),
+      ]);
+      await tx.insert(linkEvents).values({ profileId: page.profileId, userId: page.user.id, linkId: "l1", kind: "website", visitorHash: hash(), createdAt: at(threeDaysAgo) });
+    });
+
+    await rollupAnalytics();
+    await rollupAnalytics();
+    const stats = await withSystem((tx) => tx.select().from(dailyStats).where(eq(dailyStats.userId, page.user.id)));
+    const byDay = Object.fromEntries(stats.map((s) => [s.day, s]));
+    expect(byDay[threeDaysAgo]).toMatchObject({ views: 3, visitors: 3, qrScans: 2, nfcTaps: 1, linkViews: 0, clicks: 1, alerts: 0 });
+    expect(byDay[tenDaysAgo]).toMatchObject({ views: 4, qrScans: 4 });
+
+    // The roll-up stays after the raw events are gone (simulate 91 days later by ageing them).
+    await withSystem((tx) => tx.execute(sql`update scan_events set created_at = created_at - interval '120 days' where user_id = ${page.user.id}::uuid and created_at < now() - interval '9 days'`));
+    const purged = await purgeEvents();
+    expect(purged.scans).toBeGreaterThanOrEqual(4);
+    const res = await page.client.get<Analytics>("/api/me/analytics?days=7");
+    expect(res.body.totals).toMatchObject({ views: 3, scans: 2, taps: 1, clicks: 1, visitors: 3 });
+    // Previous 7 days (from daily_stats): 4 scans → 2 now = -50 %.
+    expect(res.body.change.scans).toBe(-50);
+    expect(res.body.change.views).toBe(-25);
+  });
+
+  it("salt rotation keeps today's and yesterday's salts only", async () => {
+    const today = shopDay();
+    await withSystem((tx) =>
+      tx
+        .insert(dailySalts)
+        .values([addDays(today, -1), addDays(today, -2), addDays(today, -5)].map((day) => ({ day, salt: randomBytes(32) })))
+        .onConflictDoNothing(),
+    );
+    await rotateSalts();
+    const days = (await withSystem((tx) => tx.select({ day: dailySalts.day }).from(dailySalts))).map((r) => r.day).sort();
+    expect(days.every((d) => d >= addDays(today, -1))).toBe(true);
+    expect(days).toContain(addDays(today, -1));
+  });
+});

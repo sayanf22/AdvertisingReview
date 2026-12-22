@@ -6,7 +6,7 @@ import { withOwner, withSystem, type Tx } from "../db/context";
 import { isUniqueViolation } from "../db/errors";
 import { batches, claimTickets, printFiles, qrCodes } from "../db/schema";
 import { log } from "../log";
-import { cardCodeHmac, newCardCode, newPublicId } from "./codes";
+import { batchCode, cardCodeHmac, newCardCode, newPublicId } from "./codes";
 import { toCsv } from "./csv";
 import { BATCH_GENERATE, BATCH_REISSUE, sendBatchJob } from "./jobs";
 import { buildPrintFile, openPrintFile, printFileNames, sealPrintFile, type PrintCard } from "./print-file";
@@ -32,7 +32,7 @@ const INSERT_CHUNK = 500;
 /** Statuses that get new codes on re-issue. */
 const REISSUABLE: CardStatus[] = ["generated", "in_stock"];
 
-export const batchCode = (seq: number) => `B-${String(seq).padStart(4, "0")}`;
+export { batchCode };
 
 export type PrintFileState = "generating" | "ready" | "downloaded" | "expired" | "failed";
 export type StatusCounts = Partial<Record<CardStatus, number>>;

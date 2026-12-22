@@ -11,6 +11,9 @@ import { hmac, randomCrockford, safeEqual } from "../crypto";
 
 export { parseCardCode, parsePublicId };
 
+/** Display number of a batch: B-0001. */
+export const batchCode = (seq: number) => `B-${String(seq).padStart(4, "0")}`;
+
 export const newPublicId = () => randomCrockford(ID_LENGTH);
 export const newCardCode = () => randomCrockford(CARD_CODE_LENGTH);
 

@@ -6,6 +6,7 @@ import { createContext, useContext } from "react";
 import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { track } from "@/lib/analytics-track";
 import { cn } from "@/lib/cn";
+import { linkHref } from "@/lib/link-href";
 import type { Profile, ProfileLink, SectionId, SectionSettings } from "@/lib/types";
 import { SectionIcon } from "./section-icons";
 
@@ -119,15 +120,8 @@ export function Avatar({ profile, base, className, textClassName }: { profile: P
   );
 }
 
-export function linkHref(l: ProfileLink) {
-  const v = l.url.trim();
-  if (!v || v === "#") return "#";
-  if (l.kind === "phone") return `tel:${v.replace(/[^\d+]/g, "")}`;
-  if (l.kind === "email") return v.startsWith("mailto:") ? v : `mailto:${v}`;
-  if (l.kind === "whatsapp" && /^[\d+\s-]+$/.test(v)) return `https://wa.me/${v.replace(/\D/g, "")}`;
-  if (/^javascript:|^data:|^vbscript:/i.test(v)) return "#";
-  return /^https?:\/\//.test(v) ? v : `https://${v}`;
-}
+/** Moved to src/lib/link-href.ts (shared with the server's /go redirect); re-exported for existing imports. */
+export { linkHref };
 
 export function LinkA({
   link,

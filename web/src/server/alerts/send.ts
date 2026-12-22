@@ -1,0 +1,70 @@
+import { hmac } from "../crypto";
+import { withSystem } from "../db/context";
+import { alertEvents } from "../db/schema";
+import { LIMITS } from "../limits";
+import { log } from "../log";
+import { limiter } from "../ratelimit";
+import { verifyTurnstile } from "../turnstile";
+import { livePage } from "../tracking/live-page";
+import { alertDelivery } from "./delivery";
+
+/**
+ * POST /api/alerts/{slug}: a passer-by taps one of a Gaadi Hatao page's preset alerts (sec doc 6b,
+ * plan section 9, D28). Limits so a car owner can't be spammed:
+ *   3 alerts per car per network per 10 minutes, then 429;
+ *   Cloudflare Turnstile from the 2nd alert per car and network;
+ *   30 alerts per car per day, then alerts for that car pause until the next day.
+ * Only the alert index and an HMAC of the IP are stored; nothing about the sender.
+ */
+
+export const TEXT = {
+  tooMany: "Bahut alerts bhej diye. Thodi der baad try karo.",
+  paused: "Is gaadi ke alerts aaj ke liye band hain.",
+} as const;
+
+const perCarAndIp = () => limiter("alert_qr_ip", LIMITS.gaadiHatao.perQrAndIp);
+const perCarDay = () => limiter("alert_qr_day", LIMITS.gaadiHatao.perQrDay);
+
+export type AlertResult =
+  | { kind: "ok" }
+  | { kind: "not_found" }
+  | { kind: "bad_message" }
+  | { kind: "turnstile" }
+  | { kind: "limited"; retryAfter: number; error: string };
+
+export async function sendAlert(slug: string, input: { message: number; turnstileToken?: string }, ip: string): Promise<AlertResult> {
+  const page = await livePage(slug);
+  if (!page || page.profile.kind !== "vehicle") return { kind: "not_found" };
+  const message = page.profile.vehicle?.messages[input.message];
+  if (!message?.trim()) return { kind: "bad_message" };
+
+  const key = `${page.qrId}:${ip}`;
+  const used = await perCarAndIp().get(key);
+  const sent = used?.consumed ?? 0;
+  if (sent >= LIMITS.gaadiHatao.perQrAndIp.points) return { kind: "limited", retryAfter: used!.retryAfter, error: TEXT.tooMany };
+  if (sent >= 1 && !(await verifyTurnstile(input.turnstileToken, { ip, action: "vehicle_alert" }))) return { kind: "turnstile" };
+
+  const day = await perCarDay().consume(page.qrId);
+  if (!day.allowed) return { kind: "limited", retryAfter: day.retryAfter, error: TEXT.paused };
+  const mine = await perCarAndIp().consume(key);
+  if (!mine.allowed) return { kind: "limited", retryAfter: mine.retryAfter, error: TEXT.tooMany };
+
+  const delivery = alertDelivery();
+  let delivered = false;
+  try {
+    delivered = await delivery.deliver({ profileId: page.profileId, userId: page.userId, qrId: page.qrId, message });
+  } catch (error) {
+    log.error("alert delivery failed", { channel: delivery.name, error });
+  }
+  await withSystem((tx) =>
+    tx.insert(alertEvents).values({
+      profileId: page.profileId,
+      qrId: page.qrId,
+      userId: page.userId,
+      messageIndex: input.message,
+      ipHash: hmac("ip", ip),
+      delivered,
+    }),
+  );
+  return { kind: "ok" };
+}

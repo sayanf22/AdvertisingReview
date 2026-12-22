@@ -62,7 +62,7 @@ const percent = z.number().min(0).max(100);
 /**
  * Link targets as the editor accepts them today: https URLs (with or without the scheme), phone
  * numbers, email addresses, WhatsApp numbers or wa.me links, "#" or empty. `linkHref` in
- * components/templates/parts.tsx decides the output. Refused: control characters and any scheme other than
+ * src/lib/link-href.ts decides the output. Refused: control characters and any scheme other than
  * http, https, tel and mailto (javascript:, data:, vbscript:, file: ...). "host:port" is not a scheme.
  */
 export function linkUrlAllowed(value: string): boolean {

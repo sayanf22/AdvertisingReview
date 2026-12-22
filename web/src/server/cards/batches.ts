@@ -115,8 +115,12 @@ async function summaries(tx: Tx, rows: BatchRow[], previewCount: number): Promis
   });
 }
 
-export function listBatches(): Promise<BatchSummary[]> {
-  return withOwner(async (tx) => summaries(tx, await tx.select().from(batches).orderBy(desc(batches.seq)), PREVIEW_LIST));
+/** Newest first; `limit` for the Overview's recent batches. */
+export function listBatches(limit?: number): Promise<BatchSummary[]> {
+  return withOwner(async (tx) => {
+    const query = tx.select().from(batches).orderBy(desc(batches.seq));
+    return summaries(tx, await (limit ? query.limit(limit) : query), PREVIEW_LIST);
+  });
 }
 
 export function getBatch(id: string): Promise<BatchSummary | null> {

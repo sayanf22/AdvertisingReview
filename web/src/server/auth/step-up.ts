@@ -100,6 +100,17 @@ export async function hasFreshStepUp(sessionId: string): Promise<boolean> {
   return rows.length === 1;
 }
 
+/** When this session's step-up stops counting, or null when there is no fresh one. */
+export async function stepUpUntil(sessionId: string): Promise<Date | null> {
+  const rows = await withSystem((tx) =>
+    tx.select({ verifiedAt: ownerStepUps.verifiedAt }).from(ownerStepUps).where(eq(ownerStepUps.sessionId, sessionId)).limit(1),
+  );
+  const at = rows[0]?.verifiedAt;
+  if (!at) return null;
+  const until = new Date(at.getTime() + LIMITS.ownerLogin.stepUpSeconds * 1000);
+  return until.getTime() > Date.now() ? until : null;
+}
+
 /** For sensitive owner endpoints: 403 {code:"step_up_required"} unless step-up is fresh. */
 export async function requireStepUp(session: { session: { id: string } }) {
   if (!(await hasFreshStepUp(session.session.id))) throw fail.forbidden({ ...STEP_UP_REQUIRED });

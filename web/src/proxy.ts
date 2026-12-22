@@ -42,7 +42,7 @@ export function proxy(req: NextRequest) {
   }
 
   const res = NextResponse.next();
-  if (pathname.startsWith("/dashboard") || authPages.has(pathname)) {
+  if (pathname.startsWith("/dashboard") || pathname.startsWith("/setup/") || authPages.has(pathname)) {
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
     res.headers.set("Cache-Control", "no-store");
   }
@@ -51,8 +51,8 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
-const authPages = new Set(["/login", "/activate", "/forgot-password", "/reset-password"]);
+const authPages = new Set(["/login", "/forgot-password", "/reset-password"]);
 
 export const config = {
-  matcher: ["/", "/home", "/login", "/activate", "/forgot-password", "/reset-password", "/dashboard", "/dashboard/:path*", "/ar-hq", "/ar-hq/:path*"],
+  matcher: ["/", "/home", "/login", "/forgot-password", "/reset-password", "/setup/:path*", "/dashboard", "/dashboard/:path*", "/ar-hq", "/ar-hq/:path*"],
 };

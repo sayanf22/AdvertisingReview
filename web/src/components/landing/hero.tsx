@@ -12,7 +12,7 @@ const ease = [0.22, 1, 0.36, 1] as const;
 
 const chips = ["Menu, personal, business, car", "Fully customisable", "QR + NFC"];
 
-export function Hero({ profile, qrValue, setupHref }: { profile: Profile; qrValue: string; setupHref: string }) {
+export function Hero({ profile, qrValue }: { profile: Profile; qrValue: string }) {
   return (
     <section className="relative overflow-hidden">
       <div className="wrap grid items-center gap-12 pt-8 pb-16 md:pt-14 lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:pb-24">
@@ -55,8 +55,8 @@ export function Hero({ profile, qrValue, setupHref }: { profile: Profile; qrValu
             transition={{ duration: 0.7, ease, delay: 0.26 }}
             className="mt-9 flex flex-col gap-3 sm:flex-row"
           >
-            <ButtonLink href={setupHref} size="lg">
-              Set up your QR
+            <ButtonLink href="#how" size="lg">
+              How it works
               <ArrowRight className="size-4 transition-transform group-hover/btn:translate-x-0.5" />
             </ButtonLink>
             <ButtonLink href="/templates" variant="secondary" size="lg">

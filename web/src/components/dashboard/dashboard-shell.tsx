@@ -37,7 +37,7 @@ function navFor(): NavItem[] {
 function readAccount(): { email: string; account: Account } | null {
   const email = getUserEmail();
   const account = email ? findAccount(email) : undefined;
-  // Approved accounts still need the setup code and a password before the dashboard opens.
+  // Approved accounts still need the emailed approval code before the dashboard opens.
   // A session from before a password reset or suspension (older sessionVersion) is refused.
   if (!email || !account || account.status !== "approved" || account.activation) return null;
   if ((account.sessionVersion ?? 0) !== getUserSessionVersion()) return null;

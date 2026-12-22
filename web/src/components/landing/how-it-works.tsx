@@ -1,11 +1,9 @@
 "use client";
 
-import { Check, Clock, Mail, MailCheck, Nfc, ScanLine } from "lucide-react";
+import { Check, Clock, KeyRound, Mail, MailCheck, Nfc, ScanLine, UserRound } from "lucide-react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ProfileView } from "@/components/templates/profile-view";
-import { AiMark } from "@/components/ui/ai-mark";
-import { LinkIcon } from "@/components/ui/link-icon";
 import { PhoneFrame, SMALL_DESIGN_WIDTH } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
 import { cn } from "@/lib/cn";
@@ -15,17 +13,17 @@ const STEP_MS = 4800;
 const ease = [0.22, 1, 0.36, 1] as const;
 
 const steps = [
-  { title: "Scan", line: "Scan the QR or tap the NFC card." },
-  { title: "Request", line: "Send the email you gave at the shop, and your details." },
-  { title: "Approve", line: "The shop approves. Enter the emailed setup code and create a password." },
-  { title: "Build", line: "Add your links. AI fills the rest." },
-  { title: "Live", line: "The same QR now opens your page." },
+  { title: "Scan", line: "Scan the QR or tap the NFC card you bought." },
+  { title: "Code", line: "Scratch the back of the card and enter its code." },
+  { title: "Sign up", line: "Choose your email and password. It goes to the shop for approval." },
+  { title: "Approve", line: "Once approved, sign in and enter the 6-digit code from your email." },
+  { title: "Live", line: "Pick your business, build the page. Every scan now opens it." },
 ];
 
 const lanes = [
-  { who: "Owner", what: "Creates QR codes, approves requests" },
-  { who: "Client", what: "Prints, adds NFC, hands out", dashed: true },
-  { who: "Shopkeeper", what: "Scans, requests, enters the code, goes live" },
+  { who: "Owner", what: "Creates cards, approves sign-ups" },
+  { who: "Client", what: "Prints, adds NFC, sells the cards", dashed: true },
+  { who: "Shopkeeper", what: "Scans, enters the card code, signs up, goes live" },
 ];
 
 export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: string }) {
@@ -141,9 +139,9 @@ export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: st
                       className="h-full"
                     >
                       {active === 0 && <ScanScene qrValue={qrValue} />}
-                      {active === 1 && <RequestScene />}
-                      {active === 2 && <ApproveScene />}
-                      {active === 3 && <BuildScene profile={profile} />}
+                      {active === 1 && <CodeScene />}
+                      {active === 2 && <SignupScene />}
+                      {active === 3 && <ApproveScene />}
                       {active === 4 && <LiveScene profile={profile} />}
                     </m.div>
                   </AnimatePresence>
@@ -262,57 +260,102 @@ function ScanScene({ qrValue }: { qrValue: string }) {
   );
 }
 
+const cardCode = ["K", "7", "M", "2", "9", "P", "Q", "X"];
+
+/** Step 2: scratch the back of the card, type the card code. */
+function CodeScene() {
+  return (
+    <div className="flex h-full flex-col items-center px-5 pt-12 pb-6">
+      <SceneTitle icon={<KeyRound className="size-5" />} title="Enter the card code" sub="Printed on the back of your card" />
+      <div className="relative mt-5 w-full overflow-hidden rounded-2xl bg-ink p-3 text-paper">
+        <p className="text-[0.5625rem] font-semibold text-white/60">Card code</p>
+        <p className="mt-1 text-center font-mono text-base font-bold tracking-[0.2em]">K7M2-9PQX</p>
+        <m.span
+          initial={{ clipPath: "inset(0 0 0 0)" }}
+          animate={{ clipPath: "inset(0 0 0 100%)" }}
+          transition={{ delay: 0.4, duration: 0.8, ease }}
+          className="absolute inset-x-3 top-7 bottom-3 grid place-items-center rounded-lg bg-[repeating-linear-gradient(45deg,#9a9a9a_0_6px,#b5b5b5_6px_12px)] text-[0.5625rem] font-bold text-ink"
+        >
+          Scratch here
+        </m.span>
+      </div>
+      <div className="mt-5 flex w-full items-center gap-1">
+        {cardCode.map((d, i) => (
+          <Fragment key={i}>
+            {i === 4 && <span className="w-1.5 shrink-0 text-center text-xs font-bold text-slate">-</span>}
+            <m.span
+              initial={{ backgroundColor: "#ffffff", color: "#0a0a0a", borderColor: "#e3e3e3" }}
+              animate={{ backgroundColor: "#0a0a0a", color: "#ffffff", borderColor: "#0a0a0a" }}
+              transition={{ delay: 3.1, duration: 0.35 }}
+              className="grid aspect-[0.75] min-w-0 flex-1 place-items-center rounded-md border font-mono text-sm font-bold"
+            >
+              <m.span initial={{ opacity: 0, y: 8, scale: 0.6 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 1.4 + i * 0.2, type: "spring", stiffness: 420, damping: 22 }}>
+                {d}
+              </m.span>
+            </m.span>
+          </Fragment>
+        ))}
+      </div>
+      <m.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 3.4, type: "spring", stiffness: 300, damping: 18 }} className="mt-6 grid size-14 place-items-center rounded-full bg-ink text-paper">
+        <Check className="size-7" strokeWidth={3} />
+      </m.div>
+      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.6 }} className="mt-2.5 text-sm font-bold">
+        Card checked
+      </m.p>
+      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.75 }} className="text-xs text-slate">
+        Next: create your account
+      </m.p>
+    </div>
+  );
+}
+
 const typedEmail = "you@yourshop.in";
 
-function RequestScene() {
+/** Step 3: email + password, sent to the shop. */
+function SignupScene() {
   return (
     <div className="flex h-full flex-col px-5 pt-12 pb-6">
-      <SceneTitle icon={<Mail className="size-5" />} title="Request your page" sub="Email and business details" />
+      <SceneTitle icon={<UserRound className="size-5" />} title="Create your account" sub="Sent to the shop for approval" />
       <div className="mt-6 space-y-2.5">
         <div className="rounded-xl border border-ink px-3 py-2">
           <p className="text-[0.5625rem] font-semibold text-slate">Email</p>
           <p className="h-4 text-xs font-semibold">
             {typedEmail.split("").map((ch, i) => (
-              <m.span key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 + i * 0.05 }}>
+              <m.span key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 + i * 0.045 }}>
                 {ch}
               </m.span>
             ))}
           </p>
         </div>
-        {[
-          { label: "Your name", w: "58%", delay: 1.2 },
-          { label: "Business", w: "72%", delay: 1.55 },
-        ].map((f) => (
-          <div key={f.label} className="rounded-xl border border-line px-3 py-2">
-            <p className="text-[0.5625rem] font-semibold text-slate">{f.label}</p>
-            <m.span initial={{ width: 0 }} animate={{ width: f.w }} transition={{ delay: f.delay, duration: 0.5, ease }} className="mt-1.5 block h-2 rounded-full bg-cloud" />
-          </div>
-        ))}
+        <div className="rounded-xl border border-line px-3 py-2">
+          <p className="text-[0.5625rem] font-semibold text-slate">Password</p>
+          <p className="h-4 text-xs font-bold tracking-[0.15em]">
+            {Array.from({ length: 16 }, (_, i) => (
+              <m.span key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1 + i * 0.04 }}>
+                •
+              </m.span>
+            ))}
+          </p>
+        </div>
+        <div className="rounded-xl border border-line px-3 py-2">
+          <p className="text-[0.5625rem] font-semibold text-slate">Business</p>
+          <m.span initial={{ width: 0 }} animate={{ width: "70%" }} transition={{ delay: 1.9, duration: 0.5, ease }} className="mt-1.5 block h-2 rounded-full bg-cloud" />
+        </div>
       </div>
       <div className="relative mt-4 h-10">
-        <m.span
-          initial={{ opacity: 1 }}
-          animate={{ opacity: 0, scale: 0.96 }}
-          transition={{ delay: 2.4, duration: 0.25 }}
-          className="absolute inset-0 grid place-items-center rounded-full bg-ink text-xs font-semibold text-paper"
-        >
+        <m.span initial={{ opacity: 1 }} animate={{ opacity: 0, scale: 0.96 }} transition={{ delay: 2.6, duration: 0.25 }} className="absolute inset-0 grid place-items-center rounded-full bg-ink text-xs font-semibold text-paper">
           Send for approval
         </m.span>
         <m.span
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 2.55, type: "spring", stiffness: 320, damping: 20 }}
+          transition={{ delay: 2.75, type: "spring", stiffness: 320, damping: 20 }}
           className="absolute inset-0 flex items-center justify-center gap-1.5 rounded-full border border-ink text-xs font-semibold"
         >
           <Check className="size-3.5" strokeWidth={3} /> Request sent
         </m.span>
       </div>
-      <m.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 2.9, duration: 0.4 }}
-        className="mt-auto flex items-center gap-2.5 rounded-2xl bg-mist p-3"
-      >
+      <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 3.1, duration: 0.4 }} className="mt-auto flex items-center gap-2.5 rounded-2xl bg-mist p-3">
         <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-ink text-paper">
           <span className="absolute inset-0 animate-ripple rounded-full border border-ink" />
           <Clock className="size-4" />
@@ -323,150 +366,52 @@ function RequestScene() {
   );
 }
 
-const setupCode = ["K", "7", "M", "2", "9", "P", "Q", "X"];
+const approvalCode = ["4", "8", "2", "9", "1", "3"];
 
+/** Step 4: approval email, sign in, 6-digit code. */
 function ApproveScene() {
   return (
     <div className="flex h-full flex-col items-center px-5 pt-12 pb-6">
-      <SceneTitle icon={<MailCheck className="size-5" />} title="Approved" sub="Your setup code is in your email" />
-      <m.div
-        initial={{ opacity: 0, y: -16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3, duration: 0.45, ease }}
-        className="mt-5 w-full rounded-2xl border border-line bg-paper p-3 shadow-sm"
-      >
+      <SceneTitle icon={<MailCheck className="size-5" />} title="You're approved" sub="Sign in and enter the emailed code" />
+      <m.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, duration: 0.45, ease }} className="mt-5 w-full rounded-2xl border border-line bg-paper p-3 shadow-sm">
         <div className="flex items-center gap-2">
           <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ink text-paper">
             <Mail className="size-3" />
           </span>
           <span className="min-w-0">
-            <span className="block text-[0.625rem] font-bold">Your page is approved</span>
-            <span className="block text-[0.5625rem] text-slate">Setup code: K7M2-9PQX</span>
+            <span className="block text-[0.625rem] font-bold">Your account is approved</span>
+            <span className="block text-[0.5625rem] text-slate">Your code: 482913</span>
           </span>
         </div>
       </m.div>
-      <div className="mt-5 flex w-full items-center gap-1">
-        {setupCode.map((d, i) => (
-          <Fragment key={i}>
-            {i === 4 && <span className="w-1.5 shrink-0 text-center text-xs font-bold text-slate">-</span>}
-            <m.span
-              initial={{ backgroundColor: "#ffffff", color: "#0a0a0a", borderColor: "#e3e3e3" }}
-              animate={{ backgroundColor: "#0a0a0a", color: "#ffffff", borderColor: "#0a0a0a" }}
-              transition={{ delay: 2.9, duration: 0.35 }}
-              className="grid aspect-[0.75] min-w-0 flex-1 place-items-center rounded-md border font-mono text-sm font-bold"
-            >
-              <m.span initial={{ opacity: 0, y: 8, scale: 0.6 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 1.1 + i * 0.2, type: "spring", stiffness: 420, damping: 22 }}>
-                {d}
-              </m.span>
+      <div className="mt-5 grid w-full grid-cols-6 gap-1.5">
+        {approvalCode.map((d, i) => (
+          <m.span
+            key={i}
+            initial={{ backgroundColor: "#ffffff", color: "#0a0a0a", borderColor: "#e3e3e3" }}
+            animate={{ backgroundColor: "#0a0a0a", color: "#ffffff", borderColor: "#0a0a0a" }}
+            transition={{ delay: 2.6, duration: 0.35 }}
+            className="grid aspect-[0.8] place-items-center rounded-lg border text-lg font-bold"
+          >
+            <m.span initial={{ opacity: 0, y: 8, scale: 0.6 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 1.1 + i * 0.22, type: "spring", stiffness: 420, damping: 22 }}>
+              {d}
             </m.span>
-          </Fragment>
-        ))}
-      </div>
-      <m.div
-        initial={{ scale: 0, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ delay: 3.2, type: "spring", stiffness: 300, damping: 18 }}
-        className="mt-6 grid size-14 place-items-center rounded-full bg-ink text-paper"
-      >
-        <Check className="size-7" strokeWidth={3} />
-      </m.div>
-      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.4 }} className="mt-2.5 text-sm font-bold">
-        Code accepted
-      </m.p>
-      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.55 }} className="text-xs text-slate">
-        Next: create your password
-      </m.p>
-    </div>
-  );
-}
-
-
-function BuildScene({ profile }: { profile: Profile }) {
-  const name = profile.name;
-  return (
-    <div className="flex h-full flex-col px-4 pt-11 pb-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-bold">Your profile</p>
-        <m.span
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 1.6 }}
-          className="inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-[0.625rem] font-semibold text-paper"
-        >
-          <AiMark /> Pre-filled
-        </m.span>
-      </div>
-
-      <div className="mt-4 flex items-center gap-3 rounded-2xl border border-line p-3">
-        <m.span
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ delay: 0.2, type: "spring", stiffness: 300, damping: 18 }}
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-sm font-bold text-paper"
-        >
-          {profile.initials}
-        </m.span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[0.625rem] font-semibold text-slate">Business name</p>
-          <p className="truncate text-sm font-bold">
-            {name.split("").map((ch, i) => (
-              <m.span key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 + i * 0.05 }}>
-                {ch}
-              </m.span>
-            ))}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-3 rounded-2xl border border-line p-3">
-        <p className="text-[0.625rem] font-semibold text-slate">About</p>
-        {[100, 92, 64].map((w, i) => (
-          <m.span
-            key={w}
-            initial={{ width: 0 }}
-            animate={{ width: `${w}%` }}
-            transition={{ delay: 1.2 + i * 0.25, duration: 0.6, ease }}
-            className="mt-2 block h-2 rounded-full bg-cloud"
-          />
-        ))}
-      </div>
-
-      <div className="mt-3 space-y-2">
-        {profile.links.slice(0, 3).map((l, i) => (
-          <m.div
-            key={l.id}
-            initial={{ opacity: 0, x: 30 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 2 + i * 0.22, duration: 0.45, ease }}
-            className="flex items-center gap-2.5 rounded-full border border-line py-1.5 pr-3 pl-1.5"
-          >
-            <span className="grid size-7 place-items-center rounded-full bg-mist">
-              <LinkIcon kind={l.kind} className="size-3.5" />
-            </span>
-            <span className="text-xs font-semibold">{l.label}</span>
-            <Check className="ml-auto size-3.5" strokeWidth={3} />
-          </m.div>
-        ))}
-      </div>
-
-      <div className="mt-auto grid grid-cols-3 gap-2 pt-3">
-        {[0, 1, 2].map((t) => (
-          <m.span
-            key={t}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0, borderColor: t === 0 ? "#0a0a0a" : "#e3e3e3" }}
-            transition={{ delay: 2.8 + t * 0.1 }}
-            className="flex aspect-[0.8] flex-col items-center justify-center gap-1 rounded-xl border-2 bg-paper"
-          >
-            <span className={cn("size-3.5 rounded-full", t === 0 ? "bg-ink" : "bg-cloud")} />
-            <span className="h-1 w-6 rounded-full bg-cloud" />
-            <span className="h-1 w-4 rounded-full bg-cloud" />
           </m.span>
         ))}
       </div>
+      <m.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 2.9, type: "spring", stiffness: 300, damping: 18 }} className="mt-7 grid size-14 place-items-center rounded-full bg-ink text-paper">
+        <Check className="size-7" strokeWidth={3} />
+      </m.div>
+      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.1 }} className="mt-2.5 text-sm font-bold">
+        Signed in
+      </m.p>
+      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.25 }} className="text-xs text-slate">
+        Pick your business and build
+      </m.p>
     </div>
   );
 }
+
 
 function LiveScene({ profile }: { profile: Profile }) {
   return (

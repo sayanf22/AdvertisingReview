@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/ui/logo";
 import { brand } from "@/lib/brand";
-import { demoCode } from "@/lib/codes";
 
 const groups = [
   {
@@ -16,7 +15,6 @@ const groups = [
     title: "Shopkeepers",
     links: [
       { href: "/login", label: "Sign in" },
-      { href: `/q/${demoCode.id}`, label: "Set up your QR" },
       { href: "/p/mehra-sweets", label: "Sample page" },
     ],
   },

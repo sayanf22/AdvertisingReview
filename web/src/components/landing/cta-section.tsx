@@ -3,7 +3,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Qr } from "@/components/ui/qr";
 import { Reveal } from "@/components/ui/reveal";
 
-export function CtaSection({ setupHref, qrValue }: { setupHref: string; qrValue: string }) {
+export function CtaSection({ qrValue }: { qrValue: string }) {
   return (
     <section className="pb-20 md:pb-28">
       <div className="wrap">
@@ -15,9 +15,10 @@ export function CtaSection({ setupHref, qrValue }: { setupHref: string; qrValue:
                 <br />
                 Update anytime.
               </h2>
-              <div className="mt-9 flex flex-wrap gap-3">
-                <ButtonLink href={setupHref} size="lg">
-                  Set up your QR
+              <p className="mt-5 max-w-md text-base leading-relaxed text-graphite md:text-lg">Got a card? Scan the QR on it to create your account. Already set up? Sign in.</p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <ButtonLink href="/login" size="lg">
+                  Sign in
                   <ArrowRight className="size-4 transition-transform group-hover/btn:translate-x-0.5" />
                 </ButtonLink>
                 <ButtonLink href="/templates" variant="secondary" size="lg">
@@ -29,7 +30,7 @@ export function CtaSection({ setupHref, qrValue }: { setupHref: string; qrValue:
               <Qr value={qrValue} className="w-full" />
               <div className="mt-4 flex items-center justify-between">
                 <span className="text-sm font-bold">Scan me</span>
-                <span className="text-xs font-semibold text-slate">Sample QR</span>
+                <span className="text-xs font-semibold text-slate">Sample page</span>
               </div>
             </div>
           </div>

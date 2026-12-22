@@ -3,9 +3,8 @@ import type { Batch, CodeStatus, QrCode } from "./types";
 
 /**
  * DEMO QR data, generated deterministically so screens are stable.
- * Production (docs/qr-claim-implementation-plan.md section 3): public IDs come from a CSPRNG.
- * Nothing secret is printed on the card. The setup code is created only when the owner approves
- * a request, and is emailed to the requester.
+ * Production (docs/qr-claim-implementation-plan.md section 3): public IDs and card codes come from a
+ * CSPRNG. Card codes are stored only as HMACs and exist in plain text only in the one-time print file.
  */
 export const batches: Batch[] = [
   { id: "B-0003", name: "December launch", count: 48, createdAt: "2026-12-08" },
@@ -16,10 +15,10 @@ export const batches: Batch[] = [
 /** Crockford Base32: no I, L, O, U, so codes are easy to read and type. */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const ID_LENGTH = 12;
-/** Emailed setup code, shown as XXXX-XXXX (40 bits). */
-export const SETUP_LENGTH = 8;
-/** Older demo data drew 10 extra characters per code; keep drawing them so demo IDs stay the same. */
-const LEGACY_DRAW = 10;
+/** Card code printed on the back of each card, shown as XXXX-XXXX (40 bits). */
+export const CARD_CODE_LENGTH = 8;
+/** Demo data draws 10 characters per code after the ID; the card code is the first 8, so demo IDs stay the same. */
+const SECRET_DRAW = 10;
 
 function hash(str: string) {
   let h = 2166136261;
@@ -54,13 +53,18 @@ export function normalizeCode(input: string) {
 
 /** Printed form: AR-7K3M-9P2Q-XH4T */
 export const formatId = (id: string) => `AR-${id.slice(0, 4)}-${id.slice(4, 8)}-${id.slice(8, 12)}`;
-/** Emailed form: XXXX-XXXX */
-export const formatSetup = (code: string) => (code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4, SETUP_LENGTH)}` : code);
+/** Printed form: XXXX-XXXX */
+export const formatCardCode = (code: string) => (code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4, CARD_CODE_LENGTH)}` : code);
 
-/** New random setup code (CSPRNG). Production does this on the server and stores only an HMAC. */
-export function newSetupCode() {
-  const bytes = crypto.getRandomValues(new Uint8Array(SETUP_LENGTH));
-  return Array.from(bytes, (b) => ALPHABET[b & 31]).join("");
+/** New random 6-digit approval code (CSPRNG, no modulo bias). Production does this on the server and stores only an HMAC. */
+export function newApprovalCode() {
+  const buf = new Uint32Array(1);
+  let n = 0;
+  do {
+    crypto.getRandomValues(buf);
+    n = buf[0]!;
+  } while (n >= 4_294_000_000); // largest multiple of 1,000,000 below 2^32
+  return String(n % 1_000_000).padStart(6, "0");
 }
 
 /** Which demo page owns which code: [batchId, index] */
@@ -82,16 +86,14 @@ const fixed: Record<string, Record<number, CodeStatus>> = {
 
 export function codesForBatch(batch: Pick<Batch, "id" | "count">): QrCode[] {
   const next = rng(hash(batch.id));
-  let demoBuyer = { "B-0003": 1, "B-0002": 10 }[batch.id] ?? 20;
+
   const list: QrCode[] = [];
   for (let i = 0; i < batch.count; i++) {
     const id = pick(next, ID_LENGTH);
-    pick(next, LEGACY_DRAW);
+    const cardCode = pick(next, SECRET_DRAW).slice(0, CARD_CODE_LENGTH);
     const owner = Object.entries(assignments).find(([, [b, idx]]) => b === batch.id && idx === i)?.[0];
     const status: CodeStatus = owner ? "active" : (fixed[batch.id]?.[i] ?? "in_stock");
-    // Demo sales: each seeded Sold card was sold to its own demo buyer email.
-    const soldTo = status === "sold" || status === "claim_pending" ? `buyer${demoBuyer++}@demo.in` : undefined;
-    list.push({ id, batchId: batch.id, status, businessSlug: owner, soldTo });
+    list.push({ id, batchId: batch.id, status, businessSlug: owner, cardCode });
   }
   return list;
 }
@@ -123,7 +125,7 @@ export const statusLabel: Record<CodeStatus, string> = {
   in_stock: "In stock",
   sold: "Sold",
   claim_pending: "Waiting approval",
-  approved: "Code sent",
+  approved: "Approved",
   active: "Active",
   held: "On hold",
   retired: "Retired",

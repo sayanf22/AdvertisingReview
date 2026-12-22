@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
-import { codesFor, setCodeState, useBatches } from "@/lib/admin-store";
+import { codesFor, releaseCard, useBatches } from "@/lib/admin-store";
 import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { formatId, normalizeCode, qrUrl, statusLabel } from "@/lib/codes";
@@ -39,7 +39,7 @@ export function CodesTable() {
 
   return (
     <>
-      <PageHead title="Codes" line="Every QR across all batches. Setup codes are never shown." />
+      <PageHead title="Codes" line="Every QR across all batches. Card codes are never shown." />
 
       <div className="flex flex-col gap-3">
         <div className="relative">
@@ -159,13 +159,13 @@ function RowActions({ code }: { code: QrCode }) {
   return (
     <span className="inline-flex items-center gap-1">
       {code.status === "in_stock" && (
-        // Selling always goes through the Sell screen, which requires the buyer's email.
+        // Selling goes through the Sell screen (scan check, audit log in production).
         <ButtonLink size="sm" variant="secondary" href={`${OWNER_BASE}/sell?id=${code.id}`}>
           Sell
         </ButtonLink>
       )}
       {code.status === "held" && (
-        <Button size="sm" variant="secondary" title="Checked and safe: put back on sale" onClick={() => setCodeState(code.id, "sold", {}, code.status)}>
+        <Button size="sm" variant="secondary" title="Checked and safe: put back on sale with fresh attempt limits" onClick={() => releaseCard(code.id)}>
           Release
         </Button>
       )}

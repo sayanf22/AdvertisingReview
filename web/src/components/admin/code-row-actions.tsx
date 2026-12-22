@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { qrUrl } from "@/lib/codes";
 
-/** Copy the QR link or open what it shows. Setup codes are never shown in the console. */
+/** Copy the QR link or open what it shows. Card codes are never shown in the console. */
 export function CodeActions({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {

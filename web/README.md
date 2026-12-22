@@ -39,16 +39,15 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | Public | `/` (or `/home` when signed in) | Landing |
 | | `/templates` | Studio: page type → template → palette → fine-tune |
 | | `/p/[slug]` | Public page (no platform branding) |
-| | `/q/[id]`, `/t/[id]`, `/setup/[id]` | QR scan, NFC tap, request (sold QRs only): email and details → waiting for approval → setup code |
-| | `/activate` | Enter the setup code emailed after approval, then create a password |
-| | `/login` | Email + password sign-in |
+| | `/q/[id]`, `/t/[id]`, `/setup/[id]` | QR scan, NFC tap. New sold card: card code → sign-up (email, password) → waiting for approval. Bound card: the business page |
+| | `/login` | Email + password sign-in; first sign-in after approval asks for the 6-digit approval code. No sign-up here |
 | | `/forgot-password`, `/reset-password` | Reset link by email (1 hour, single use) |
 | User | `/dashboard/start` | First sign-in: page type, menu style (QR Menu only) and template |
 | | `/dashboard` | Home: 7-day stats, page, setup checklist, QR |
 | | `/dashboard/editor` | Content (tap a section in the preview to edit it), Design (templates, palettes, fine-tune) and AI pre-fill |
 | | `/dashboard/analytics` | Views, QR scans, NFC taps, clicks per button, sources, hours, devices |
 | | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account and page type |
-| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator, Sell (mark cards sold), users and approvals (approve emails a setup code; the demo shows it), batches and printable cards, codes |
+| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator, Sell (mark cards sold), sign-ups and approvals (approve emails a 6-digit code; the demo shows it), batches with a one-time print file of card codes, codes (release held cards) |
 
 Signed-in users opening `/` go to their dashboard. The owner console answers 404 without an owner session.
 
@@ -62,5 +61,5 @@ Signed-in users opening `/` go to their dashboard. The owner console answers 404
 | Owner | `/ar-hq/login`, any email, 8+ character password, code `246810` |
 
 Demo password for the seeded accounts: `demo password 2026` (shown on the sign-in page). New accounts create their
-own password after the setup code. Setup codes and reset links appear on screen in the demo instead of by email.
-Seeded Sold cards were sold to `buyer1@demo.in`, `buyer2@demo.in` … (shown on the request form). Clear site data to reset.
+own password on the card's sign-up screen. Card codes, approval codes and reset links appear on screen in the demo,
+marked Demo. To try a new card: sign-in page → *Demo: scan a new card*. Clear site data to reset.

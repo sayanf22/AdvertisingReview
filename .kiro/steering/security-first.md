@@ -15,7 +15,7 @@ expects people near the shop to try to claim QR codes, guess codes and spam sign
 - Parameterised queries only (Drizzle). App connects as a non-owner role; PostgreSQL Row-Level Security on user data.
 - Rate limit every public or sensitive endpoint (limits in `web/docs/qr-claim-implementation-plan.md` section 9) and add
   Cloudflare Turnstile, verified server-side, on public forms.
-- Secrets only in environment variables. Never log OTPs, setup codes, tokens, passwords or full emails.
+- Secrets only in environment variables. Never log card codes, approval codes, tokens, passwords or full emails.
 - Same response for "exists" and "does not exist" on sign-in, claim and lookup endpoints (no enumeration).
 - No open redirects: redirect targets come from the database or a fixed allowlist.
 - Uploads: type sniffing, size caps, re-encode with sharp, random file names, served with `nosniff`.
@@ -25,8 +25,8 @@ expects people near the shop to try to claim QR codes, guess codes and spam sign
 
 ## Frontend
 
-- No secrets, setup codes or internal ids in client bundles beyond what the screen needs.
-- Do not reveal account state before the email code is verified.
+- No secrets, card codes or internal ids in client bundles beyond what the screen needs.
+- Do not reveal account state before the right password is entered.
 - Show protections in the UI (lockout countdowns, attempt limits), but enforce them on the server.
 
 ## Before saying a change is done

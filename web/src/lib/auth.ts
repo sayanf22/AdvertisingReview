@@ -7,7 +7,7 @@ import { startUserSession } from "./session";
 /**
  * DEMO sign-in, forgot password and change password, run in the browser.
  * PRODUCTION: Better Auth `emailAndPassword` on the server (docs/qr-claim-implementation-plan.md section 6):
- * Argon2id hashes, `disableSignUp`, `requireEmailVerification` (the setup code verifies the email),
+ * Argon2id hashes, `disableSignUp`, `requireEmailVerification` (the approval code verifies the email),
  * `revokeSessionsOnPasswordReset: true`, `resetPasswordTokenExpiresIn: 3600`, rate limits, Turnstile.
  */
 

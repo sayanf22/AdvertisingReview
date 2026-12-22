@@ -10,9 +10,11 @@ import type { Batch, CodeStatus, QrCode } from "./types";
  */
 const BATCH_KEY = "ar-admin-batches";
 const CODE_KEY = "ar-code-state-v2";
+const PRINT_KEY = "ar-print-used-v2";
+const GUARD_KEY = "ar-qr-guard-v1";
 const EVENT = "ar-codes-change";
 
-type CodeOverride = { status: CodeStatus; soldAt?: string; accountEmail?: string; soldTo?: string };
+type CodeOverride = { status: CodeStatus; soldAt?: string; accountEmail?: string };
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -46,7 +48,7 @@ export function setCodeState(id: string, status: CodeStatus, extra: Partial<Code
 }
 
 export function applyOverrides(codes: QrCode[], o = readOverrides()): QrCode[] {
-  return codes.map((c) => (o[c.id] ? { ...c, status: c.status === "active" ? c.status : o[c.id]!.status, soldTo: o[c.id]!.soldTo ?? c.soldTo } : c));
+  return codes.map((c) => (o[c.id] ? { ...c, status: c.status === "active" ? c.status : o[c.id]!.status } : c));
 }
 
 export function useBatches() {
@@ -84,6 +86,33 @@ export function codesFor(batches: Batch[], overrides: Record<string, CodeOverrid
     batches.flatMap((b) => codesForBatch(b)),
     overrides,
   );
+}
+
+/** The one-time print file (demo flag). Production: download once within 24 h after step-up 2FA, then deleted. */
+export const printUsed = (batchId: string) => read<string[]>(PRINT_KEY, []).includes(batchId);
+export const markPrintUsed = (batchId: string) => write(PRINT_KEY, [...read<string[]>(PRINT_KEY, []), batchId]);
+
+/**
+ * Per-card abuse counters (demo). Production: rows in PostgreSQL, updated in the same transaction
+ * as the check, plus per-IP and global counters in rate-limiter-flexible.
+ * - `fails`: wrong card codes in the current window; `total`: wrong card codes ever (until released)
+ * - `lockedUntil`: epoch ms; `requests`: sign-up requests sent from this card
+ */
+export type QrGuard = { fails: number; total: number; lockedUntil?: number; requests: number };
+const emptyGuard: QrGuard = { fails: 0, total: 0, requests: 0 };
+
+export function readGuard(id: string): QrGuard {
+  return { ...emptyGuard, ...read<Record<string, QrGuard>>(GUARD_KEY, {})[id] };
+}
+
+export function writeGuard(id: string, g: QrGuard) {
+  write(GUARD_KEY, { ...read<Record<string, QrGuard>>(GUARD_KEY, {}), [id]: g });
+}
+
+/** Owner: put a held card back on sale with fresh counters. */
+export function releaseCard(id: string) {
+  writeGuard(id, emptyGuard);
+  setCodeState(id, "sold", { accountEmail: undefined }, "held");
 }
 
 export function formatDate(iso: string) {

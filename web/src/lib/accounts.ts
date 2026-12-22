@@ -49,6 +49,11 @@ export function upsertAccount(acc: Account) {
   write([acc, ...list]);
 }
 
+/** Removes a sign-up that was rejected, so the person can sign up again from their card. */
+export function removeAccount(email: string) {
+  write(readAccounts().filter((a) => a.email !== normalizeEmail(email)));
+}
+
 export function updateAccount(email: string, patch: Partial<Account>) {
   write(readAccounts().map((a) => (a.email === email ? { ...a, ...patch } : a)));
 }

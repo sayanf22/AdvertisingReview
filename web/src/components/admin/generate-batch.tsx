@@ -134,7 +134,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
               </div>
             </Field>
             <p className="rounded-2xl bg-mist px-4 py-3 text-sm text-graphite">
-              Each QR gets its own setup code.
+              Each card gets its own secret card code.
             </p>
             <Button type="submit" size="lg" className="w-full" disabled={!valid}>
               Generate {count > 0 ? count : ""} codes

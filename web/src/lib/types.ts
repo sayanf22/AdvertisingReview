@@ -122,8 +122,12 @@ export type QrCode = {
   id: string;
   batchId: string;
   status: CodeStatus;
-  /** Buyer's email, recorded by staff at the sale. Only this email can request the QR. */
-  soldTo?: string;
+  /**
+   * The unique card code printed on the back of the card (under a scratch-off panel).
+   * DEMO ONLY in plain text. Production: only HMAC(pepper, code) is stored; the plain code exists
+   * only in the one-time print file.
+   */
+  cardCode: string;
   businessSlug?: string;
 };
 
@@ -146,21 +150,21 @@ export type Account = {
   /** Chosen on first sign-in. Missing = onboarding not done yet. */
   kind?: ProfileKind;
   status: AccountStatus;
-  /** A QR this account asked to link. It becomes `qrId` only after approval and the emailed setup code. */
+  /** The card this sign-up came from. It becomes `qrId` (permanent) when the approval code is entered. */
   claimQrId?: string;
   /**
-   * Setup code emailed after the owner approves. Until it is entered the account cannot sign in.
-   * DEMO ONLY in plain text. Production: HMAC in the database, 7 days, 5 tries, single use.
+   * 6-digit approval code emailed when the owner approves. Asked for after the first sign-in; until it
+   * is entered the dashboard stays closed. DEMO ONLY in plain text. Production: HMAC, 7 days, 5 tries, single use.
    */
-  activation?: { code: string; expiresAt: string; tries: number };
-  /** Set when the account is activated. Never a plain password (see lib/password.ts). */
+  activation?: { code: string; expiresAt: string; tries: number; sentAt: string };
+  /** Chosen on the sign-up screen. Never a plain password (see lib/password.ts). */
   password?: import("./password").PasswordHash;
   /** Password reset: only the SHA-256 of the emailed token is kept. 1 hour, single use. */
   reset?: { tokenHash: string; expiresAt: string };
   /** Bumped on password change/reset and suspend: every older session stops working. */
   sessionVersion?: number;
   activatedAt?: string;
-  /** "owner" = created by the owner, "request" = claimed a QR and waits for approval */
+  /** "owner" = seeded demo account, "request" = signed up from a card */
   source: "owner" | "request";
   createdAt: string;
 };

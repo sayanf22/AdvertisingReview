@@ -15,7 +15,7 @@ const nav = [
   { href: "/#features", label: "Features" },
 ];
 
-export function SiteHeader({ setupHref }: { setupHref: string }) {
+export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -54,11 +54,9 @@ export function SiteHeader({ setupHref }: { setupHref: string }) {
           ))}
         </nav>
         <div className="flex items-center gap-2 max-lg:hidden">
-          <ButtonLink href="/login" variant="ghost" size="sm">
+          {/* No sign-up here: accounts are created only by scanning a new card. */}
+          <ButtonLink href="/login" size="sm">
             Sign in
-          </ButtonLink>
-          <ButtonLink href={setupHref} size="sm">
-            Set up your QR
           </ButtonLink>
         </div>
         <button
@@ -90,10 +88,7 @@ export function SiteHeader({ setupHref }: { setupHref: string }) {
                 </m.div>
               ))}
               <div className="mt-6 grid gap-3">
-                <ButtonLink href={setupHref} size="lg" onClick={() => setOpen(false)}>
-                  Set up your QR
-                </ButtonLink>
-                <ButtonLink href="/login" variant="secondary" size="lg" onClick={() => setOpen(false)}>
+                <ButtonLink href="/login" size="lg" onClick={() => setOpen(false)}>
                   Sign in
                 </ButtonLink>
               </div>

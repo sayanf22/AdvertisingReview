@@ -1,0 +1,169 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { base32 } from "@better-auth/utils/base32";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, describe, expect, inject, it } from "vitest";
+import { stopBoss } from "@/server/boss";
+import { withSystem } from "@/server/db/context";
+import { sessions, twoFactors, users } from "@/server/db/schema";
+import { makeOwnerAccount, makeUserAccount, PASSWORD, totpCode, uniqueEmail } from "../support/fixtures";
+import { Client, SESSION_COOKIE } from "../support/http";
+import { expectNoLeaks } from "../support/leaks";
+import { waitForMail } from "../support/mailbox";
+import { WEB_DIR } from "../support/pg-admin";
+
+afterAll(async () => {
+  await stopBoss();
+});
+
+const TURNSTILE = { "x-turnstile-token": "ok" };
+const secrets: string[] = [];
+
+function runOwnerCreate(email: string, password: string) {
+  const stack = inject("stack");
+  return spawnSync(process.execPath, ["--import", "tsx", path.join("scripts", "owner-create.ts"), "--email", email, "--name", "Platform Owner", "--non-interactive"], {
+    cwd: WEB_DIR,
+    env: { ...process.env, ...stack.env, OWNER_PASSWORD: password },
+    encoding: "utf8",
+    windowsHide: true,
+  });
+}
+
+/** The TOTP secret from the printed otpauth:// link (base32 of the secret's bytes). */
+function secretFromUri(output: string): string {
+  const uri = /otpauth: (otpauth:\/\/\S+)/.exec(output)![1]!;
+  const encoded = new URL(uri).searchParams.get("secret")!;
+  return new TextDecoder().decode(base32.decode(encoded));
+}
+
+async function ownerSignIn(email: string, password: string, secret: string, client = new Client()) {
+  const first = await client.post("/api/auth/sign-in/email", { email, password }, { headers: TURNSTILE });
+  expect(first.status).toBe(200);
+  expect(first.body).toMatchObject({ twoFactorRedirect: true });
+  const code = await totpCode(secret);
+  const second = await client.post("/api/auth/two-factor/verify-totp", { code });
+  return { client, code, second };
+}
+
+describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
+  const email = uniqueEmail("cli-owner");
+  const password = "granite harbor violin sunrise 2026";
+  let secret = "";
+
+  it("owner:create makes an owner with two-factor and prints the link and backup codes once", async () => {
+    const result = runOwnerCreate(email, password);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`Owner created: ${email}`);
+    expect(result.stdout.match(/^backup: [A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/gm)).toHaveLength(10);
+    secret = secretFromUri(result.stdout);
+    secrets.push(password, secret);
+    const [row] = await withSystem((tx) => tx.select().from(users).where(eq(users.email, email)));
+    expect(row).toMatchObject({ role: "owner", status: "approved", emailVerified: true, twoFactorEnabled: true });
+    const [tf] = await withSystem((tx) => tx.select().from(twoFactors).where(eq(twoFactors.userId, row!.id)));
+    expect(tf!.secret).not.toContain(secret);
+    expect(tf!.backupCodes).not.toMatch(/[A-Za-z0-9]{5}-[A-Za-z0-9]{5}/);
+  });
+
+  it("owner:create refuses an existing email and a weak password", async () => {
+    const again = runOwnerCreate(email, password);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("already exists");
+    const weak = runOwnerCreate(uniqueEmail("weak-owner"), "short password");
+    expect(weak.status).toBe(1);
+    expect(weak.stderr).toContain("at least 15 characters");
+  });
+
+  it("signs in with password + TOTP; the session lasts 2 hours; the device is announced", async () => {
+    const started = Date.now();
+    const { client, code, second } = await ownerSignIn(email, password, secret);
+    expect(second.status).toBe(200);
+    expect(client.cookies.has(SESSION_COOKIE)).toBe(true);
+    const me = await client.get<{ user: { email: string; role: string }; session: { id: string } }>("/api/auth/get-session");
+    expect(me.body.user).toMatchObject({ email, role: "owner" });
+    const [row] = await withSystem((tx) => tx.select().from(sessions).where(eq(sessions.id, me.body.session.id)));
+    const hours = (row!.expiresAt.getTime() - Date.now()) / 3600_000;
+    expect(hours).toBeGreaterThan(1.9);
+    expect(hours).toBeLessThanOrEqual(2);
+    await waitForMail(email, "owner_new_device", { after: started });
+
+    // The TOTP step used to sign in can't be used again for step-up.
+    const replay = await client.post("/api/owner/step-up", { code });
+    expect(replay.status).toBe(400);
+    // The next step's code works once.
+    const next = await totpCode(secret, 1);
+    const ok = await client.post("/api/owner/step-up", { code: next });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ ok: true, validFor: 600 });
+    expect((await client.post("/api/owner/step-up", { code: next })).status).toBe(400);
+  });
+
+  it("a TOTP code can't be replayed for a second sign-in", async () => {
+    // A fresh owner: the CLI owner's last accepted step is already ahead of "now" after the step-up test.
+    const owner = await makeOwnerAccount();
+    const a = await ownerSignIn(owner.email, owner.password, owner.totpSecret);
+    expect(a.second.status).toBe(200);
+    const b = new Client();
+    await b.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE });
+    const replay = await b.post("/api/auth/two-factor/verify-totp", { code: a.code });
+    expect(replay.status).toBe(401);
+    expect(b.cookies.has(SESSION_COOKIE)).toBe(false);
+  });
+
+  it("'trust this device' is refused", async () => {
+    const owner = await makeOwnerAccount();
+    const client = new Client();
+    await client.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE });
+    const res = await client.post("/api/auth/two-factor/verify-totp", { code: await totpCode(owner.totpSecret), trustDevice: true });
+    expect(res.status).toBe(400);
+    expect(client.cookies.has(SESSION_COOKIE)).toBe(false);
+  });
+
+  it("an owner session idle for more than 30 minutes is rejected and deleted", async () => {
+    const owner = await makeOwnerAccount();
+    const { client, second } = await ownerSignIn(owner.email, owner.password, owner.totpSecret);
+    expect(second.status).toBe(200);
+    const me = await client.get<{ session: { id: string } }>("/api/auth/get-session");
+    const id = me.body.session.id;
+    await withSystem((tx) => tx.update(sessions).set({ lastSeenAt: sql`now() - interval '31 minutes'` }).where(eq(sessions.id, id)));
+    const res = await client.post("/api/owner/step-up", { code: await totpCode(owner.totpSecret, 1) });
+    expect(res.status).toBe(404);
+    expect(await withSystem((tx) => tx.select().from(sessions).where(eq(sessions.id, id)))).toHaveLength(0);
+  });
+
+  it("step-up answers 404 without an owner session", async () => {
+    expect((await new Client().post("/api/owner/step-up", { code: "123456" })).status).toBe(404);
+    const user = await makeUserAccount("active");
+    const client = new Client();
+    await client.post("/api/auth/sign-in/account", { email: user.email, password: user.password });
+    expect((await client.post("/api/owner/step-up", { code: "123456" })).status).toBe(404);
+  });
+
+  it("an unknown email, a user account and a wrong owner password all look the same on /sign-in/email", async () => {
+    const owner = await makeOwnerAccount();
+    const user = await makeUserAccount("active");
+    const answers = await Promise.all([
+      new Client().post("/api/auth/sign-in/email", { email: uniqueEmail(), password: PASSWORD }, { headers: TURNSTILE }),
+      new Client().post("/api/auth/sign-in/email", { email: user.email, password: user.password }, { headers: TURNSTILE }),
+      new Client().post("/api/auth/sign-in/email", { email: owner.email, password: "not the owner password" }, { headers: TURNSTILE }),
+    ]);
+    for (const a of answers) {
+      expect(a.status).toBe(401);
+      expect(a.body).toEqual({ code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
+    }
+  });
+
+  it("5 failed owner logins from one network → 429", async () => {
+    const owner = await makeOwnerAccount();
+    const client = new Client();
+    for (let i = 0; i < 5; i++) {
+      expect((await client.post("/api/auth/sign-in/email", { email: owner.email, password: `wrong owner password ${i}` }, { headers: TURNSTILE })).status).toBe(401);
+    }
+    const blocked = await client.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE });
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("nothing secret reached the logs or job rows", async () => {
+    await expectNoLeaks([...secrets, email]);
+  });
+});

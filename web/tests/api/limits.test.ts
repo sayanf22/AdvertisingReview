@@ -1,0 +1,115 @@
+import { eq, sql } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vitest";
+import { stopBoss } from "@/server/boss";
+import { withSystem } from "@/server/db/context";
+import { securityState } from "@/server/db/schema";
+import { limiter } from "@/server/ratelimit";
+import { circuitForced, countCircuit } from "@/server/security-state";
+import { LIMITS } from "@/server/limits";
+import { makeOwnerAccount, PASSWORD, uniqueEmail } from "../support/fixtures";
+import { Client } from "../support/http";
+import { waitForMail } from "../support/mailbox";
+
+afterAll(async () => {
+  await stopBoss();
+});
+
+describe("limits: rate limits answer 429 with Retry-After", () => {
+  it("POST /api/auth/reset-token-valid allows 10 per IP per hour, then 429", async () => {
+    const client = new Client();
+    for (let i = 0; i < LIMITS.password.tokenCheckPerIpHour.points; i++) {
+      const res = await client.post("/api/auth/reset-token-valid", { token: `nope-${i}` });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ valid: false });
+    }
+    const blocked = await client.post("/api/auth/reset-token-valid", { token: "nope" });
+    expect(blocked.status).toBe(429);
+    const retryAfter = Number(blocked.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(3600);
+    expect(blocked.body).toMatchObject({ retryAfter });
+    // Another network is not affected.
+    expect((await new Client().post("/api/auth/reset-token-valid", { token: "nope" })).status).toBe(200);
+  });
+
+  it("the shared limiter counts, blocks and resets per key", async () => {
+    const rule = { points: 3, duration: 60 };
+    const l = limiter("test_unit_limiter", rule);
+    const key = `k-${Date.now()}`;
+    for (let i = 0; i < 3; i++) expect((await l.consume(key)).allowed).toBe(true);
+    const over = await l.consume(key);
+    expect(over.allowed).toBe(false);
+    if (!over.allowed) expect(over.retryAfter).toBeGreaterThan(0);
+    expect((await l.isOver(key)).over).toBe(true);
+    await l.delete(key);
+    expect((await l.isOver(key)).over).toBe(false);
+    // Keys are stored hashed: the raw key never reaches the table.
+    const raw = await withSystem((tx) => tx.execute<{ n: string }>(sql`select count(*) as n from rate_limits_app where key like ${`%${key}%`}`));
+    expect(Number(raw.rows[0]!.n)).toBe(0);
+  });
+});
+
+describe("limits: Turnstile is verified on the server", () => {
+  const forgot = (client: Client, token?: string) =>
+    client.post("/api/auth/request-password-reset", { email: uniqueEmail("nobody") }, { headers: token ? { "x-turnstile-token": token } : {} });
+
+  it("forgot password without a token → 400 turnstile_required", async () => {
+    const res = await forgot(new Client());
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: "turnstile_required" });
+  });
+
+  it("a token Cloudflare rejects → 400", async () => {
+    const res = await forgot(new Client(), "fail-token");
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: "turnstile_required" });
+  });
+
+  it("a valid token → the usual answer", async () => {
+    const res = await forgot(new Client(), "ok-token");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: true });
+  });
+
+  it("a forced circuit makes sign-in ask for Turnstile on the first try", async () => {
+    await withSystem((tx) =>
+      tx
+        .insert(securityState)
+        .values({ key: "sign_in", turnstileForcedUntil: sql`now() + interval '5 minutes'` })
+        .onConflictDoUpdate({ target: securityState.key, set: { turnstileForcedUntil: sql`now() + interval '5 minutes'` } }),
+    );
+    try {
+      const res = await new Client().post("/api/auth/sign-in/account", { email: uniqueEmail(), password: PASSWORD });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: "turnstile_required" });
+      const withToken = await new Client().post("/api/auth/sign-in/account", { email: uniqueEmail(), password: PASSWORD, turnstileToken: "ok" });
+      expect(withToken.status).toBe(401);
+    } finally {
+      await withSystem((tx) => tx.update(securityState).set({ turnstileForcedUntil: null }).where(eq(securityState.key, "sign_in")));
+    }
+  });
+});
+
+describe("limits: global failure circuit", () => {
+  it("trips after the hourly threshold, forces Turnstile and emails the owner once", async () => {
+    const owner = await makeOwnerAccount();
+    const started = Date.now();
+    expect(await circuitForced("signup")).toBe(false);
+    for (let i = 0; i <= LIMITS.signup.globalPerHour.points; i++) await countCircuit("signup");
+    expect(await circuitForced("signup")).toBe(true);
+    const mail = await waitForMail(owner.email, "owner_circuit", { after: started });
+    expect(mail.text).toContain("signup");
+    // Clean up so later suites start with the circuit closed.
+    await withSystem((tx) => tx.delete(securityState).where(eq(securityState.key, "signup")));
+    await limiter("circuit_signup", LIMITS.signup.globalPerHour).delete("global");
+  });
+});
+
+describe("limits: same-origin check on auth endpoints", () => {
+  it("a cross-site POST is refused before Better Auth runs", async () => {
+    const res = await new Client().post("/api/auth/sign-in/account", { email: uniqueEmail(), password: PASSWORD }, { origin: "https://evil.example" });
+    expect(res.status).toBe(403);
+    const noOrigin = await new Client().post("/api/auth/sign-in/account", { email: uniqueEmail(), password: PASSWORD }, { origin: null });
+    expect(noOrigin.status).toBe(403);
+  });
+});

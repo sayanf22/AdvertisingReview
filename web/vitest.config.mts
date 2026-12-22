@@ -36,6 +36,8 @@ export default defineConfig({
           name: "api",
           include: ["tests/api/**/*.test.ts"],
           environment: "node",
+          globalSetup: ["tests/support/api-global-setup.ts"],
+          setupFiles: ["tests/support/api-setup.ts"],
           fileParallelism: false,
           testTimeout: 60_000,
           hookTimeout: 600_000,

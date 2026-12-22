@@ -1,20 +1,30 @@
 import type { PgBoss } from "pg-boss";
+import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jobs";
 import { ensureQueue } from "@/server/boss";
 import { log } from "@/server/log";
 import { collectMedia } from "@/server/media/gc";
 
 /**
- * Daily housekeeping jobs (D3): media clean-up. Cron times are UTC (pg-boss default) and spread out so
- * the jobs don't run at once. Each job is idempotent: a missed or repeated run does no harm.
+ * Daily housekeeping jobs (D3, D7, D18): analytics roll-up, raw event purge, visitor-salt rotation and
+ * media clean-up. Cron times are UTC (pg-boss default), spread out and after midnight in India
+ * (UTC+5:30), the analytics day boundary. Each job is idempotent: a missed or repeated run does no harm.
  */
 
+export const ANALYTICS_ROLLUP = "analytics.rollup";
+export const EVENTS_PURGE = "events.purge";
+export const SALTS_ROTATE = "salts.rotate";
 export const MEDIA_GC = "media.gc";
 
 const DAILY_QUEUE_OPTIONS = { retryLimit: 2, retryDelay: 60, expireInSeconds: 30 * 60, deleteAfterSeconds: 7 * 24 * 3600 } as const;
 
-type Job = { name: string; cron: string; run: () => Promise<Record<string, number>> };
+type Job = { name: string; cron: string; run: () => Promise<Record<string, unknown>> };
 
-const jobs: Job[] = [{ name: MEDIA_GC, cron: "17 22 * * *", run: collectMedia }];
+const jobs: Job[] = [
+  { name: ANALYTICS_ROLLUP, cron: "45 18 * * *", run: () => rollupAnalytics() }, // 00:15 IST
+  { name: SALTS_ROTATE, cron: "50 19 * * *", run: () => rotateSalts() }, // 01:20 IST
+  { name: EVENTS_PURGE, cron: "40 21 * * *", run: () => purgeEvents() }, // 03:10 IST, after the roll-up
+  { name: MEDIA_GC, cron: "17 22 * * *", run: () => collectMedia() }, // 03:47 IST
+];
 
 export async function startMaintenanceWorker(boss: PgBoss) {
   for (const job of jobs) {

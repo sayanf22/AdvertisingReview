@@ -1,0 +1,140 @@
+import { brand } from "@/lib/brand";
+
+/**
+ * Transactional email texts (plain text + minimal HTML). Values are escaped in the HTML part.
+ * The approval code and the reset link exist in plain text only inside these emails (plan section 4
+ * step 4, section 6); they are never logged and never stored unencrypted in the job table.
+ */
+
+export type EmailData = {
+  /** Approval: the 6-digit code for the first sign-in (plan section 4, step 4). */
+  approval_code: { code: string; name?: string };
+  /** Forgot password: the 1-hour single-use link. */
+  reset_link: { url: string };
+  password_changed: Record<string, never>;
+  /** Card sign-up with an email that already has an account (plan section 4, step 3). */
+  email_in_use: Record<string, never>;
+  welcome: { name?: string };
+  /** 5 wrong passwords in 15 minutes. */
+  account_locked: { minutes: number };
+  owner_new_signup: { count?: number };
+  owner_card_held: { cardId: string; reason: string };
+  owner_circuit: { circuit: string };
+  owner_new_device: { time: string; device: string; ipHint: string };
+};
+
+export type EmailKind = keyof EmailData;
+export const EMAIL_KINDS = [
+  "approval_code",
+  "reset_link",
+  "password_changed",
+  "email_in_use",
+  "welcome",
+  "account_locked",
+  "owner_new_signup",
+  "owner_card_held",
+  "owner_circuit",
+  "owner_new_device",
+] as const satisfies readonly EmailKind[];
+
+export type RenderedEmail = { subject: string; text: string; html: string };
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** Paragraphs → text and HTML. `{{ }}` marks a value to emphasise (escaped in HTML). */
+function compose(subject: string, paragraphs: string[]): RenderedEmail {
+  const footer = `${brand.name} · ${brand.domain}`;
+  const text = [...paragraphs, "", footer].join("\n\n").replace(/\{\{|\}\}/g, "");
+  const body = paragraphs
+    .map((p) => escapeHtml(p).replace(/\{\{(.+?)\}\}/g, '<strong style="font-size:20px;letter-spacing:2px">$1</strong>'))
+    .map((p) => `<p style="margin:0 0 16px">${p.replace(/\n/g, "<br>")}</p>`)
+    .join("");
+  const html =
+    `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:Arial,Helvetica,sans-serif;color:#111">` +
+    `<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:24px">` +
+    `<p style="margin:0 0 20px;font-weight:bold;font-size:18px">${escapeHtml(brand.name)}</p>${body}` +
+    `<p style="margin:24px 0 0;color:#666;font-size:12px">${escapeHtml(footer)}</p></div></body></html>`;
+  return { subject, text, html };
+}
+
+const hello = (name?: string) => (name ? `Hi ${name},` : "Hi,");
+
+export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): RenderedEmail {
+  const d = data as EmailData[EmailKind] & Record<string, unknown>;
+  switch (kind) {
+    case "approval_code": {
+      const { code, name } = d as EmailData["approval_code"];
+      return compose(`Your ${brand.name} account is approved`, [
+        hello(name),
+        `Your account is approved. Sign in and enter this code: {{${code}}}`,
+        "The code works for 7 days.",
+        "If you didn't sign up, ignore this email; nothing happens without your password.",
+      ]);
+    }
+    case "reset_link": {
+      const { url } = d as EmailData["reset_link"];
+      return compose(`Reset your ${brand.name} password`, [
+        hello(),
+        "Someone asked to reset the password for this account. Open this link to choose a new one:",
+        url,
+        "The link works once and expires in 1 hour. If you didn't ask for it, ignore this email; your password stays the same.",
+      ]);
+    }
+    case "password_changed":
+      return compose(`Your ${brand.name} password was changed`, [
+        hello(),
+        "The password for your account was just changed, and every other device was signed out.",
+        "If this wasn't you, reset your password now from the sign-in page and contact the shop.",
+      ]);
+    case "email_in_use":
+      return compose(`Someone used your email on ${brand.name}`, [
+        hello(),
+        "Someone tried to set up a card with your email. If it was you, sign in instead.",
+        "If it wasn't you, you can ignore this email. Nothing on your account changed.",
+      ]);
+    case "welcome": {
+      const { name } = d as EmailData["welcome"];
+      return compose(`Welcome to ${brand.name}`, [
+        hello(name),
+        "Your card is now linked to your account. Choose your page type, build your page and publish it.",
+        "From then on, every scan of your card opens your page.",
+      ]);
+    }
+    case "account_locked": {
+      const { minutes } = d as EmailData["account_locked"];
+      return compose(`Sign-in paused on your ${brand.name} account`, [
+        hello(),
+        `There were several wrong passwords for your account, so sign-in is paused for ${minutes} minutes.`,
+        "If this wasn't you, nothing is needed: your password was not accepted. If you forgot it, use Forgot password after the pause.",
+      ]);
+    }
+    case "owner_new_signup": {
+      const { count = 1 } = d as EmailData["owner_new_signup"];
+      return compose(`${count} new sign-up waiting`, [
+        `${count === 1 ? "1 new sign-up is" : `${count} new sign-ups are`} waiting for your approval in the owner console.`,
+      ]);
+    }
+    case "owner_card_held": {
+      const { cardId, reason } = d as EmailData["owner_card_held"];
+      return compose("A card went On hold", [`Card ${cardId} is now On hold: ${reason}`, "Check it in the owner console before releasing it."]);
+    }
+    case "owner_circuit": {
+      const { circuit } = d as EmailData["owner_circuit"];
+      return compose("Unusual activity: extra checks switched on", [
+        `There were many failed attempts on "${circuit}" in the last hour, so every visitor now has to pass the robot check for the next hour.`,
+        "No action is needed unless this keeps happening.",
+      ]);
+    }
+    case "owner_new_device": {
+      const { time, device, ipHint } = d as EmailData["owner_new_device"];
+      return compose("Owner console sign-in from a new device", [
+        `Your owner account signed in from a device we haven't seen in 90 days.`,
+        `Time: ${time}\nDevice: ${device}\nNetwork: ${ipHint}`,
+        "If this wasn't you, sign out everywhere from the Security page and change your password.",
+      ]);
+    }
+    default:
+      throw new Error(`unknown email kind ${String(kind)}`);
+  }
+}

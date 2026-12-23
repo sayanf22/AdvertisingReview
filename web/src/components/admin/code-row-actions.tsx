@@ -22,7 +22,8 @@ export function CodeActions({ id }: { id: string }) {
       <button type="button" onClick={copy} aria-label="Copy QR link" title="Copy QR link" className="grid size-9 place-items-center rounded-full text-graphite hover:bg-mist hover:text-ink">
         {copied ? <Check className="size-4" strokeWidth={3} /> : <Copy className="size-4" />}
       </button>
-      <Link href={`/q/${id}`} aria-label="Open what this QR shows" title="Open" className="grid size-9 place-items-center rounded-full text-graphite hover:bg-mist hover:text-ink">
+      {/* No prefetch: a prefetch of /q would reach the scan handler for every card on the screen. */}
+      <Link href={`/q/${id}`} prefetch={false} aria-label="Open what this QR shows" title="Open" className="grid size-9 place-items-center rounded-full text-graphite hover:bg-mist hover:text-ink">
         <ExternalLink className="size-4" />
       </Link>
     </span>

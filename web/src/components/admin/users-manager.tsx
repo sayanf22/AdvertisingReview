@@ -1,17 +1,19 @@
 "use client";
 
-import { Check, KeyRound, Mail, Search, ShieldCheck, UserRound } from "lucide-react";
+import { Check, KeyRound, LoaderCircle, Mail, Search, ShieldCheck, UserRound } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { useAccounts } from "@/lib/accounts";
 import { formatDate } from "@/lib/admin-store";
-import { approveClaim, needsDecision, rejectClaim, resendByOwner, SIGNUPS_PER_CARD, signupsUsed } from "@/lib/claims";
+import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatId } from "@/lib/codes";
+import { approveClaim, holdClaim, rejectClaim, resendByOwner, useDebounced, type OwnerUserRow } from "@/lib/owner-api";
 import type { AccountStatus } from "@/lib/types";
 import { PageHead } from "./admin-shell";
+import { isStepUpCancelled, useStepUp } from "./step-up";
 
 const tabs: { id: AccountStatus; label: string }[] = [
   { id: "pending", label: "Pending" },
@@ -20,30 +22,45 @@ const tabs: { id: AccountStatus; label: string }[] = [
   { id: "rejected", label: "Rejected" },
 ];
 
+/** "12 min", "3 h", "2 days" between the sale and the sign-up (a review signal). */
+function since(seconds: number) {
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
+  if (seconds < 172_800) return `${Math.round(seconds / 3600)} h`;
+  return `${Math.round(seconds / 86_400)} days`;
+}
+
 /**
- * Sign-ups from cards and account control. There is no "create user": every account starts from
- * the card code on a sold card. Production: every action needs a fresh authenticator code (step-up)
- * and is written to the audit log.
+ * Sign-ups from cards and account control (GET /api/owner/users). There is no "create user": every
+ * account starts from the card code on a sold card. Approve and resend need a fresh authenticator
+ * code (step-up); the approval code goes only into the email, never to this screen. Every action is
+ * written to the audit log on the server.
  */
 export function UsersManager() {
-  const { accounts, setStatus } = useAccounts();
+  const withStepUp = useStepUp();
   const [tab, setTab] = useState<AccountStatus>("pending");
   const [q, setQ] = useState("");
-  const [sent, setSent] = useState<{ email: string; code: string; again?: boolean } | null>(null);
+  const needle = useDebounced(q);
+  const { accounts, counts, setStatus, reload } = useAccounts({ status: tab, q: needle });
+  const [sent, setSent] = useState<{ email: string; again?: boolean } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
 
-  const approve = (email: string) => {
-    const code = approveClaim(email);
-    if (code) setSent({ email, code });
-  };
-  const resend = (email: string) => {
-    const code = resendByOwner(email);
-    if (code) setSent({ email, code, again: true });
+  const act = async (userId: string, action: () => Promise<unknown>, after?: () => void) => {
+    setBusy(userId);
+    setError("");
+    try {
+      await withStepUp(action);
+      after?.();
+      reload();
+    } catch (err) {
+      if (!isStepUpCancelled(err)) setError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const needle = q.trim().toLowerCase();
-  const list = accounts.filter(
-    (a) => a.status === tab && (!needle || a.email.includes(needle) || a.businessName.toLowerCase().includes(needle) || a.ownerName.toLowerCase().includes(needle)),
-  );
+  const approve = (a: OwnerUserRow) => act(a.id, () => approveClaim(a.id), () => setSent({ email: a.email }));
+  const resend = (a: OwnerUserRow) => act(a.id, () => resendByOwner(a.id), () => setSent({ email: a.email, again: true }));
 
   return (
     <>
@@ -51,24 +68,21 @@ export function UsersManager() {
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         <div className="no-scrollbar flex gap-2 overflow-x-auto">
-          {tabs.map((t) => {
-            const n = accounts.filter((a) => a.status === t.id).length;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                aria-pressed={tab === t.id}
-                className={cn(
-                  "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors",
-                  tab === t.id ? "border-ink bg-ink text-paper" : "border-line bg-paper hover:border-ink",
-                )}
-              >
-                {t.label}
-                <span className={cn("text-xs tabular-nums", tab === t.id ? "text-white/70" : "text-slate")}>{n}</span>
-              </button>
-            );
-          })}
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              aria-pressed={tab === t.id}
+              className={cn(
+                "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors",
+                tab === t.id ? "border-ink bg-ink text-paper" : "border-line bg-paper hover:border-ink",
+              )}
+            >
+              {t.label}
+              <span className={cn("text-xs tabular-nums", tab === t.id ? "text-white/70" : "text-slate")}>{counts[t.id]}</span>
+            </button>
+          ))}
         </div>
         <div className="relative min-w-0 flex-1 md:ml-auto md:max-w-sm">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-slate" />
@@ -76,33 +90,49 @@ export function UsersManager() {
         </div>
       </div>
 
+      {error && (
+        <p className="mt-4 rounded-2xl bg-paper px-4 py-3 text-sm font-semibold" role="alert">
+          {error}
+        </p>
+      )}
+
       <ul className="mt-4 space-y-3">
         <AnimatePresence initial={false}>
-          {list.map((a) => {
-            const card = a.claimQrId ?? a.qrId;
+          {accounts.map((a) => {
+            const business = a.businessName || a.name;
+            const pending = a.status === "pending";
+            const working = busy === a.id;
             return (
-              <m.li key={a.email} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24 }} className="flex flex-col gap-4 rounded-3xl bg-paper p-5 md:flex-row md:items-center">
+              <m.li key={a.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24 }} className="flex flex-col gap-4 rounded-3xl bg-paper p-5 md:flex-row md:items-center">
                 <div className="flex min-w-0 flex-1 items-center gap-4">
                   <span className="grid size-12 shrink-0 place-items-center rounded-full bg-mist text-sm font-bold">
-                    {a.businessName.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || <UserRound className="size-5" />}
+                    {business.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || <UserRound className="size-5" />}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-[0.9375rem] font-bold">{a.businessName}</p>
+                    <p className="truncate text-[0.9375rem] font-bold">{business}</p>
                     <p className="truncate text-sm text-slate">
-                      {a.ownerName} · {a.email}
+                      {a.name} · {a.email}
                       {a.phone && ` · ${a.phone}`}
                     </p>
                     <p className="mt-1 text-xs font-medium text-slate">
-                      {a.source === "request" ? "Signed up from a card" : "Demo account"} · {formatDate(a.createdAt)}
-                      {card && <span className="font-mono"> · {formatId(card)}</span>}
+                      Signed up from a card · {formatDate(a.createdAt)}
+                      {a.card && <span className="font-mono"> · {formatId(a.card.publicId)}</span>}
                     </p>
+                    {pending && a.card && (
+                      <p className="mt-1 text-xs font-medium text-slate">
+                        Batch {a.card.batch.code}
+                        {a.card.soldAt && ` · sold ${formatDate(a.card.soldAt)}${a.card.soldBy ? ` by ${a.card.soldBy}` : ""}`}
+                        {a.signup?.secondsSinceSale != null && ` · signed up ${since(a.signup.secondsSinceSale)} after the sale`}
+                        {a.signup?.device && ` · ${a.signup.device}`}
+                      </p>
+                    )}
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {needsDecision(a) && a.claimQrId && (
+                      {pending && a.card && (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
-                          <ShieldCheck className="size-3.5" /> Card code checked · sign-up {signupsUsed(a.claimQrId)} of {SIGNUPS_PER_CARD} on this card
+                          <ShieldCheck className="size-3.5" /> Card code checked · sign-up {a.card.signupsUsed} of {a.card.signupLimit} on this card
                         </span>
                       )}
-                      {a.activation && (
+                      {a.awaitingCode && (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
                           <KeyRound className="size-3.5" /> Approval code emailed, not entered yet
                         </span>
@@ -111,33 +141,34 @@ export function UsersManager() {
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  {needsDecision(a) && (
+                  {working && <LoaderCircle className="size-5 animate-spin self-center text-slate" aria-label="Working" />}
+                  {pending && (
                     <>
-                      <Button size="sm" onClick={() => approve(a.email)} title="Approve and email a 6-digit approval code">
+                      <Button size="sm" disabled={working} onClick={() => void approve(a)} title="Approve and email a 6-digit approval code">
                         <Check className="size-4" strokeWidth={3} /> Approve
                       </Button>
-                      <Button size="sm" variant="secondary" title="Delete this sign-up and put the card back on sale for its buyer" onClick={() => rejectClaim(a.email)}>
+                      <Button size="sm" variant="secondary" disabled={working} title="Delete this sign-up and put the card back on sale for its buyer" onClick={() => void act(a.id, () => rejectClaim(a.id))}>
                         Reject
                       </Button>
-                      <Button size="sm" variant="ghost" title="Reject as fraud and hold the card" onClick={() => rejectClaim(a.email, true)}>
+                      <Button size="sm" variant="ghost" disabled={working} title="Reject as fraud and hold the card" onClick={() => void act(a.id, () => holdClaim(a.id))}>
                         Hold card
                       </Button>
                     </>
                   )}
                   {a.status === "approved" && (
                     <>
-                      {a.activation && (
-                        <Button size="sm" variant="secondary" onClick={() => resend(a.email)} title="Email a new approval code. The old one stops working.">
+                      {a.awaitingCode && (
+                        <Button size="sm" variant="secondary" disabled={working} onClick={() => void resend(a)} title="Email a new approval code. The old one stops working.">
                           <Mail className="size-4" /> Resend code
                         </Button>
                       )}
-                      <Button size="sm" variant="secondary" onClick={() => setStatus(a.email, "suspended")}>
+                      <Button size="sm" variant="secondary" disabled={working} onClick={() => void act(a.id, () => setStatus(a.id, "suspended"))}>
                         Suspend
                       </Button>
                     </>
                   )}
                   {a.status === "suspended" && (
-                    <Button size="sm" variant="secondary" onClick={() => setStatus(a.email, "approved")}>
+                    <Button size="sm" variant="secondary" disabled={working} onClick={() => void act(a.id, () => setStatus(a.id, "approved"))}>
                       Reactivate
                     </Button>
                   )}
@@ -147,14 +178,14 @@ export function UsersManager() {
           })}
         </AnimatePresence>
       </ul>
-      {list.length === 0 && <p className="rounded-3xl bg-paper py-14 text-center text-sm font-semibold text-slate">{tab === "pending" ? "No sign-ups waiting." : "Nobody here."}</p>}
+      {accounts.length === 0 && <p className="rounded-3xl bg-paper py-14 text-center text-sm font-semibold text-slate">{tab === "pending" ? "No sign-ups waiting." : "Nobody here."}</p>}
 
       <AnimatePresence>{sent && <SentDialog sent={sent} onClose={() => setSent(null)} />}</AnimatePresence>
     </>
   );
 }
 
-function SentDialog({ sent, onClose }: { sent: { email: string; code: string; again?: boolean }; onClose: () => void }) {
+function SentDialog({ sent, onClose }: { sent: { email: string; again?: boolean }; onClose: () => void }) {
   return (
     <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-end bg-ink/50 backdrop-blur-sm sm:place-items-center sm:p-4" onClick={onClose}>
       <m.div
@@ -180,11 +211,7 @@ function SentDialog({ sent, onClose }: { sent: { email: string; code: string; ag
             <p className="text-xs text-slate">6-digit approval code emailed. It works once and expires in 7 days.</p>
           </div>
         </div>
-        <p className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-dashed border-steel px-4 py-3 text-xs font-medium text-graphite">
-          Demo only: the emailed code
-          <span className="font-mono text-sm font-bold tracking-[0.2em] text-ink">{sent.code}</span>
-        </p>
-        <p className="mt-3 text-xs text-slate">With the backend the code is never shown here, only sent by email.</p>
+        <p className="mt-3 text-xs text-slate">The code is sent only by email. It isn&apos;t shown here.</p>
         <Button size="lg" className="mt-6 w-full" onClick={onClose}>
           Done
         </Button>

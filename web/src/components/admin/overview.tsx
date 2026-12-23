@@ -3,25 +3,32 @@
 import { ArrowRight, Boxes, Building2, Clock, QrCode } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
-import { useAccounts } from "@/lib/accounts";
+import { createBatch, getOverview, useLoad } from "@/lib/owner-api";
 import { OWNER_BASE } from "@/lib/brand";
-import { codesFor, formatDate, useBatches } from "@/lib/admin-store";
-import { needsDecision } from "@/lib/claims";
+import { formatDate } from "@/lib/admin-store";
 import { PageHead } from "./admin-shell";
 import { GenerateBatchButton } from "./generate-batch";
 
+/** Counts and the newest batches and sign-ups, from GET /api/owner/overview. */
 export function Overview() {
-  const { batches, add, overrides } = useBatches();
-  const { accounts } = useAccounts();
-  const pending = accounts.filter(needsDecision);
-  const codes = codesFor(batches, overrides);
-  const active = codes.filter((c) => c.status === "active").length;
-  const awaiting = codes.filter((c) => c.status === "in_stock").length;
-  const sold = codes.filter((c) => c.status === "sold" || c.status === "claim_pending" || c.status === "approved").length;
-  const disabled = codes.length - active - awaiting;
+  const { data, error, reload } = useLoad("overview", getOverview);
+  const by = data?.cards.byStatus;
+  const total = data?.cards.total ?? 0;
+  const active = by?.active ?? 0;
+  const awaiting = by?.in_stock ?? 0;
+  const sold = (by?.sold ?? 0) + (by?.claim_pending ?? 0) + (by?.approved ?? 0);
+  const disabled = total - active - awaiting;
+  const pending = data?.pending ?? [];
+  const batches = data?.recentBatches ?? [];
+
+  const add = async (name: string, count: number) => {
+    const batch = await createBatch(name, count);
+    reload();
+    return batch;
+  };
 
   const stats = [
-    { label: "QR codes", value: codes.length, icon: QrCode },
+    { label: "QR codes", value: total, icon: QrCode },
     { label: "Active", value: active, icon: Building2 },
     { label: "In stock", value: awaiting, icon: Clock },
     { label: "Sold, not set up", value: sold, icon: Boxes },
@@ -32,6 +39,12 @@ export function Overview() {
       <PageHead title="Overview" line="Codes, batches and businesses at a glance.">
         <GenerateBatchButton onCreate={add} />
       </PageHead>
+
+      {error && (
+        <p className="mb-4 rounded-2xl bg-paper px-4 py-3 text-sm font-semibold" role="alert">
+          {error}
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
         {stats.map((s, i) => (
@@ -46,7 +59,7 @@ export function Overview() {
               <span className="text-sm font-semibold opacity-80">{s.label}</span>
               <s.icon className="size-4 opacity-70" />
             </div>
-            <p className="mt-6 text-4xl font-extrabold tracking-tight tabular-nums md:text-5xl">{s.value}</p>
+            <p className="mt-6 text-4xl font-extrabold tracking-tight tabular-nums md:text-5xl">{data ? s.value : "–"}</p>
           </m.div>
         ))}
       </div>
@@ -63,13 +76,13 @@ export function Overview() {
         <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-cloud">
           <m.span
             initial={{ width: 0 }}
-            animate={{ width: `${(active / codes.length) * 100}%` }}
+            animate={{ width: `${total ? (active / total) * 100 : 0}%` }}
             transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
             className="bg-ink"
           />
           <m.span
             initial={{ width: 0 }}
-            animate={{ width: `${(awaiting / codes.length) * 100}%` }}
+            animate={{ width: `${total ? (awaiting / total) * 100 : 0}%` }}
             transition={{ duration: 0.9, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
             className="bg-steel"
           />
@@ -85,9 +98,8 @@ export function Overview() {
             </Link>
           </div>
           <ul className="mt-4 divide-y divide-line">
-            {batches.slice(0, 4).map((b) => {
-              const bc = codes.filter((c) => c.batchId === b.id);
-              const act = bc.filter((c) => c.status === "active").length;
+            {batches.map((b) => {
+              const act = b.counts.active ?? 0;
               return (
                 <li key={b.id}>
                   <Link href={`${OWNER_BASE}/batches/${b.id}`} className="group flex items-center gap-4 py-3.5">
@@ -97,15 +109,15 @@ export function Overview() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">{b.name}</span>
                       <span className="block text-xs text-slate">
-                        {b.id} · {formatDate(b.createdAt)}
+                        {b.code} · {formatDate(b.createdAt)}
                       </span>
                     </span>
                     <span className="hidden w-32 sm:block">
                       <span className="block h-1.5 overflow-hidden rounded-full bg-cloud">
-                        <span className="block h-full bg-ink" style={{ width: `${(act / b.count) * 100}%` }} />
+                        <span className="block h-full bg-ink" style={{ width: `${b.size ? (act / b.size) * 100 : 0}%` }} />
                       </span>
                       <span className="mt-1 block text-right text-xs font-medium text-slate tabular-nums">
-                        {act}/{b.count} active
+                        {act}/{b.size} active
                       </span>
                     </span>
                     <ArrowRight className="size-4 text-slate transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
@@ -113,6 +125,7 @@ export function Overview() {
                 </li>
               );
             })}
+            {data && batches.length === 0 && <li className="py-8 text-center text-sm font-semibold text-slate">No batches yet.</li>}
           </ul>
         </section>
 
@@ -120,8 +133,8 @@ export function Overview() {
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold">
               Waiting for approval
-              {pending.length > 0 && (
-                <span className="ml-2 rounded-full bg-ink px-2 py-0.5 text-xs text-paper tabular-nums">{pending.length}</span>
+              {(data?.pendingSignups ?? 0) > 0 && (
+                <span className="ml-2 rounded-full bg-ink px-2 py-0.5 text-xs text-paper tabular-nums">{data?.pendingSignups}</span>
               )}
             </h2>
             <Link href={`${OWNER_BASE}/users`} className="inline-flex items-center gap-1 text-sm font-semibold hover:underline">
@@ -129,21 +142,24 @@ export function Overview() {
             </Link>
           </div>
           <ul className="mt-4 space-y-2">
-            {pending.slice(0, 4).map((a) => (
-              <li key={a.email} className="flex items-center gap-3 rounded-2xl p-2">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-mist text-xs font-bold">
-                  {a.businessName.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{a.businessName}</span>
-                  <span className="block truncate text-xs text-slate">{a.email}</span>
-                </span>
-                <Link href={`${OWNER_BASE}/users`} className="rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-paper hover:bg-graphite">
-                  Review
-                </Link>
-              </li>
-            ))}
-            {pending.length === 0 && <li className="py-8 text-center text-sm font-semibold text-slate">All caught up.</li>}
+            {pending.map((a) => {
+              const business = a.businessName || a.name;
+              return (
+                <li key={a.id} className="flex items-center gap-3 rounded-2xl p-2">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-mist text-xs font-bold">
+                    {business.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{business}</span>
+                    <span className="block truncate text-xs text-slate">{a.email}</span>
+                  </span>
+                  <Link href={`${OWNER_BASE}/users`} className="rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-paper hover:bg-graphite">
+                    Review
+                  </Link>
+                </li>
+              );
+            })}
+            {data && pending.length === 0 && <li className="py-8 text-center text-sm font-semibold text-slate">All caught up.</li>}
           </ul>
         </section>
       </div>

@@ -8,14 +8,18 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
+import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { codesForBatch, qrUrl } from "@/lib/codes";
-import type { Batch } from "@/lib/types";
+import { qrUrl } from "@/lib/codes";
+import { getBatch, type BatchSummary } from "@/lib/owner-api";
 
 const presets = [25, 50, 100, 500];
-const MAX = 1000;
+/** Plan section 7: a batch is up to 5,000 codes, made by a background job. */
+const MAX = 5000;
 
-export function GenerateBatchButton({ onCreate }: { onCreate: (name: string, count: number) => Batch }) {
+type Created = { id: string; code: string };
+
+export function GenerateBatchButton({ onCreate }: { onCreate: (name: string, count: number) => Promise<Created> }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -27,13 +31,20 @@ export function GenerateBatchButton({ onCreate }: { onCreate: (name: string, cou
   );
 }
 
-function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, count: number) => Batch }) {
+/**
+ * POST /api/owner/batches starts a background job that creates the ids and card codes (only HMACs are
+ * stored) and builds the one-time print file; this dialog polls the batch until it is ready.
+ */
+function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, count: number) => Promise<Created> }) {
   const id = useId();
   const [name, setName] = useState("");
   const [count, setCount] = useState(50);
-  const [phase, setPhase] = useState<"form" | "working" | "done">("form");
+  const [phase, setPhase] = useState<"form" | "working" | "done" | "failed">("form");
   const [progress, setProgress] = useState(0);
-  const [batch, setBatch] = useState<Batch | null>(null);
+  const [created, setCreated] = useState<Created | null>(null);
+  const [batch, setBatch] = useState<BatchSummary | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -41,31 +52,68 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Progress bar while the job runs (it can't know the exact count): eases towards 90 % until done.
   useEffect(() => {
     if (phase !== "working") return;
     const start = performance.now();
-    const duration = 1600;
     let raf = 0;
     const tick = (t: number) => {
-      const p = Math.min(1, (t - start) / duration);
-      setProgress(p);
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else setPhase("done");
+      setProgress(0.9 * (1 - Math.exp(-(t - start) / 2500)));
+      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [phase]);
 
-  const valid = name.trim().length > 0 && count >= 1 && count <= MAX;
+  // Poll the batch until its print file is ready (or the job failed).
+  useEffect(() => {
+    if (phase !== "working" || !created) return;
+    let live = true;
+    let timer = 0;
+    const poll = async () => {
+      try {
+        const { batch: b } = await getBatch(created.id);
+        if (!live) return;
+        if (b.status === "failed" || b.printFile.state === "failed") {
+          setPhase("failed");
+          return;
+        }
+        if (b.status === "ready" && b.printFile.state !== "generating") {
+          setBatch(b);
+          setProgress(1);
+          setPhase("done");
+          return;
+        }
+      } catch {
+        /* keep polling: the job may still be starting */
+      }
+      if (live) timer = window.setTimeout(poll, 800);
+    };
+    timer = window.setTimeout(poll, 600);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [phase, created]);
 
-  const submit = (e: React.FormEvent) => {
+  const valid = name.trim().length > 0 && name.trim().length <= 60 && count >= 1 && count <= MAX;
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!valid) return;
-    setBatch(onCreate(name.trim(), count));
-    setPhase("working");
+    if (!valid || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      setCreated(await onCreate(name.trim(), count));
+      setPhase("working");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const preview = batch ? codesForBatch({ id: batch.id, count: Math.min(batch.count, 8) }) : [];
+  const preview = batch?.preview ?? [];
 
   return (
     <m.div
@@ -88,7 +136,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
       >
         <div className="flex items-start justify-between">
           <h2 id={`${id}-title`} className="text-2xl font-extrabold tracking-tight">
-            {phase === "done" ? "Batch ready" : "Generate batch"}
+            {phase === "done" ? "Batch ready" : phase === "failed" ? "Batch failed" : "Generate batch"}
           </h2>
           {phase !== "working" && (
             <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-mist">
@@ -104,11 +152,12 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
                 id={`${id}-name`}
                 value={name}
                 autoFocus
+                maxLength={60}
                 placeholder="e.g. January market"
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
-            <Field label="How many codes" htmlFor={`${id}-count`} hint={`Up to ${MAX}`}>
+            <Field label="How many codes" htmlFor={`${id}-count`} hint={`Up to ${MAX.toLocaleString("en-IN")}`}>
               <Input
                 id={`${id}-count`}
                 type="number"
@@ -136,7 +185,12 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
             <p className="rounded-2xl bg-mist px-4 py-3 text-sm text-graphite">
               Each card gets its own secret card code.
             </p>
-            <Button type="submit" size="lg" className="w-full" disabled={!valid}>
+            {error && (
+              <p className="text-sm font-semibold" role="alert">
+                {error}
+              </p>
+            )}
+            <Button type="submit" size="lg" className="w-full" disabled={!valid || busy}>
               Generate {count > 0 ? count : ""} codes
             </Button>
           </form>
@@ -156,14 +210,18 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
             </div>
             <div className="mt-6 flex items-baseline justify-between">
               <span className="text-sm font-semibold">Generating</span>
-              <span className="text-sm font-bold tabular-nums">
-                {Math.round(progress * (batch?.count ?? 0))} / {batch?.count}
-              </span>
+              <span className="text-sm font-bold tabular-nums">{count.toLocaleString("en-IN")} codes</span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-cloud">
               <span className="block h-full rounded-full bg-ink" style={{ width: `${progress * 100}%` }} />
             </div>
           </div>
+        )}
+
+        {phase === "failed" && (
+          <p className="mt-6 rounded-2xl bg-mist p-4 text-sm font-semibold" role="alert">
+            This batch couldn&apos;t be generated. Close this and try again.
+          </p>
         )}
 
         {phase === "done" && batch && (
@@ -173,22 +231,22 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
                 <Check className="size-5" strokeWidth={3} />
               </span>
               <div>
-                <p className="text-sm font-bold">{batch.count} codes created</p>
+                <p className="text-sm font-bold">{batch.size} codes created</p>
                 <p className="text-xs text-slate">
-                  {batch.name} · {batch.id}
+                  {batch.name} · {batch.code}
                 </p>
               </div>
             </div>
             <div className="mt-4 grid grid-cols-4 gap-2">
-              {preview.map((c, i) => (
+              {preview.map((pid, i) => (
                 <m.div
-                  key={c.id}
+                  key={pid}
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ delay: i * 0.04 }}
                   className="rounded-xl border border-line p-1.5"
                 >
-                  <Qr value={qrUrl(c.id)} className="w-full" />
+                  <Qr value={qrUrl(pid)} className="w-full" />
                 </m.div>
               ))}
             </div>

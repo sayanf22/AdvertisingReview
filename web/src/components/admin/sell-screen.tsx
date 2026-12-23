@@ -2,13 +2,14 @@
 
 import { Camera, Check, PackageCheck, ScanLine, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
-import { codesFor, setCodeState, useBatches } from "@/lib/admin-store";
+import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatId, normalizeCode, qrUrl, statusLabel } from "@/lib/codes";
+import { listCodes, recentSales, sellCard, useLoad } from "@/lib/owner-api";
 import { PageHead } from "./admin-shell";
 import { StatusBadge } from "./status-badge";
 
@@ -22,20 +23,21 @@ function idFrom(text: string) {
 
 /**
  * Counter screen: staff scan a card at the moment of sale. Only Sold cards can be claimed by a buyer.
- * Production: POST /api/staff/sell (staff or owner session), audit-logged with who sold it and when.
+ * POST /api/staff/sell (owner or staff session) marks it Sold, audit-logged with who sold it and when.
  */
 export function SellScreen() {
-  const { batches, overrides } = useBatches();
-  const codes = useMemo(() => codesFor(batches, overrides), [batches, overrides]);
   const [input, setInput] = useState("");
   const [scanning, setScanning] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [selling, setSelling] = useState(false);
   const id = idFrom(input);
-  const code = id.length === 12 ? codes.find((c) => c.id === id) : undefined;
-  const recent = Object.entries(overrides)
-    .filter(([, o]) => o.status === "sold" && o.soldAt)
-    .sort((a, b) => (b[1].soldAt ?? "").localeCompare(a[1].soldAt ?? ""))
-    .slice(0, 6);
+  const { data: found, loading: looking } = useLoad(`sell:${id.length === 12 ? id : ""}`, async () =>
+    id.length === 12 ? ((await listCodes({ q: id, limit: 5 })).codes.find((c) => c.publicId === id) ?? null) : null,
+  );
+  const code = id.length === 12 && !looking ? (found ?? undefined) : undefined;
+  const { data: sales, reload: reloadSales } = useLoad("sales", recentSales);
+  const recent = sales?.sales ?? [];
 
   // Opened from the Codes list (/sell?id=…): prefill the card.
   useEffect(() => {
@@ -45,11 +47,19 @@ export function SellScreen() {
   }, []);
 
   /** Only Sold cards accept their card code, so a card on the shelf can't be set up even if its panel is scratched. */
-  const sell = () => {
-    if (!code || code.status !== "in_stock") return;
-    if (setCodeState(code.id, "sold", { soldAt: new Date().toISOString() }, code.status)) {
-      setDone(code.id);
+  const sell = async () => {
+    if (!code || code.status !== "in_stock" || selling) return;
+    setSelling(true);
+    setError("");
+    try {
+      await sellCard(code.publicId);
+      setDone(code.publicId);
       setInput("");
+      reloadSales();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSelling(false);
     }
   };
 
@@ -69,6 +79,7 @@ export function SellScreen() {
               onChange={(e) => {
                 setInput(e.target.value);
                 setDone(null);
+                setError("");
               }}
               placeholder="AR-XXXX-XXXX-XXXX"
               autoComplete="off"
@@ -93,19 +104,21 @@ export function SellScreen() {
                 </div>
               </m.div>
             ) : code ? (
-              <m.div key={code.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-6 flex flex-col gap-4 rounded-2xl border border-line p-4 sm:flex-row sm:items-center">
+              <m.div key={code.publicId} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-6 flex flex-col gap-4 rounded-2xl border border-line p-4 sm:flex-row sm:items-center">
                 <span className="size-20 shrink-0 rounded-xl border border-line p-1.5">
-                  <Qr value={qrUrl(code.id)} className="w-full" />
+                  <Qr value={qrUrl(code.publicId)} className="w-full" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-mono text-sm font-bold">{formatId(code.id)}</p>
-                  <p className="text-xs text-slate">Batch {code.batchId}</p>
+                  <p className="font-mono text-sm font-bold">{formatId(code.publicId)}</p>
+                  <p className="text-xs text-slate">Batch {code.batch.code}</p>
                   <StatusBadge status={code.status} className="mt-2" />
                 </div>
                 {code.status === "in_stock" ? (
-                  <Button onClick={sell} className="w-full sm:w-auto">
+                  <Button onClick={() => void sell()} disabled={selling} className="w-full sm:w-auto">
                     <PackageCheck className="size-4" /> Mark as sold
                   </Button>
+                ) : code.status === "generated" ? (
+                  <p className="text-sm font-semibold text-graphite">Not in stock yet: download its batch&apos;s print file first.</p>
                 ) : (
                   <p className="text-sm font-semibold text-graphite">Already {statusLabel[code.status].toLowerCase()}.</p>
                 )}
@@ -113,16 +126,23 @@ export function SellScreen() {
             ) : null}
           </AnimatePresence>
           {code?.status === "in_stock" && !done && <p className="mt-3 text-xs text-slate">Check the scratch panel on the back is untouched before you sell the card.</p>}
-          {!code && !done && id.length === 12 && <p className="mt-6 text-sm font-semibold">No card with this ID.</p>}
+          {error && (
+            <p className="mt-3 text-sm font-semibold" role="alert">
+              {error}
+            </p>
+          )}
+          {!code && !done && !looking && id.length === 12 && <p className="mt-6 text-sm font-semibold">No card with this ID.</p>}
         </section>
 
         <section className="rounded-3xl bg-paper p-5 md:p-7">
-          <h2 className="text-base font-bold">Sold this session</h2>
+          <h2 className="text-base font-bold">Sold today</h2>
           <ul className="mt-4 space-y-2">
-            {recent.map(([cid, o]) => (
-              <li key={cid} className="flex items-center justify-between gap-3 rounded-2xl bg-mist px-4 py-3">
-                <span className="font-mono text-sm font-semibold">{formatId(cid)}</span>
-                <span className="text-xs font-medium text-slate">{new Date(o.soldAt!).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span>
+            {recent.map((s) => (
+              <li key={s.publicId} className="flex items-center justify-between gap-3 rounded-2xl bg-mist px-4 py-3">
+                <span className="font-mono text-sm font-semibold">{formatId(s.publicId)}</span>
+                <span className="text-xs font-medium text-slate">
+                  {s.soldAt ? new Date(s.soldAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : ""}
+                </span>
               </li>
             ))}
             {recent.length === 0 && <li className="py-8 text-center text-sm font-semibold text-slate">Nothing sold yet.</li>}

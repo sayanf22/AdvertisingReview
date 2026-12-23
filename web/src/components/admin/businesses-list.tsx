@@ -7,19 +7,19 @@ import { useState } from "react";
 import { inputClass } from "@/components/ui/field";
 import { LinkIcon } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
+import { formatId } from "@/lib/codes";
+import { listBusinesses, useDebounced, useLoad } from "@/lib/owner-api";
 import { isDark } from "@/lib/style";
-import { codeForBusiness } from "@/lib/codes";
-import { profiles } from "@/lib/profiles";
 import { getPreset, pageKinds } from "@/lib/templates";
 import { PageHead } from "./admin-shell";
 import { StatusBadge } from "./status-badge";
 
+/** Shopkeepers with a published page (GET /api/owner/businesses, read from the published version only). */
 export function BusinessesList() {
   const [q, setQ] = useState("");
-  const needle = q.trim().toLowerCase();
-  const list = profiles.filter(
-    (p) => !needle || p.name.toLowerCase().includes(needle) || p.category.toLowerCase().includes(needle),
-  );
+  const needle = useDebounced(q.trim());
+  const { data, error, loading } = useLoad(`businesses:${needle}`, () => listBusinesses(needle || undefined));
+  const list = data?.businesses ?? [];
 
   return (
     <>
@@ -36,13 +36,18 @@ export function BusinessesList() {
         />
       </div>
 
+      {error && (
+        <p className="mt-4 rounded-2xl bg-paper px-4 py-3 text-sm font-semibold" role="alert">
+          {error}
+        </p>
+      )}
+
       <div className="mt-4 grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
         {list.map((p, i) => {
-          const code = codeForBusiness(p.slug);
-          const tpl = getPreset(p.preset);
+          const tpl = getPreset(p.preset ?? undefined);
           return (
             <m.article
-              key={p.slug}
+              key={p.profileId}
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.04 }}
@@ -52,7 +57,7 @@ export function BusinessesList() {
                 <span
                   className={cn(
                     "grid size-14 shrink-0 place-items-center rounded-full text-base font-bold",
-                    isDark(p.style.background) ? "bg-ink text-paper" : "border border-line bg-mist",
+                    p.background && isDark(p.background) ? "bg-ink text-paper" : "border border-line bg-mist",
                   )}
                 >
                   {p.initials}
@@ -81,19 +86,19 @@ export function BusinessesList() {
               <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-line pt-4 text-sm">
                 <div>
                   <dt className="text-xs font-semibold text-slate">QR</dt>
-                  <dd className="mt-0.5 font-mono font-semibold">{code?.id ?? "—"}</dd>
+                  <dd className="mt-0.5 truncate font-mono font-semibold">{formatId(p.card.publicId)}</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate">Template</dt>
                   <dd className="mt-0.5 font-semibold">{tpl ? `${pageKinds.find((k) => k.id === p.kind)?.name} · ${tpl.name}` : "—"}</dd>
                 </div>
               </dl>
-              {code && <StatusBadge status={code.status} className="mt-4" />}
+              <StatusBadge status={p.card.status} className="mt-4" />
             </m.article>
           );
         })}
       </div>
-      {list.length === 0 && <p className="py-12 text-center text-sm font-semibold text-slate">No businesses match.</p>}
+      {!loading && list.length === 0 && <p className="py-12 text-center text-sm font-semibold text-slate">No businesses match.</p>}
     </>
   );
 }

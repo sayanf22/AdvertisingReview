@@ -1,41 +1,47 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { LoaderCircle, Replace, Search, X } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { inputClass } from "@/components/ui/field";
+import { Field, Input, inputClass } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
-import { codesFor, releaseCard, useBatches } from "@/lib/admin-store";
+import { useCodes } from "@/lib/admin-store";
+import { errorText } from "@/lib/api";
 import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
-import { formatId, normalizeCode, qrUrl, statusLabel } from "@/lib/codes";
-import { getProfile } from "@/lib/profiles";
-import type { CodeStatus, QrCode } from "@/lib/types";
+import { formatId, qrUrl, statusLabel } from "@/lib/codes";
+import { releaseCard, replaceCard, useDebounced, type OwnerCodeRow } from "@/lib/owner-api";
+import type { CodeStatus } from "@/lib/types";
 import { PageHead } from "./admin-shell";
 import { CodeActions } from "./code-row-actions";
 import { StatusBadge } from "./status-badge";
+import { isStepUpCancelled, useStepUp } from "./step-up";
 
-const filters: (CodeStatus | "all")[] = ["all", "in_stock", "sold", "claim_pending", "approved", "active", "held", "retired"];
+const filters: (CodeStatus | "all")[] = ["all", "generated", "in_stock", "sold", "claim_pending", "approved", "active", "held", "suspended", "retired"];
 const PAGE = 20;
 
+/** Every QR across all batches, filtered and paged on the server (GET /api/owner/codes). No card codes. */
 export function CodesTable() {
-  const { batches, overrides } = useBatches();
-  const codes = useMemo(() => codesFor(batches, overrides), [batches, overrides]);
   const [q, setQ] = useState("");
+  const needle = useDebounced(q);
   const [status, setStatus] = useState<CodeStatus | "all">("all");
-  const [limit, setLimit] = useState(PAGE);
+  const list = useCodes({ status: status === "all" ? undefined : status, q: needle }, PAGE);
+  const [replacing, setReplacing] = useState<OwnerCodeRow | null>(null);
+  const [error, setError] = useState("");
 
-  const needle = q.trim().toLowerCase();
-  const idNeedle = normalizeCode(q.replace(/^AR-?/i, ""));
-  const filtered = codes.filter((c) => {
-    if (status !== "all" && c.status !== status) return false;
-    if (!needle) return true;
-    const biz = c.businessSlug ? getProfile(c.businessSlug)?.name.toLowerCase() : "";
-    return (idNeedle && c.id.includes(idNeedle)) || c.batchId.toLowerCase().includes(needle) || !!biz?.includes(needle);
-  });
+  const count = (s: CodeStatus | "all") => list.counts?.[s] ?? 0;
 
-  const count = (s: CodeStatus | "all") => (s === "all" ? codes.length : codes.filter((c) => c.status === s).length);
+  const release = async (code: OwnerCodeRow) => {
+    setError("");
+    try {
+      await releaseCard(code.publicId);
+      list.reload();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
 
   return (
     <>
@@ -46,10 +52,7 @@ export function CodesTable() {
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-slate" />
           <input
             value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setLimit(PAGE);
-            }}
+            onChange={(e) => setQ(e.target.value)}
             placeholder="Search ID, batch or business"
             aria-label="Search codes"
             className={cn(inputClass, "pl-11 md:max-w-md")}
@@ -60,10 +63,7 @@ export function CodesTable() {
             <button
               key={f}
               type="button"
-              onClick={() => {
-                setStatus(f);
-                setLimit(PAGE);
-              }}
+              onClick={() => setStatus(f)}
               aria-pressed={status === f}
               className={cn(
                 "inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors",
@@ -77,19 +77,25 @@ export function CodesTable() {
         </div>
       </div>
 
+      {(error || list.error) && (
+        <p className="mt-4 rounded-2xl bg-paper px-4 py-3 text-sm font-semibold" role="alert">
+          {error || list.error}
+        </p>
+      )}
+
       <div className="mt-4 overflow-hidden rounded-3xl bg-paper">
         <ul className="divide-y divide-line md:hidden">
-          {filtered.slice(0, limit).map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-3 p-4">
-              <Qr value={qrUrl(c.id)} className="size-12 shrink-0" />
+          {list.codes.map((c) => (
+            <li key={c.publicId} className="flex flex-wrap items-center gap-3 p-4">
+              <Qr value={qrUrl(c.publicId)} className="size-12 shrink-0" />
               <div className="min-w-[8.5rem] flex-1">
-                <p className="truncate font-mono text-[13px] font-bold">{formatId(c.id)}</p>
-                <p className="text-xs text-slate">{c.batchId}</p>
+                <p className="truncate font-mono text-[13px] font-bold">{formatId(c.publicId)}</p>
+                <p className="text-xs text-slate">{c.batch.code}</p>
                 <StatusBadge status={c.status} className="mt-1.5" />
               </div>
               {/* Wraps under the ID on narrow screens or with large text. */}
               <div className="ml-auto shrink-0">
-                <RowActions code={c} />
+                <RowActions code={c} onRelease={release} onReplace={setReplacing} />
               </div>
             </li>
           ))}
@@ -107,69 +113,162 @@ export function CodesTable() {
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {filtered.slice(0, limit).map((c) => {
-              const biz = c.businessSlug ? getProfile(c.businessSlug) : undefined;
-              return (
-                <tr key={c.id} className="transition-colors hover:bg-mist/60">
-                  <td className="px-5 py-3">
-                    <Qr value={qrUrl(c.id)} className="size-10" />
-                  </td>
-                  <td className="px-3 py-3 font-mono font-semibold">{formatId(c.id)}</td>
-                  <td className="px-3 py-3">
-                    <Link href={`${OWNER_BASE}/batches/${c.batchId}`} className="font-medium hover:underline">
-                      {c.batchId}
+            {list.codes.map((c) => (
+              <tr key={c.publicId} className="transition-colors hover:bg-mist/60">
+                <td className="px-5 py-3">
+                  <Qr value={qrUrl(c.publicId)} className="size-10" />
+                </td>
+                <td className="px-3 py-3 font-mono font-semibold">{formatId(c.publicId)}</td>
+                <td className="px-3 py-3">
+                  <Link href={`${OWNER_BASE}/batches/${c.batch.id}`} className="font-medium hover:underline">
+                    {c.batch.code}
+                  </Link>
+                </td>
+                <td className="px-3 py-3">
+                  <StatusBadge status={c.status} />
+                </td>
+                <td className="px-3 py-3 font-medium">
+                  {c.slug && c.account ? (
+                    <Link href={`/p/${c.slug}`} className="hover:underline">
+                      {c.account.businessName || c.slug}
                     </Link>
-                  </td>
-                  <td className="px-3 py-3">
-                    <StatusBadge status={c.status} />
-                  </td>
-                  <td className="px-3 py-3 font-medium">
-                    {biz ? (
-                      <Link href={`/p/${biz.slug}`} className="hover:underline">
-                        {biz.name}
-                      </Link>
-                    ) : (
-                      <span className="text-slate">—</span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <RowActions code={c} />
-                  </td>
-                </tr>
-              );
-            })}
+                  ) : (
+                    <span className="text-slate">—</span>
+                  )}
+                </td>
+                <td className="px-5 py-3 text-right">
+                  <RowActions code={c} onRelease={release} onReplace={setReplacing} />
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
 
-        {filtered.length === 0 && <p className="py-12 text-center text-sm font-semibold text-slate">No codes match.</p>}
+        {!list.loading && list.codes.length === 0 && <p className="py-12 text-center text-sm font-semibold text-slate">No codes match.</p>}
       </div>
 
-      {limit < filtered.length && (
+      {list.codes.length < list.total && (
         <div className="mt-5 flex justify-center">
-          <Button variant="secondary" onClick={() => setLimit((l) => l + PAGE)}>
-            Show more · {filtered.length - limit} left
+          <Button variant="secondary" onClick={() => void list.more()} disabled={list.busy}>
+            Show more · {list.total - list.codes.length} left
           </Button>
         </div>
       )}
+
+      <AnimatePresence>
+        {replacing && (
+          <ReplaceDialog
+            code={replacing}
+            onClose={() => setReplacing(null)}
+            onDone={() => {
+              setReplacing(null);
+              list.reload();
+            }}
+          />
+        )}
+      </AnimatePresence>
     </>
   );
 }
 
-function RowActions({ code }: { code: QrCode }) {
+function RowActions({ code, onRelease, onReplace }: { code: OwnerCodeRow; onRelease: (c: OwnerCodeRow) => void; onReplace: (c: OwnerCodeRow) => void }) {
   return (
     <span className="inline-flex items-center gap-1">
       {code.status === "in_stock" && (
-        // Selling goes through the Sell screen (scan check, audit log in production).
-        <ButtonLink size="sm" variant="secondary" href={`${OWNER_BASE}/sell?id=${code.id}`}>
+        // Selling goes through the Sell screen (scan check, audit log).
+        <ButtonLink size="sm" variant="secondary" href={`${OWNER_BASE}/sell?id=${code.publicId}`}>
           Sell
         </ButtonLink>
       )}
       {code.status === "held" && (
-        <Button size="sm" variant="secondary" title="Checked and safe: put back on sale with fresh attempt limits" onClick={() => releaseCard(code.id)}>
+        <Button size="sm" variant="secondary" title="Checked and safe: put back on sale with fresh attempt limits" onClick={() => onRelease(code)}>
           Release
         </Button>
       )}
-      <CodeActions id={code.id} />
+      {code.status === "active" && (
+        <Button size="sm" variant="secondary" title="Damaged or lost card: move this account to a new card" onClick={() => onReplace(code)}>
+          <Replace className="size-4" /> Replace
+        </Button>
+      )}
+      <CodeActions id={code.publicId} />
     </span>
+  );
+}
+
+/**
+ * Replace a damaged card (step-up): the old card is retired for good (it never opens a page again)
+ * and an in-stock card is bound to the same account, which keeps its page and numbers.
+ */
+function ReplaceDialog({ code, onClose, onDone }: { code: OwnerCodeRow; onClose: () => void; onDone: () => void }) {
+  const id = useId();
+  const withStepUp = useStepUp();
+  const [newId, setNewId] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const valid = newId.trim().length > 0 && reason.trim().length >= 5;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await withStepUp(() => replaceCard(code.publicId, newId.trim(), reason.trim()));
+      onDone();
+    } catch (err) {
+      if (!isStepUpCancelled(err)) setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-end bg-ink/50 backdrop-blur-sm sm:place-items-center sm:p-4" onClick={onClose}>
+      <m.form
+        initial={{ y: 40, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 30, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 280, damping: 28 }}
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={submit}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        className="w-full rounded-t-[2rem] bg-paper p-6 sm:max-w-md sm:rounded-[2rem] sm:p-8"
+      >
+        <div className="flex items-start justify-between">
+          <h2 id={`${id}-title`} className="text-2xl font-extrabold tracking-tight">
+            Replace card
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-mist">
+            <X className="size-5" />
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-graphite">
+          <span className="font-mono font-semibold text-ink">{formatId(code.publicId)}</span> is retired for good and stops opening the page. The new card opens{" "}
+          {code.account?.businessName || "the same page"} from now on.
+        </p>
+        <div className="mt-6 space-y-4">
+          <Field label="New card ID (in stock)" htmlFor={`${id}-new`}>
+            <Input id={`${id}-new`} value={newId} onChange={(e) => setNewId(e.target.value)} maxLength={80} autoComplete="off" spellCheck={false} placeholder="AR-XXXX-XXXX-XXXX" className="font-mono uppercase" autoFocus />
+          </Field>
+          <Field label="Reason" htmlFor={`${id}-why`} hint="For the audit log">
+            <Input id={`${id}-why`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="e.g. Card damaged by water" />
+          </Field>
+        </div>
+        <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
+          {error}
+        </p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!valid || busy}>
+            {busy ? <LoaderCircle className="size-4 animate-spin" /> : "Replace card"}
+          </Button>
+        </div>
+      </m.form>
+    </m.div>
   );
 }

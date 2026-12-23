@@ -1,19 +1,24 @@
 "use client";
 
-import { ArrowLeft, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Fingerprint, LoaderCircle, Lock, ShieldCheck } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CodeInput, useAttemptLimit } from "@/components/ui/code-input";
 import { Field, Input } from "@/components/ui/field";
+import { Turnstile } from "@/components/ui/turnstile";
 import { isEmail } from "@/lib/accounts";
+import { ownerSignIn, ownerVerifyTotp } from "@/lib/auth";
 import { OWNER_BASE } from "@/lib/brand";
-import { startOwnerSession } from "@/lib/session";
+import { signInWithPasskey } from "@/lib/passkey";
 
-/** DEMO authenticator code. The real one comes from the owner's authenticator app (TOTP). */
-const DEMO_TOTP = "246810";
-
+/**
+ * Owner console sign-in: robot check + password (POST /api/auth/sign-in/email), then the 6-digit code
+ * from the authenticator app (POST /api/auth/two-factor/verify-totp), or a passkey instead of both.
+ * The server limits failures (5 per 15 minutes per network, 10 per hour per account) and never accepts
+ * the same authenticator code twice.
+ */
 export function AdminLoginForm() {
   const id = useId();
   const router = useRouter();
@@ -25,38 +30,68 @@ export function AdminLoginForm() {
   const [error, setError] = useState("");
   const [shake, setShake] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
   const limit = useAttemptLimit(5, 60);
 
-  const submitPassword = (e: React.FormEvent) => {
+  const enter = () => {
+    router.replace(OWNER_BASE);
+    router.refresh();
+  };
+
+  const submitPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!isEmail(email) || password.length < 8) {
-      setError("Enter your email and a password of at least 8 characters.");
+    if (!isEmail(email) || !password) {
+      setError("Enter your email and password.");
+      return;
+    }
+    if (!token) {
+      setError("Please complete the robot check and try again.");
       return;
     }
     setLoading(true);
-    window.setTimeout(() => {
-      setLoading(false);
+    const r = await ownerSignIn(email, password, token);
+    setToken(null);
+    setResetKey((k) => k + 1);
+    setLoading(false);
+    if ("ok" in r) {
+      setPassword("");
       setStep("totp");
-    }, 600);
+      return;
+    }
+    setError(r.error);
   };
 
-  const submitCode = (e: React.FormEvent) => {
+  const submitCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (limit.lockedFor > 0 || code.length < 6) return;
+    if (limit.lockedFor > 0 || code.length < 6 || loading) return;
     setLoading(true);
-    window.setTimeout(() => {
-      setLoading(false);
-      if (code === DEMO_TOTP) {
-        startOwnerSession(email.trim().toLowerCase());
-        router.replace(OWNER_BASE);
-        return;
-      }
-      const locked = limit.fail();
-      setCode("");
-      setShake((s) => s + 1);
-      setError(locked ? "Too many attempts. Locked for 60 seconds." : `Wrong code. ${limit.attemptsLeft - 1} tries left.`);
-    }, 600);
+    const r = await ownerVerifyTotp(code);
+    setLoading(false);
+    if ("ok" in r) return enter();
+    setCode("");
+    setShake((s) => s + 1);
+    if (r.restart) {
+      setStep("password");
+      setError(r.error);
+      return;
+    }
+    if (r.locked) {
+      setError(r.error);
+      return;
+    }
+    const locked = limit.fail();
+    setError(locked ? "Too many attempts. Locked for 60 seconds." : `Wrong code. ${limit.attemptsLeft - 1} tries left.`);
+  };
+
+  const passkey = async () => {
+    setError("");
+    setLoading(true);
+    const r = await signInWithPasskey();
+    setLoading(false);
+    if ("ok" in r) return enter();
+    setError(r.error);
   };
 
   return (
@@ -68,7 +103,7 @@ export function AdminLoginForm() {
               id={`${id}-email`}
               type="email"
               required
-              autoComplete="username"
+              autoComplete="username webauthn"
               placeholder="owner@designtotap.in"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -80,9 +115,8 @@ export function AdminLoginForm() {
                 id={`${id}-pw`}
                 type={show ? "text" : "password"}
                 required
-                minLength={8}
                 autoComplete="current-password"
-                placeholder="At least 8 characters"
+                placeholder="Your password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="pr-12"
@@ -97,12 +131,16 @@ export function AdminLoginForm() {
               </button>
             </div>
           </Field>
+          <Turnstile action="owner_sign_in" onToken={setToken} resetKey={resetKey} />
           {error && <p className="text-sm font-semibold" role="alert">{error}</p>}
-          <Button type="submit" size="lg" className="w-full" disabled={loading}>
+          <Button type="submit" size="lg" className="w-full" disabled={loading || !token}>
             {loading ? <LoaderCircle className="size-5 animate-spin" /> : "Continue"}
           </Button>
+          <Button type="button" variant="secondary" size="lg" className="w-full" onClick={passkey} disabled={loading}>
+            <Fingerprint className="size-4" /> Use a passkey
+          </Button>
           <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-slate">
-            <Lock className="size-3.5" /> Demo: any email and an 8+ character password.
+            <Lock className="size-3.5" /> Password, then the code from your authenticator app.
           </p>
         </m.form>
       ) : (
@@ -134,9 +172,6 @@ export function AdminLoginForm() {
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-graphite hover:text-ink"
             >
               <ArrowLeft className="size-4" /> Back
-            </button>
-            <button type="button" onClick={() => setCode(DEMO_TOTP)} className="font-mono text-xs font-semibold text-slate hover:text-ink">
-              Demo code {DEMO_TOTP}
             </button>
           </div>
         </m.form>

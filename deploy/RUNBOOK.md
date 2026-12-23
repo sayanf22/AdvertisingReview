@@ -1,0 +1,451 @@
+# Designtotap runbook: Hostinger KVM 2 VPS
+
+From a fresh VPS to a live site, then day-to-day operation. Every command is meant to be copied as is; replace
+`designtotap.in`, `deploy` (your admin user name) and the repository URL with yours. You do not need to read the
+source code.
+
+The domain is printed into every QR code. Decide it before you print the first batch and never change it.
+
+Contents: [1. What you need](#1-what-you-need) · [2. Create the VPS](#2-create-the-vps) · [3. DNS](#3-dns) ·
+[4. Admin user and SSH keys](#4-admin-user-and-ssh-keys) · [5. Run the setup script](#5-run-the-setup-script) ·
+[6. Email: Resend](#6-email-resend) · [7. Turnstile](#7-turnstile) · [8. Fill in the environment file](#8-fill-in-the-environment-file) ·
+[9. First release](#9-first-release) · [10. Create the owner](#10-create-the-owner) · [11. Test card end to end](#11-test-card-end-to-end) ·
+[12. NFC tags](#12-nfc-tags) · [13. Backups](#13-backups) · [14. Monitoring](#14-monitoring) ·
+[15. Releases and rollback](#15-releases-and-rollback) · [16. Maintenance](#16-maintenance) ·
+[17. Incidents](#17-incidents) · [18. Before go-live checklist](#18-before-go-live-checklist)
+
+---
+
+## 1. What you need
+
+| What | Why |
+|---|---|
+| Hostinger VPS **KVM 2** with **Ubuntu 24.04** (plain OS, no panel) | runs Nginx, Next.js, the worker and PostgreSQL; the build needs the memory of KVM 2 |
+| The domain (e.g. `designtotap.in`) with access to its DNS | QR links, TLS certificate, email sender |
+| A [Resend](https://resend.com) account | approval codes, reset links, owner alerts |
+| A [Cloudflare](https://dash.cloudflare.com) account (free; the domain does not have to be on Cloudflare) | Turnstile robot checks |
+| Git access to this repository (GitHub) | the server builds every release from git |
+| An authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password, …) | owner two-factor sign-in |
+| A password manager | the generated secrets and backup key, kept off the server |
+| Optional: an off-server storage bucket (Backblaze B2, Cloudflare R2, any S3) | off-server backup copies |
+| Optional: a DeepSeek API key | AI pre-fill in the editor (without a key a built-in pre-fill runs) |
+
+On your laptop: an SSH key (`ssh-keygen -t ed25519` if you have none) and, for backups, `age`
+(<https://github.com/FiloSottile/age>, `winget install FiloSottile.age` on Windows).
+
+## 2. Create the VPS
+
+1. hPanel → **VPS** → your KVM 2 → **OS & Panel** → **Operating system** → **Ubuntu 24.04** (plain, without a
+   control panel).
+2. hPanel → VPS → **Settings → SSH keys** → add your laptop's public key (`~/.ssh/id_ed25519.pub`).
+3. Note the VPS **IPv4** and **IPv6** addresses (VPS → Overview).
+4. Optional, recommended: hPanel → VPS → **Firewall** → allow only TCP 22, 80, 443. The server firewall (UFW) does
+   the same; two layers do no harm.
+
+## 3. DNS
+
+At your DNS provider (hPanel → **Domains → DNS / Nameservers** if the domain is at Hostinger):
+
+| Type | Name | Value | TTL |
+|---|---|---|---|
+| A | `@` | the VPS IPv4 | 3600 |
+| AAAA | `@` | the VPS IPv6 (or leave out IPv6 completely) | 3600 |
+
+Remove any other A/AAAA records for `@` (parking pages). Wait until both answer with your VPS, from your laptop:
+
+```bash
+nslookup designtotap.in 1.1.1.1
+```
+
+The setup script asks Let's Encrypt for a certificate, which only works once DNS points at the VPS.
+
+## 4. Admin user and SSH keys
+
+Log in as root once, create your own sudo user, and give it your key:
+
+```bash
+ssh root@<VPS IPv4>
+adduser deploy                      # choose a strong password: sudo asks for it
+usermod -aG sudo deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+cp /root/.ssh/authorized_keys /home/deploy/.ssh/authorized_keys
+chown deploy:deploy /home/deploy/.ssh/authorized_keys
+```
+
+**In a second terminal**, check that the new user works before you go on:
+
+```bash
+ssh deploy@<VPS IPv4>
+sudo whoami                          # must print: root
+```
+
+The setup script switches SSH password login and root login off, but only when this user exists, is in the `sudo`
+group and has an authorized key. Keep the second terminal open until step 5 has finished.
+
+## 5. Run the setup script
+
+As `deploy`, get the repository (it holds the scripts) and run the setup:
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/<you>/<repo>.git ~/designtotap      # private repo: see "Private repository" below
+cd ~/designtotap
+sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy ./deploy/setup-server.sh
+```
+
+*Private repository:* either copy the scripts from your laptop instead of cloning
+(`scp -r deploy deploy@<VPS IPv4>:~/designtotap/` and run `./deploy/setup-server.sh` from `~/designtotap`), or clone
+with a GitHub fine-grained token that can only read this repository.
+
+It takes about 5 minutes and is safe to run again (it keeps existing secrets, passwords and certificates). It:
+
+- installs security updates automatically (unattended-upgrades), UFW (SSH rate-limited, 80, 443), fail2ban for SSH,
+  and sets SSH to keys only, no root login;
+- installs Node.js 26 (NodeSource), PostgreSQL 19 (PGDG, localhost only), Nginx with brotli, certbot, age and rclone;
+- creates the `designtotap` user and the folders: code in `/srv/designtotap`, media in `/var/lib/designtotap/media`,
+  backups in `/var/lib/designtotap/backups`, settings in `/etc/designtotap`;
+- writes `/etc/designtotap/env` and `/etc/designtotap/migrate.env` with **generated** secrets and database
+  passwords (only if they do not exist), creates the database roles `dtt_migrator` (schema owner, migrations only)
+  and `dtt_app` (the app: data only, no schema changes);
+- creates the backup key `/etc/designtotap/backup-key.txt`;
+- installs the commands `designtotap-release`, `designtotap-rollback`, `designtotap-backup`,
+  `designtotap-restore-test`, `designtotap-owner-create`, the systemd units and the daily backup, monthly restore
+  test and every-minute uptime timers;
+- gets the Let's Encrypt certificate (renewed automatically by `certbot.timer`).
+
+At the end it lists what is still empty and any warnings. A warning about SSH means password login is still on:
+fix the admin user (step 4) and run the script again.
+
+**Save the secrets now.** Open the env file and copy these lines into your password manager:
+
+```bash
+sudo cat /etc/designtotap/env /etc/designtotap/migrate.env
+```
+
+| Secret | If it is lost or changed |
+|---|---|
+| `CARD_PEPPER` | every printed card code stops working |
+| `BETTER_AUTH_SECRET` | everyone is signed out and the owner's two-factor secret can no longer be read |
+| `APP_SECRET` | queued emails cannot be read; visitor counting restarts |
+| `PRINT_FILE_KEY` | a print file that was not downloaded yet cannot be opened (re-issue the codes) |
+| database passwords | needed to restore on a new server |
+
+## 6. Email: Resend
+
+1. Resend → **Domains → Add domain** → `designtotap.in` (region close to India, e.g. Tokyo or Singapore if offered).
+2. Add the DNS records Resend shows, exactly as shown (copy them from Resend, not from here). They are usually:
+   - **SPF**: a `TXT` record on `send` (`v=spf1 include:amazonses.com ~all`) and an `MX` record on `send`;
+   - **DKIM**: a `TXT` record on `resend._domainkey` (a long `p=...` value).
+3. Add **DMARC** yourself (Resend does not create it): `TXT` on `_dmarc` with
+   `v=DMARC1; p=none; rua=mailto:dmarc@designtotap.in`. After two to four weeks without problems, change `p=none`
+   to `p=quarantine`.
+4. Wait until Resend shows the domain as **Verified**.
+5. Resend → **API keys → Create** → permission **Sending access**, domain `designtotap.in`. Copy the key (`re_...`);
+   it is shown once.
+
+Limits of the free plan (check Resend's pricing page, they change): **100 emails a day, 3,000 a month, 10 requests a
+second**. One new shopkeeper uses about 3–4 emails (your "new sign-up" alert, the approval code, the welcome email,
+maybe a password reset). Above roughly 25 new shopkeepers a day, take a paid plan. When the limit is hit, the worker
+keeps retrying for a few hours; approval codes can be resent from the console.
+
+The sender is `EMAIL_FROM` in the env file (`Designtotap <no-reply@designtotap.in>`); it must use the verified domain.
+
+## 7. Turnstile
+
+1. Cloudflare dashboard → **Turnstile** → **Add widget**.
+2. Name `Designtotap`, hostname `designtotap.in`, widget mode **Managed**, pre-clearance **No**.
+3. Copy the **site key** and the **secret key**.
+
+Turnstile protects the card code, card sign-up, forgot password, owner sign-in, the scan robot check, Gaadi Hatao
+alerts from the 2nd one, and user sign-in after 3 wrong passwords. It is checked on the server every time.
+
+## 8. Fill in the environment file
+
+```bash
+sudo nano /etc/designtotap/env
+```
+
+Fill in the values marked `FILL IN`:
+
+| Variable | Value |
+|---|---|
+| `TURNSTILE_SECRET` | Turnstile secret key (step 7) |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Turnstile site key (step 7) |
+| `RESEND_API_KEY` | Resend API key (step 6) |
+| `ALERT_EMAIL` | your inbox for uptime, backup and restore-test alerts |
+| `DEEPSEEK_API_KEY` | optional |
+| `UPTIME_QR_ID` | later, in step 11 |
+| `BACKUP_AGE_RECIPIENT`, `BACKUP_RCLONE_REMOTE` | step 13 |
+
+Leave everything else as generated. Check that `APP_URL`, `APP_HOSTNAME`, `NEXT_PUBLIC_APP_URL` and
+`BETTER_AUTH_URL` all say `https://designtotap.in` / `designtotap.in`.
+
+When you change the file later:
+
+- `NEXT_PUBLIC_*` values are built into the pages: run a release (step 15) for them to apply.
+- Everything else: `sudo systemctl restart designtotap-web designtotap-worker`.
+
+The app refuses to start with Cloudflare's test keys, the example placeholders, an `http://` URL or a test setting,
+and says which variable is wrong (never the value).
+
+## 9. First release
+
+The server builds from git. It clones the repository into `/srv/designtotap/repo` as the `designtotap` user.
+
+*Public repository:*
+
+```bash
+sudo REPO_URL=https://github.com/<you>/<repo>.git designtotap-release main
+```
+
+*Private repository:* give the server a read-only deploy key first:
+
+```bash
+sudo -u designtotap ssh-keygen -t ed25519 -N '' -C designtotap-server -f /srv/designtotap/.ssh/id_ed25519
+sudo cat /srv/designtotap/.ssh/id_ed25519.pub
+# GitHub → repository → Settings → Deploy keys → Add deploy key (paste, leave "Allow write access" off)
+sudo -u designtotap sh -c 'ssh-keyscan github.com >> /srv/designtotap/.ssh/known_hosts'
+sudo REPO_URL=git@github.com:<you>/<repo>.git designtotap-release main
+```
+
+A release takes 3–5 minutes: fetch, `npm ci`, build, environment check, database migration, switch, restart, health
+check. It ends with `release <time>-<commit> is live`. If anything fails before the switch, the running site is not
+touched; if the new version is not healthy after the switch, the previous one comes back automatically.
+
+Check:
+
+```bash
+systemctl status designtotap-web designtotap-worker --no-pager
+curl -sI https://designtotap.in/ | head -n 5        # HTTP/2 200
+```
+
+## 10. Create the owner
+
+```bash
+sudo designtotap-owner-create --email you@example.com --name "Your name"
+```
+
+It asks for a password twice (15+ characters; breached passwords are refused) and prints, **once**:
+
+- `otpauth://totp/Designtotap:you@example.com?secret=XXXX...`: in your authenticator app choose *Enter a setup key*,
+  name `Designtotap`, key = the part after `secret=` up to the next `&`, type *time based*. Add the same key to a
+  second device (an old phone, your password manager) so losing one phone does not lock you out.
+- 10 `backup:` codes: store them in your password manager.
+
+Then sign in at `https://designtotap.in/ar-hq/login` (password, then the 6-digit code), open **Security** (key icon)
+and **Add a passkey** on your phone or laptop: it is a second way in if the authenticator is lost.
+
+The console address is not secret protection, but do not publish it. Optional: limit it to the shop's and your IP
+addresses in Nginx (commented block in `/etc/nginx/sites-available/designtotap.conf`, then `sudo nginx -t && sudo
+systemctl reload nginx`).
+
+## 11. Test card end to end
+
+Do this once before printing real batches, with your own second email address.
+
+1. Console → **Batches → New batch** → name `Test`, 5 cards. Wait until it says ready.
+2. **Print file (once)** → enter the authenticator code → a ZIP downloads with `…-cards.pdf` (fronts and backs) and
+   `…-codes.csv` (ID, QR link, NFC link, card code). The codes are never shown again. Keep the ZIP safe (it holds the
+   card codes) and delete it after printing.
+3. Print one page or open the PDF. Scan the first card's QR with your phone: it shows *Not activated yet*.
+4. Console → **Sell** → scan or type the card ID → *Sold*.
+5. Scan the card again → *Set up your card* → enter the card code from the CSV → sign-up form → *Waiting for
+   approval*. You get a "new sign-up" email.
+6. Console → **Users** → approve (authenticator code). The approval code arrives at the second address.
+7. `https://designtotap.in/login` → email + password → approval code → pick a page type → editor → **Publish**.
+8. Scan the card again with another phone: it opens the page.
+9. Put that card's ID (12 characters, without `AR-` and dashes) into `UPTIME_QR_ID` in `/etc/designtotap/env`. The
+   uptime check uses it from its next run (no restart needed). Its user agent is never counted as a scan.
+
+## 12. NFC tags
+
+Use NTAG213, NTAG215 or NTAG216 tags (open question: NTAG 424 DNA for anti-cloning). With the free **NFC Tools** app
+(Android or iPhone):
+
+1. Take the card's NFC link from the CSV (`https://designtotap.in/t/<ID>`). Each card gets its own link; the QR
+   (`/q/`) and the tag (`/t/`) are counted separately.
+2. NFC Tools → **Write** → **Add a record** → **URL / URI** → paste the link → **Write** → hold the tag to the phone.
+3. **Test it**: tap the tag with another phone; it must open the same screen as the card's QR.
+4. Only then: NFC Tools → **Other** → **Lock tag** → confirm. **This is permanent**: a locked tag can never be
+   rewritten, also not by someone in the shop who wants to point it at a scam link.
+
+Do not lock a tag you have not tested. A wrongly written, locked tag must be thrown away.
+
+## 13. Backups
+
+Every night at 03:00 India time `designtotap-backup` dumps the database and the media folder into one file, encrypted
+with [age](https://age-encryption.org), in `/var/lib/designtotap/backups` (14 kept). On the 2nd of every month the
+restore test decrypts the newest backup, restores it into a scratch database, checks it and drops it. Failures email
+`ALERT_EMAIL`.
+
+The server's own backup key can only help while the server exists. Add **your own key**, kept off the server:
+
+```bash
+# on your laptop
+age-keygen -o designtotap-backup-key.txt       # keep this file in your password manager, never on the server
+# it prints:  Public key: age1....
+```
+
+Put the public key (`age1...`) into `BACKUP_AGE_RECIPIENT` in `/etc/designtotap/env` (comma-separate several keys).
+
+**Off-server copies** (strongly recommended): create a bucket (e.g. Backblaze B2 `designtotap-backups`) and an
+application key that can write but **not delete** (protects the copies if the server is ever taken over). Then:
+
+```bash
+sudo rclone config          # n (new remote) → name: offsite → choose your provider → enter the key
+sudo rclone lsd offsite:    # must list your bucket
+```
+
+Set `BACKUP_RCLONE_REMOTE=offsite:designtotap-backups` in the env file. Use the bucket's lifecycle rules to delete
+copies older than, say, 90 days.
+
+Run both once by hand and check the output:
+
+```bash
+sudo designtotap-backup
+sudo designtotap-restore-test       # ends with: restore test passed: N migrations, … users, … cards
+systemctl list-timers 'designtotap-*' --no-pager
+```
+
+**Full restore on a new server** (the old VPS is gone):
+
+1. New VPS, steps 2–4. Before step 5, put the old `/etc/designtotap/env` and `/etc/designtotap/migrate.env` (from
+   your password manager) in place (`sudo install -d -m 755 /etc/designtotap`, then create both files with
+   `sudo nano`, `sudo chmod 600 /etc/designtotap/*env`). The setup script then keeps the old secrets and passwords.
+2. Run step 5, then step 9 (first release), then stop the app: `sudo systemctl stop designtotap-web designtotap-worker`.
+3. Copy the newest backup from the off-server bucket (`sudo rclone copy offsite:designtotap-backups/<file> /root/`)
+   and your own age key to the server (`/root/key.txt`, delete it afterwards), then:
+
+   ```bash
+   sudo mkdir -m 700 /root/restore
+   sudo sh -c 'age -d -i /root/key.txt /root/designtotap-<time>.tar.age | tar -x -C /root/restore'
+   sudo -u postgres pg_restore --clean --if-exists --no-owner --role=dtt_migrator -d designtotap < /root/restore/db.dump
+   sudo rsync -a /root/restore/media/ /var/lib/designtotap/media/ && sudo chown -R designtotap:designtotap /var/lib/designtotap/media
+   sudo shred -u /root/key.txt && sudo rm -rf /root/restore
+   sudo systemctl start designtotap-web designtotap-worker
+   ```
+
+4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=… LETSENCRYPT_EMAIL=… ADMIN_USER=deploy ./deploy/setup-server.sh`
+   again if the certificate was self-signed while DNS still pointed elsewhere.
+
+## 14. Monitoring
+
+**On the server** (installed by the setup script):
+
+- `designtotap-uptime.timer` opens `https://designtotap.in/q/<UPTIME_QR_ID>` through Nginx every minute. After two
+  failures in a row it sends **one** email to `ALERT_EMAIL`; the next email comes only after the site has answered
+  again.
+- The app emails the owner: new sign-ups, a card locked or put on hold, a global failure circuit tripping (many wrong
+  codes or passwords at once), an owner sign-in from a new device. Backup and restore-test failures email
+  `ALERT_EMAIL`.
+
+**From outside** (recommended, the server cannot report its own power cut): a free monitor such as UptimeRobot or
+Better Stack on `https://designtotap.in/api/auth/ok` every 5 minutes, alerting your phone. Use that address, not a
+`/q/` link, so the monitor is never counted as a scan.
+
+**Logs** (JSON lines, no codes, passwords or full emails):
+
+```bash
+sudo journalctl -u designtotap-web -n 100 --no-pager        # add -f to follow
+sudo journalctl -u designtotap-worker -n 100 --no-pager
+sudo journalctl -u designtotap-uptime -u designtotap-backup -u designtotap-restore-test --since today --no-pager
+sudo tail -n 50 /var/log/nginx/designtotap.access.log       # no query strings are logged
+cat /srv/designtotap/releases.log                           # every release, rollback and auto-rollback
+```
+
+## 15. Releases and rollback
+
+```bash
+sudo designtotap-release main          # or a tag: sudo designtotap-release v1.2.0
+sudo designtotap-rollback              # back to the previous working release
+sudo designtotap-rollback 20261222T101500Z-1a2b3c4d5e6f   # a specific one (ls /srv/designtotap/releases)
+```
+
+- A release backs up the database first (from the second release on), then migrates. The last 5 releases are kept.
+- Rollback only switches the code and restarts; it does not undo database migrations. Migrations are written to work
+  with the previous release, so this is safe. If a migration ever is not, restore the backup the release made
+  (section 13) instead.
+- Releases are built on the server with the production `NEXT_PUBLIC_*` values (they are built into the pages).
+- Deploy outside shop hours: the web process restarts in about 2 seconds; scans during that moment get a 502.
+
+## 16. Maintenance
+
+| When | What |
+|---|---|
+| automatically | Ubuntu security updates and PostgreSQL minor releases (unattended-upgrades), certificate renewal (`certbot.timer`), backups, restore test |
+| every month | `sudo apt update && sudo apt full-upgrade` (this also updates Node.js 26), then `sudo systemctl restart designtotap-web designtotap-worker`; reboot if `/var/run/reboot-required` exists (`sudo reboot`, outside shop hours) |
+| every month | `sudo certbot renew --dry-run`; look at `systemctl list-timers 'designtotap-*'`; check the off-server bucket has new files |
+| on every Next.js or Better Auth security release | update `next` / `better-auth` in `web/package.json` on a branch, run the tests, merge, `sudo designtotap-release main` |
+| every month | `cd web && npm audit --omit=dev` on your laptop |
+| **60 days before the domain expires** | make sure auto-renew is on and the card on file is valid (a lapsed domain breaks every printed QR). Put a calendar reminder now. |
+| when Resend warns about limits | upgrade the plan (section 6) |
+
+## 17. Incidents
+
+**Suspicious account or card** (plan section 14):
+
+1. Console → **Users** → find the account → **Suspend**. This signs it out everywhere at once and its card stops
+   opening the page ("no longer active").
+2. A sign-up that is still waiting and looks like fraud: **Hold card** instead of Reject (the card goes On hold, the
+   sign-up is refused).
+3. Console → **Audit** (overview) or `GET /api/owner/audit`: who did what and when.
+4. Decide: **Reactivate** (it was fine), **Release** a held card (Codes → Release, counters reset, the buyer can set
+   it up again), or **Replace card** (Codes → Replace card: the old card is retired for good, a new in-stock card is
+   bound to the same account).
+
+**Site down** (uptime email):
+
+```bash
+sudo systemctl status designtotap-web designtotap-worker nginx postgresql --no-pager
+sudo journalctl -u designtotap-web -n 100 --no-pager
+df -h /                     # a full disk stops PostgreSQL
+sudo systemctl restart designtotap-web designtotap-worker
+```
+
+If it broke right after a release: `sudo designtotap-rollback`. If PostgreSQL does not start:
+`sudo journalctl -u postgresql@19-main -n 100 --no-pager`.
+
+**Many "card locked / on hold" or "circuit" emails**: someone is guessing codes or passwords. Nothing to do at once:
+the limits and Turnstile are already holding them off. If one IP keeps going, block it: `sudo ufw deny from <ip>`.
+
+**A secret leaked** (in chat, a screenshot, a public repo): change it in `/etc/designtotap/env`
+(`openssl rand -base64 32`), then `sudo systemctl restart designtotap-web designtotap-worker`. Effects:
+`BETTER_AUTH_SECRET` signs everyone out and the owner must be created again with a new email; `CARD_PEPPER`
+invalidates every printed card code (only rotate if the database leaked too); `RESEND_API_KEY`, `TURNSTILE_SECRET`,
+`DEEPSEEK_API_KEY`: revoke the old key at the provider first.
+
+**Lost owner authenticator**: sign in with your passkey, or with the authenticator copy on your second device. If
+both are gone: `sudo designtotap-owner-create --email <another address>` creates a new owner; the old one stays
+unusable without its second factor.
+
+**Server taken over**: assume every secret is known. New VPS, restore from the off-server backup (section 13) with
+**new** secrets except `CARD_PEPPER` (printed cards need it), new database passwords, new Resend and Turnstile keys,
+new owner.
+
+## 18. Before go-live checklist
+
+Checks that need the real domain, the real keys or real phones (the rest of plan section 15 is covered by the
+automated tests and the container check in `deploy/test/RESULTS.md`).
+
+| # | Check | Pass when |
+|---|---|---|
+| 1 | <https://www.ssllabs.com/ssltest/> for the domain | grade A or A+ |
+| 2 | <https://securityheaders.com> for the domain | HSTS, CSP, X-Frame-Options, nosniff present |
+| 3 | `curl -sI http://designtotap.in/` | `301` to `https://` |
+| 4 | Owner console without a session, and while signed in as a shopkeeper | 404 both times |
+| 5 | Test card, step 11, with real Turnstile and Resend | robot check shows, approval code and welcome email arrive, not in spam; Resend shows SPF and DKIM pass |
+| 6 | Sign up with a known breached password (e.g. `password123password`) | refused ("appeared in a data breach") |
+| 7 | 5 wrong card codes on a sold test card, then 5 more | "locked for a while", then "on hold" and a "card held" email |
+| 8 | Sign in 3 times with a wrong password | the robot check appears on the 4th try |
+| 9 | Forgot password for your account and for an unknown email | same message; only yours gets an email; the link works once and not after 1 hour |
+| 10 | Publish a change, then scan the card on another phone within 5 seconds | the change is visible |
+| 11 | Paste the page link (`/p/...`) into WhatsApp, then check the dashboard | the WhatsApp preview is not counted as a view |
+| 12 | Scan the QR and tap the NFC tag of the test card | counted as 1 QR scan and 1 NFC tap |
+| 13 | `sudo systemctl kill -s SIGKILL designtotap-web` | back within ~10 s; if it stayed down for two checks, exactly one uptime email |
+| 14 | `sudo designtotap-restore-test` | "restore test passed" |
+| 15 | Off-server bucket | has last night's backup |
+| 16 | OWASP ZAP baseline from your laptop: `docker run --rm ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://designtotap.in/` | no FAIL; WARN items as in `deploy/test/RESULTS.md` |
+| 17 | `cd web && npm audit --omit=dev` and the Next.js / Better Auth advisories | no high or critical item open |
+| 18 | The domain on the printed card front and `APP_URL` | identical; domain auto-renew on |
+| 19 | Secrets, backup key, owner backup codes | in the password manager, not on a laptop desktop |
+| 20 | `sudo ufw status`, `sudo sshd -T \| grep -E 'permitrootlogin\|passwordauthentication'` | active with 22/80/443; `no` and `no` |

@@ -1,0 +1,45 @@
+[Unit]
+Description=Designtotap worker (pg-boss jobs: email, batches, print files, clean-ups, analytics)
+Documentation=file:///srv/designtotap/current/deploy/RUNBOOK.md
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=designtotap
+Group=designtotap
+WorkingDirectory=/srv/designtotap/current/web
+EnvironmentFile=/etc/designtotap/env
+ExecStart=/usr/bin/node --import tsx src/worker/main.ts
+Restart=always
+RestartSec=5
+# The worker finishes running jobs on SIGTERM (20 s), then exits.
+TimeoutStopSec=40
+LimitNOFILE=65536
+UMask=0027
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/designtotap/media
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

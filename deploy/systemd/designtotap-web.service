@@ -1,0 +1,47 @@
+[Unit]
+Description=Designtotap web (Next.js on 127.0.0.1:3000)
+Documentation=file:///srv/designtotap/current/deploy/RUNBOOK.md
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+# Keep restarting for as long as it takes (a crash loop is reported by the uptime check).
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=designtotap
+Group=designtotap
+WorkingDirectory=/srv/designtotap/current/web
+EnvironmentFile=/etc/designtotap/env
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=65536
+UMask=0027
+
+# Hardening: read-only system and code, writable media and Next's cache only.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/designtotap/media -/srv/designtotap/current/web/.next/cache
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# MemoryDenyWriteExecute is not set: the V8 JIT needs writable+executable memory.
+
+[Install]
+WantedBy=multi-user.target

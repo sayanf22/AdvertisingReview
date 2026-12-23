@@ -1,0 +1,24 @@
+[Unit]
+Description=Designtotap uptime check (QR scan through Nginx; one email after 2 failures)
+
+[Service]
+Type=oneshot
+User=designtotap
+Group=designtotap
+# Needs RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL, APP_HOSTNAME and UPTIME_QR_ID from the env file.
+EnvironmentFile=/etc/designtotap/env
+StateDirectory=designtotap-uptime
+StateDirectoryMode=0700
+ExecStart=/usr/local/lib/designtotap/uptime-check.sh
+TimeoutStartSec=60
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=

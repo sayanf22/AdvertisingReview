@@ -1,0 +1,15 @@
+[Unit]
+Description=Designtotap encrypted backup (database + media, age)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+# Root: reads /etc/designtotap, runs pg_dump as the postgres OS user, writes /var/lib/designtotap/backups.
+ExecStart=/usr/local/lib/designtotap/backup.sh
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

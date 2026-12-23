@@ -1,0 +1,9 @@
+[Unit]
+Description=Monthly Designtotap restore test (2nd of the month, 04:00 India time)
+
+[Timer]
+OnCalendar=*-*-02 22:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

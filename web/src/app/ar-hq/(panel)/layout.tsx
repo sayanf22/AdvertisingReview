@@ -1,11 +1,20 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { currentOwner } from "@/server/next/session";
 
 export const metadata: Metadata = {
   title: { default: "Owner console", template: "%s · Owner console" },
   robots: { index: false, follow: false },
 };
 
-export default function PanelLayout({ children }: { children: React.ReactNode }) {
-  return <AdminShell>{children}</AdminShell>;
+/**
+ * The console exists only for an owner session: everyone else, including a signed-in user, gets the
+ * same 404 as an unknown address. Checked on the server for every page load; every owner endpoint
+ * checks again (src/server/auth/guard.ts).
+ */
+export default async function PanelLayout({ children }: { children: React.ReactNode }) {
+  const owner = await currentOwner();
+  if (!owner) notFound();
+  return <AdminShell email={owner.user.email}>{children}</AdminShell>;
 }

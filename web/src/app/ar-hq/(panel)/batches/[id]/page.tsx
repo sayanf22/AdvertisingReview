@@ -1,15 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BatchDetail } from "@/components/admin/batch-detail";
-import { batches } from "@/lib/codes";
 
 export const metadata: Metadata = { title: "Batch" };
 
-export function generateStaticParams() {
-  return batches.map((b) => ({ id: b.id }));
-}
-
-/** Batches generated in the browser (demo) are looked up client-side, so unknown ids still render. */
+/** The batch (by its uuid) is loaded from /api/owner/batches/{id}; unknown ids show "Batch not found". */
 export default function BatchPage({ params }: PageProps<"/ar-hq/batches/[id]">) {
   return (
     <Suspense fallback={<BatchSkeleton />}>

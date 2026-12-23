@@ -1,12 +1,17 @@
 import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { AdminLoginForm } from "@/components/admin/login-form";
 import { Logo } from "@/components/ui/logo";
 import { Qr } from "@/components/ui/qr";
+import { OWNER_BASE } from "@/lib/brand";
+import { currentOwner } from "@/server/next/session";
 
 export const metadata: Metadata = { title: "Restricted", robots: { index: false, follow: false } };
 
-export default function OwnerLoginPage() {
+export default async function OwnerLoginPage() {
+  // Already signed in as the owner (checked on the server, not from the cookie's presence).
+  if (await currentOwner()) redirect(OWNER_BASE);
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
       <div className="flex flex-col px-5 py-6 sm:px-10 lg:px-16">

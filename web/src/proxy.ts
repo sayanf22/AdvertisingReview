@@ -1,48 +1,66 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { OWNER_BASE, OWNER_COOKIE, PUBLIC_HOME, USER_COOKIE } from "@/lib/brand";
+import { OWNER_BASE, PUBLIC_HOME, SESSION_COOKIES } from "@/lib/brand";
 
 /**
- * Route gate (runs before rendering).
- * - Signed-in users opening "/" (or clicking the logo) land on their dashboard.
- *   The public site stays reachable on purpose at PUBLIC_HOME ("/home").
- * - Dashboard needs a user session, otherwise it goes to /login.
- * - The owner console answers 404 to anyone without an owner session.
+ * Runs before every page (not API routes, scans, media or static files; see `config.matcher`).
  *
- * DEMO: cookies are checked for presence only. In production the backend verifies
- * a signed, httpOnly session and the role on every request.
+ * 1. A fresh CSP nonce per request (D11). Next.js reads it from the request's Content-Security-Policy
+ *    header and adds it to its own scripts; the root layout passes `x-nonce` to client code that loads
+ *    the Turnstile script. Every page is rendered per request because the root layout reads headers().
+ * 2. Fast redirects on the presence of the session cookie only. This is NOT the security check: the
+ *    dashboard layout, the console layout and every route handler verify the session on the server.
+ * 3. noindex/no-store on private pages; no referrer from the reset page (its URL holds a token).
  */
+
+const AUTH_PAGES = new Set(["/login", "/forgot-password", "/reset-password"]);
+
+function contentSecurityPolicy(nonce: string) {
+  const dev = process.env.NODE_ENV === "development";
+  const https = (process.env.APP_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "").startsWith("https://");
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
+    // Templates render style="--t-…" attributes (src/lib/style.ts), so inline styles stay allowed.
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "connect-src 'self' https://challenges.cloudflare.com",
+    "frame-src https://challenges.cloudflare.com",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    ...(https && !dev ? ["upgrade-insecure-requests"] : []),
+  ].join("; ");
+}
+
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const user = req.cookies.get(USER_COOKIE)?.value;
-  const owner = req.cookies.get(OWNER_COOKIE)?.value;
+  const signedIn = SESSION_COOKIES.some((name) => req.cookies.has(name));
 
-  if (pathname === "/" && user) {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
-  }
-
-  if (pathname === PUBLIC_HOME) {
-    return NextResponse.rewrite(new URL("/", req.url));
-  }
-
-  if (pathname === "/login" && user) {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
-  }
-
-  if (pathname.startsWith("/dashboard") && !user) {
+  if (pathname === "/" && signedIn) return NextResponse.redirect(new URL("/dashboard", req.url));
+  if ((pathname === "/dashboard" || pathname.startsWith("/dashboard/")) && !signedIn) {
     return NextResponse.redirect(new URL("/login", req.url));
   }
 
-  if (pathname === OWNER_BASE || pathname.startsWith(`${OWNER_BASE}/`)) {
-    const isLogin = pathname === `${OWNER_BASE}/login`;
-    if (isLogin && owner) return NextResponse.redirect(new URL(OWNER_BASE, req.url));
-    const res = !isLogin && !owner ? NextResponse.rewrite(new URL("/__not-found", req.url)) : NextResponse.next();
-    res.headers.set("X-Robots-Tag", "noindex, nofollow");
-    res.headers.set("Cache-Control", "no-store");
-    return res;
-  }
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const csp = contentSecurityPolicy(nonce);
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+  const forward = { request: { headers: requestHeaders } };
 
-  const res = NextResponse.next();
-  if (pathname.startsWith("/dashboard") || pathname.startsWith("/setup/") || authPages.has(pathname)) {
+  const ownerConsole = pathname === OWNER_BASE || pathname.startsWith(`${OWNER_BASE}/`);
+  const ownerLogin = pathname === `${OWNER_BASE}/login`;
+
+  let res: NextResponse;
+  if (pathname === PUBLIC_HOME) res = NextResponse.rewrite(new URL("/", req.url), forward);
+  // No session cookie at all: the console answers 404 without rendering anything.
+  else if (ownerConsole && !ownerLogin && !signedIn) res = NextResponse.rewrite(new URL("/__not-found", req.url), forward);
+  else res = NextResponse.next(forward);
+
+  res.headers.set("Content-Security-Policy", csp);
+  if (ownerConsole || pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname.startsWith("/setup/") || AUTH_PAGES.has(pathname)) {
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
     res.headers.set("Cache-Control", "no-store");
   }
@@ -51,8 +69,7 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
-const authPages = new Set(["/login", "/forgot-password", "/reset-password"]);
-
 export const config = {
-  matcher: ["/", "/home", "/login", "/forgot-password", "/reset-password", "/setup/:path*", "/dashboard", "/dashboard/:path*", "/ar-hq", "/ar-hq/:path*"],
+  // Everything except API routes, scan and link redirects, uploaded media and static files.
+  matcher: ["/((?!api/|_next/static|_next/image|favicon\\.ico|media/|q/|t/|go/).*)"],
 };

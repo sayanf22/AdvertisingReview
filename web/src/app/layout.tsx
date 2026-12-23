@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
+import { headers } from "next/headers";
 import { MotionProvider } from "@/components/motion-provider";
+import { NonceProvider } from "@/components/nonce";
 import { brand } from "@/lib/brand";
 import "./globals.css";
 
@@ -26,11 +28,18 @@ export const viewport: Viewport = {
   themeColor: "#ffffff",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+/**
+ * Reads the per-request CSP nonce from src/proxy.ts. Reading headers() renders every page per request,
+ * which a nonce-based CSP needs (a prerendered page would carry no nonce and its scripts would be blocked).
+ */
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" className={`${poppins.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
-        <MotionProvider>{children}</MotionProvider>
+        <NonceProvider nonce={nonce}>
+          <MotionProvider>{children}</MotionProvider>
+        </NonceProvider>
       </body>
     </html>
   );

@@ -3,7 +3,7 @@
 import { ArrowRight, ArrowUpRight, Check, Eye, MousePointerClick, QrCode, SquarePen } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ProfileView } from "@/components/templates/profile-view";
 import { AiMark } from "@/components/ui/ai-mark";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -11,28 +11,21 @@ import { PhoneFrame } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
 import { cn } from "@/lib/cn";
 import { formatId, qrUrl } from "@/lib/codes";
-import { findAccount } from "@/lib/accounts";
-import { hasUnpublishedChanges, isPublished, publishDraft, useDraft, usePublishTick } from "@/lib/draft";
+import { useDraft } from "@/lib/draft";
 import { getPreset, pageKinds } from "@/lib/templates";
-import { Change, useAnalytics } from "./analytics-view";
+import { alertTotal, Change, useAnalytics } from "./analytics-view";
 import { Sparkline } from "./charts";
 import { DashPage, useDashboard } from "./dashboard-shell";
 import { KindIcon } from "./kind-icon";
 
 export function DashboardHome() {
-  const { email, account } = useDashboard();
-  const { profile, ready } = useDraft(email);
+  const { account } = useDashboard();
+  const draft = useDraft();
+  const { profile, ready, live, changed, slug } = draft;
   const { data } = useAnalytics(7);
-  const tick = usePublishTick();
-  const [pub, setPub] = useState<{ live: boolean; changed: boolean; slug?: string }>({ live: false, changed: false });
   const [error, setError] = useState("");
-  const live = pub.live;
-
-  useEffect(() => {
-    if (!ready) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the published version after mount
-    setPub({ live: isPublished(email), changed: hasUnpublishedChanges(email, profile), slug: findAccount(email)?.businessSlug });
-  }, [email, profile, ready, tick]);
+  const [publishing, setPublishing] = useState(false);
+  const pub = { changed, slug: slug || account.businessSlug };
 
   const vehicle = profile.kind === "vehicle";
   const menuPhotos = (profile.menuMode ?? "pages") === "pages";
@@ -63,8 +56,12 @@ export function DashboardHome() {
       <Link href="/dashboard/analytics" className="group mb-4 grid gap-3 rounded-[2rem] bg-paper p-5 transition-shadow hover:shadow-md sm:grid-cols-3 md:p-6">
         {[
           { label: "Views", icon: Eye, value: data?.totals.views, change: data?.change.views, spark: data?.series.map((s) => s.views) },
-          { label: "QR scans", icon: QrCode, value: data?.totals.scans, change: data?.change.scans, spark: data?.series.map((s) => Math.round(s.views * 0.62)) },
-          { label: vehicle ? "Owner alerts" : "Clicks", icon: MousePointerClick, value: data?.totals.clicks, change: data?.change.clicks, spark: data?.series.map((s) => s.clicks) },
+          // The daily series has views and clicks only; scans get no sparkline rather than an estimated one.
+          { label: "QR scans", icon: QrCode, value: data?.totals.scans, change: data?.change.scans, spark: undefined },
+          // Vehicle pages count owner alerts (no daily series or change for those).
+          vehicle
+            ? { label: "Owner alerts", icon: MousePointerClick, value: data ? alertTotal(data) : undefined, change: undefined, spark: undefined }
+            : { label: "Clicks", icon: MousePointerClick, value: data?.totals.clicks, change: data?.change.clicks, spark: data?.series.map((s) => s.clicks) },
         ].map((k) => (
           <div key={k.label} className="rounded-2xl bg-mist p-4">
             <div className="flex items-center justify-between">
@@ -104,8 +101,11 @@ export function DashboardHome() {
                 <Button
                   size="sm"
                   className="mt-3"
-                  onClick={() => {
-                    const r = publishDraft(email, profile);
+                  disabled={publishing}
+                  onClick={async () => {
+                    setPublishing(true);
+                    const r = await draft.publish();
+                    setPublishing(false);
                     setError("error" in r ? r.error : "");
                   }}
                 >

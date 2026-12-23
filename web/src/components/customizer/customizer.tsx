@@ -4,7 +4,7 @@ import { Check, ChevronDown, ImagePlus, LayoutTemplate, MousePointerClick, Paint
 import { AnimatePresence, m } from "motion/react";
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
-import { fileToDataUrl } from "@/lib/image";
+import { uploadImage } from "@/lib/image";
 import { accentSwatches, backgroundSwatches, defaultStyle, isHex, readableOn, withDefaults } from "@/lib/style";
 import { palettes } from "@/lib/templates";
 import type { ProfileStyle } from "@/lib/types";
@@ -375,7 +375,7 @@ function BackgroundImage({ value, onChange }: { value: ProfileStyle; onChange: (
     setError("");
     setBusy(true);
     try {
-      onChange({ bgImage: await fileToDataUrl(file, 1280) });
+      onChange({ bgImage: await uploadImage(file, "bg") });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not use that image.");
     } finally {

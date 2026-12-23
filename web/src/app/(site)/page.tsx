@@ -5,12 +5,13 @@ import { Hero } from "@/components/landing/hero";
 import { HowItWorks } from "@/components/landing/how-it-works";
 import { Pillars } from "@/components/landing/pillars";
 import { TemplatesSection } from "@/components/landing/templates-section";
-import { codeForBusiness, qrUrl } from "@/lib/codes";
+import { brand } from "@/lib/brand";
 import { getProfile } from "@/lib/profiles";
 
 export default function HomePage() {
   const hero = getProfile("mehra-sweets")!;
-  const heroQr = qrUrl(codeForBusiness(hero.slug)!.id);
+  // The sample page isn't a real card: its QR opens the template gallery, where the samples live.
+  const heroQr = `${brand.url}/templates`;
 
   return (
     <>

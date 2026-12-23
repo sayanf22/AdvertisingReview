@@ -16,7 +16,7 @@ export function PublicProfile({ profile }: { profile: Profile }) {
     >
       <main className="mx-auto min-h-dvh w-full max-w-[30rem] md:py-10">
         <div className="min-h-dvh overflow-hidden md:min-h-[calc(100dvh-5rem)] md:rounded-[2.5rem] md:shadow-[0_40px_80px_-40px_rgb(0_0_0/0.35)]">
-          <ProfileView profile={profile} className="min-h-dvh md:min-h-[calc(100dvh-5rem)]" />
+          <ProfileView profile={profile} live className="min-h-dvh md:min-h-[calc(100dvh-5rem)]" />
         </div>
       </main>
       <TrackView slug={profile.slug} />

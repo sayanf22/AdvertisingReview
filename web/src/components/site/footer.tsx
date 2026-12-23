@@ -15,7 +15,7 @@ const groups = [
     title: "Shopkeepers",
     links: [
       { href: "/login", label: "Sign in" },
-      { href: "/p/mehra-sweets", label: "Sample page" },
+      { href: "/templates", label: "Sample page" },
     ],
   },
 ];

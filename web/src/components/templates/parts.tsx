@@ -123,6 +123,12 @@ export function Avatar({ profile, base, className, textClassName }: { profile: P
 /** Moved to src/lib/link-href.ts (shared with the server's /go redirect); re-exported for existing imports. */
 export { linkHref };
 
+/**
+ * True only on the live page (/p/{slug}), where clicks and alerts are real. Previews in the editor,
+ * onboarding and the landing page keep links pointing straight at their targets and send nothing.
+ */
+export const LiveContext = createContext(false);
+
 export function LinkA({
   link,
   profile,
@@ -136,15 +142,20 @@ export function LinkA({
   children: React.ReactNode;
   style?: React.CSSProperties;
 }) {
+  const live = useContext(LiveContext);
   const href = linkHref(link);
   const external = href.startsWith("http");
+  // On the live page, web links go through the counted server redirect /go/{slug}/{linkId} (the
+  // target is read from the published page, never from the URL); phone and email links can't be
+  // redirected, so they send an approximate click beacon.
+  const counted = live && external;
   return (
     <a
-      href={href}
+      href={counted ? `/go/${encodeURIComponent(profile.slug)}/${encodeURIComponent(link.id)}` : href}
       style={style}
       target={external ? "_blank" : undefined}
       rel={external ? "noopener noreferrer" : undefined}
-      onClick={() => track({ type: "click", slug: profile.slug, linkId: link.id, kind: link.kind })}
+      onClick={live && !external ? () => track({ type: "click", slug: profile.slug, linkId: link.id, kind: link.kind }) : undefined}
       className={className}
     >
       {children}

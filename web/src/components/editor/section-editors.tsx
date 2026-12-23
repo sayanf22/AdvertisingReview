@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowUp, BookOpen, ImagePlus, Plus, Trash2, Upload, UtensilsCrossed, X } from "lucide-react";
-import { fileToDataUrl } from "@/lib/image";
+import { ArrowDown, ArrowUp, BookOpen, ImagePlus, LoaderCircle, Plus, Trash2, Upload, UtensilsCrossed, X } from "lucide-react";
+import { uploadImage, type MediaKind } from "@/lib/image";
 import { AnimatePresence, m } from "motion/react";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -77,7 +77,7 @@ export function HeaderEditor({ profile, update }: P) {
     setFileError("");
     if (!file) return;
     try {
-      update({ logoUrl: await fileToDataUrl(file, 480) });
+      update({ logoUrl: await uploadImage(file, "logo") });
     } catch (e) {
       setFileError(e instanceof Error ? e.message : "Could not use that image.");
     }
@@ -299,20 +299,24 @@ export function LinksEditor({ profile, update }: P) {
   );
 }
 
-/** Small image picker used for photos and dishes. */
-export function PhotoPicker({ src, onPick, label, maxSide = 1080 }: { src?: string; onPick: (src?: string) => void; label: string; maxSide?: number }) {
+/** Small image picker used for photos and dishes. The image is uploaded (POST /api/me/media) when picked. */
+export function PhotoPicker({ src, onPick, label, kind = "gallery" }: { src?: string; onPick: (src?: string) => void; label: string; kind?: MediaKind }) {
   const ref = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   return (
     <span className="relative shrink-0">
       <button
         type="button"
         onClick={() => ref.current?.click()}
+        disabled={busy}
         aria-label={src ? `Change ${label}` : `Add ${label}`}
         title={src ? "Change photo" : "Add photo"}
         className="grid size-12 place-items-center overflow-hidden rounded-xl bg-paper ring-1 ring-line transition-shadow hover:ring-ink"
       >
-        {src ? (
+        {busy ? (
+          <LoaderCircle className="size-4 animate-spin text-slate" />
+        ) : src ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={src} alt="" className="size-full object-cover" />
         ) : (
@@ -331,12 +335,16 @@ export function PhotoPicker({ src, onPick, label, maxSide = 1080 }: { src?: stri
         className="hidden"
         onChange={async (e) => {
           const f = e.target.files?.[0];
+          e.target.value = "";
           if (!f) return;
+          setBusy(true);
           try {
             setError("");
-            onPick(await fileToDataUrl(f, maxSide));
+            onPick(await uploadImage(f, kind));
           } catch (err) {
             setError(err instanceof Error ? err.message : "Could not use that image.");
+          } finally {
+            setBusy(false);
           }
         }}
       />
@@ -430,7 +438,7 @@ function MenuPagesEditor({ profile, update }: P) {
         {pages.map((p, i) => (
           <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-mist p-2.5">
             <span className="w-6 shrink-0 text-center text-xs font-bold text-slate tabular-nums">{i + 1}</span>
-            <PhotoPicker src={p.src} label={`menu page ${i + 1}`} maxSide={1600} onPick={(src) => patch(i, { src })} />
+            <PhotoPicker src={p.src} label={`menu page ${i + 1}`} kind="menu_page" onPick={(src) => patch(i, { src })} />
             <input className={cn(inputClass, "h-11 min-w-0")} value={p.label} maxLength={30} placeholder={`Page ${i + 1}`} aria-label={`Page ${i + 1} name`} onChange={(e) => patch(i, { label: e.target.value })} />
             <div className="flex shrink-0">
               <IconBtn label="Move up" onClick={() => move(i, -1)} disabled={i === 0}>
@@ -475,7 +483,7 @@ function AddMenuPage({ disabled, onAdd }: { disabled: boolean; onAdd: (src: stri
           setBusy(true);
           setError("");
           try {
-            onAdd(await fileToDataUrl(f, 1600));
+            onAdd(await uploadImage(f, "menu_page"));
           } catch (err) {
             setError(err instanceof Error ? err.message : "Could not use that image.");
           } finally {
@@ -538,7 +546,6 @@ export function MenuUploadCard({ profile, update, onOpen }: P & { onOpen: () => 
       <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={onOpen}>
         {mode === "pages" ? "Rename, reorder or remove pages" : "Add and edit dishes"}
       </Button>
-      <p className="mt-3 text-xs text-slate">Demo: photos are kept in this browser only. Saving comes with the backend.</p>
     </section>
   );
 }
@@ -564,7 +571,7 @@ function DishesEditor({ profile, update }: P) {
               const patchItem = (p: Partial<typeof it>) => patchCat(ci, { items: cat.items.map((x, k) => (k === ii ? { ...x, ...p } : x)) });
               return (
                 <li key={it.id} className="flex items-center gap-2.5 rounded-2xl bg-mist p-2.5">
-                  <PhotoPicker src={it.img} label="dish photo" maxSide={640} onPick={(img) => patchItem({ img })} />
+                  <PhotoPicker src={it.img} label="dish photo" kind="dish" onPick={(img) => patchItem({ img })} />
                   <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_6rem]">
                     <input className={cn(inputClass, "h-10")} value={it.name} maxLength={40} placeholder="Dish name" aria-label="Dish name" onChange={(e) => patchItem({ name: e.target.value })} />
                     <input className={cn(inputClass, "h-10")} value={it.price ?? ""} maxLength={10} placeholder="Price" aria-label="Price (optional)" onChange={(e) => patchItem({ price: e.target.value || undefined })} />

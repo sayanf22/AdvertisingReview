@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowUpRight, Check, ChevronRight, Eye, EyeOff, MousePointerClick, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Customizer, PaletteGrid } from "@/components/customizer/customizer";
 import { useDashboard } from "@/components/dashboard/dashboard-shell";
 import { ProfileView } from "@/components/templates/profile-view";
@@ -13,7 +13,7 @@ import { PhoneFrame } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
 import { cn } from "@/lib/cn";
 import { qrUrl } from "@/lib/codes";
-import { hasUnpublishedChanges, publishDraft, useDraft, usePublishTick } from "@/lib/draft";
+import { useDraft } from "@/lib/draft";
 import { applyPreset, layoutSections } from "@/lib/templates";
 import type { Profile, SectionId } from "@/lib/types";
 import { AiPanel } from "./ai-builder";
@@ -32,16 +32,14 @@ const blurbs: Record<SectionId, string> = {
 };
 
 export function Editor() {
-  const { email, account } = useDashboard();
-  const { profile, update, ready } = useDraft(email);
+  const { account } = useDashboard();
+  const { profile, update, ready, changed, publish, flush, saveError, loadError } = useDraft();
   const [tab, setTab] = useState<Tab>("content");
   const [selected, setSelected] = useState<SectionId | undefined>();
   const [editOnPage, setEditOnPage] = useState(true);
   const [preview, setPreview] = useState(false);
   const [published, setPub] = useState<{ slug?: string; error?: string } | null>(null);
-  const tick = usePublishTick();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- tick re-checks after publishing
-  const changed = useMemo(() => ready && hasUnpublishedChanges(email, profile), [ready, email, profile, tick]);
+  const [publishing, setPublishing] = useState(false);
 
   const select = (id: SectionId) => {
     setSelected(id);
@@ -86,17 +84,19 @@ export function Editor() {
           </div>
           <div className="flex items-center gap-2.5">
             {ready && (
-              <span className="hidden items-center gap-1.5 text-xs font-semibold text-graphite sm:inline-flex" aria-live="polite">
+              <span className="hidden items-center gap-1.5 text-xs font-semibold text-graphite sm:inline-flex" aria-live="polite" title={saveError || undefined}>
                 <span className={cn("size-2 rounded-full", changed ? "bg-steel" : "bg-ink")} />
-                {changed ? "Not published yet" : "Live"}
+                {saveError ? "Not saved" : changed ? "Not published yet" : "Live"}
               </span>
             )}
             <Button
               size="sm"
-              disabled={!ready}
+              disabled={!ready || publishing}
               aria-label={changed ? "Publish changes" : "Publish"}
-              onClick={() => {
-                const r = publishDraft(email, profile);
+              onClick={async () => {
+                setPublishing(true);
+                const r = await publish();
+                setPublishing(false);
                 setPub("error" in r ? { error: r.error } : { slug: r.slug });
               }}
             >
@@ -106,13 +106,18 @@ export function Editor() {
         </div>
 
         <div className="px-4 py-7 pb-32 md:px-8 lg:pb-14">
+          {loadError && (
+            <p className="rounded-2xl bg-mist px-4 py-3 text-sm font-semibold" role="alert">
+              {loadError}
+            </p>
+          )}
           {ready && (
             <AnimatePresence mode="wait">
               {tab === "ai" ? (
                 <m.div key="ai" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
                   <AiPanel
                     profile={profile}
-                    businessName={account.businessName}
+                    beforeRun={flush}
                     onApply={(p) => {
                       update(p);
                       setTab("content");
@@ -320,7 +325,6 @@ function PublishedDialog({ qrId, profile, result, onClose }: { qrId?: string; pr
           You&apos;re live.
         </h2>
         <p className="mt-2 text-[0.9375rem] text-slate">{qrId ? `QR ${qrId} now opens ${profile.name || "your page"}.` : "Scan your QR to link it to this page."}</p>
-        <p className="mt-4 rounded-2xl bg-mist px-3 py-2 text-xs font-semibold text-graphite">Demo: the live page shows this version in this browser only. With the backend, everyone who scans sees it.</p>
         <div className="mt-6 grid gap-2.5">
           {result.slug && (
             <ButtonLink href={`/p/${result.slug}`} variant="secondary" target="_blank">

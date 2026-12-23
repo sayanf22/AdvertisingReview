@@ -1,27 +1,37 @@
 "use client";
 
 import { ArrowDownRight, ArrowUpRight, BellRing, Eye, MousePointerClick, Nfc, QrCode, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { LinkIcon } from "@/components/ui/link-icon";
-import { getAnalytics, type RangeDays } from "@/lib/analytics";
+import { fetchAnalytics, type Analytics, type RangeDays } from "@/lib/analytics";
+import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { useDraft } from "@/lib/draft";
 import { AreaChart, BarList, Donut, HourBars, Sparkline } from "./charts";
 import { DashPage, useDashboard } from "./dashboard-shell";
 
 const ranges: RangeDays[] = [7, 30, 90];
 
+/** The user's own numbers from GET /api/me/analytics (counted on the server). */
 export function useAnalytics(days: RangeDays) {
-  const { email } = useDashboard();
-  const { profile, ready } = useDraft(email);
-  const [now, setNow] = useState<Date | null>(null);
+  const { account } = useDashboard();
+  const [state, setState] = useState<{ days: RangeDays; data: Analytics | null; error: string }>({ days, data: null, error: "" });
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- dates are only known on the client
-    setNow(new Date());
-  }, []);
-  const data = useMemo(() => (ready && now ? getAnalytics(email, profile, days, now) : null), [ready, now, email, profile, days]);
-  return { data, profile };
+    const ctl = new AbortController();
+    fetchAnalytics(days, ctl.signal)
+      .then((data) => setState({ days, data, error: "" }))
+      .catch((error: unknown) => {
+        if (!ctl.signal.aborted) setState({ days, data: null, error: errorText(error, "Couldn't load your numbers. Try again in a moment.") });
+      });
+    return () => ctl.abort();
+  }, [days]);
+
+  const current = state.days === days ? state : { days, data: null, error: "" };
+  return { data: current.data, error: current.error, kind: account.kind };
 }
+
+/** Owner alerts sent from a vehicle page in the range. */
+export const alertTotal = (data: Analytics) => (data.alerts ?? []).reduce((n, a) => n + a.count, 0);
 
 export function Change({ value }: { value: number }) {
   const up = value >= 0;
@@ -35,8 +45,8 @@ export function Change({ value }: { value: number }) {
 
 export function AnalyticsView() {
   const [days, setDays] = useState<RangeDays>(30);
-  const { data, profile } = useAnalytics(days);
-  const vehicle = profile.kind === "vehicle";
+  const { data, error, kind } = useAnalytics(days);
+  const vehicle = kind === "vehicle";
 
   return (
     <DashPage
@@ -60,24 +70,29 @@ export function AnalyticsView() {
       }
     >
       {!data ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <span key={i} className="h-36 animate-pulse rounded-[1.75rem] bg-paper" />
-          ))}
-        </div>
+        error ? (
+          <p className="rounded-[1.75rem] bg-paper p-6 text-sm font-semibold" role="alert">
+            {error}
+          </p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <span key={i} className="h-36 animate-pulse rounded-[1.75rem] bg-paper" />
+            ))}
+          </div>
+        )
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
             <Kpi icon={<Eye className="size-4" />} label="Page views" value={data.totals.views} change={data.change.views} spark={data.series.map((s) => s.views)} dark />
-            <Kpi icon={<QrCode className="size-4" />} label="QR scans" value={data.totals.scans} change={data.change.scans} spark={data.series.map((s) => Math.round(s.views * 0.62))} />
-            <Kpi icon={<Nfc className="size-4" />} label="NFC taps" value={data.totals.taps} change={data.change.taps} spark={data.series.map((s) => Math.round(s.views * 0.21))} />
-            <Kpi
-              icon={vehicle ? <BellRing className="size-4" /> : <MousePointerClick className="size-4" />}
-              label={vehicle ? "Owner alerts" : "Button clicks"}
-              value={data.totals.clicks}
-              change={data.change.clicks}
-              spark={data.series.map((s) => s.clicks)}
-            />
+            {/* The daily series has views and clicks only: scans and taps show no sparkline rather than an estimate. */}
+            <Kpi icon={<QrCode className="size-4" />} label="QR scans" value={data.totals.scans} change={data.change.scans} />
+            <Kpi icon={<Nfc className="size-4" />} label="NFC taps" value={data.totals.taps} change={data.change.taps} />
+            {vehicle ? (
+              <Kpi icon={<BellRing className="size-4" />} label="Owner alerts" value={alertTotal(data)} />
+            ) : (
+              <Kpi icon={<MousePointerClick className="size-4" />} label="Button clicks" value={data.totals.clicks} change={data.change.clicks} spark={data.series.map((s) => s.clicks)} />
+            )}
           </div>
 
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.6fr_1fr]">
@@ -131,7 +146,6 @@ export function AnalyticsView() {
               QR scans and NFC taps are counted on our server the moment the link opens. QR and NFC use different links, so they never mix. Bots, link previews and
               browser prefetches are left out, and repeat scans within 30 seconds count once. Phone and email button clicks are approximate.
             </p>
-            <p className="mt-2 text-xs font-medium text-slate">Demo numbers. Live counting starts when the backend is connected.</p>
           </div>
         </>
       )}
@@ -139,7 +153,7 @@ export function AnalyticsView() {
   );
 }
 
-function Kpi({ icon, label, value, change, spark, dark }: { icon: React.ReactNode; label: string; value: number; change: number; spark: number[]; dark?: boolean }) {
+function Kpi({ icon, label, value, change, spark, dark }: { icon: React.ReactNode; label: string; value: number; change?: number; spark?: number[]; dark?: boolean }) {
   return (
     <div className={cn("flex flex-col rounded-[1.75rem] p-5 md:p-6", dark ? "bg-ink text-paper" : "bg-paper")}>
       <div className="flex items-center justify-between gap-2">
@@ -149,13 +163,15 @@ function Kpi({ icon, label, value, change, spark, dark }: { icon: React.ReactNod
         </span>
       </div>
       <p className="mt-4 text-3xl font-extrabold tracking-tight tabular-nums md:text-4xl">{value.toLocaleString("en-IN")}</p>
-      <div className="mt-2 flex items-center gap-2">
-        <span className={dark ? "[&>span]:bg-paper [&>span]:text-ink" : ""}>
-          <Change value={change} />
-        </span>
-        <span className="text-xs font-medium opacity-70">vs previous</span>
-      </div>
-      <Sparkline values={spark} className={cn("mt-3", dark ? "text-paper/70" : "text-ink/60")} />
+      {change !== undefined && (
+        <div className="mt-2 flex items-center gap-2">
+          <span className={dark ? "[&>span]:bg-paper [&>span]:text-ink" : ""}>
+            <Change value={change} />
+          </span>
+          <span className="text-xs font-medium opacity-70">vs previous</span>
+        </div>
+      )}
+      {spark && <Sparkline values={spark} className={cn("mt-3", dark ? "text-paper/70" : "text-ink/60")} />}
     </div>
   );
 }

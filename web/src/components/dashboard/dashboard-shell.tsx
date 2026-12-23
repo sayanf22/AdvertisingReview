@@ -6,13 +6,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { AiMark } from "@/components/ui/ai-mark";
 import { Logo } from "@/components/ui/logo";
-import { findAccount } from "@/lib/accounts";
+import { api, ApiError } from "@/lib/api";
+import { signOut as endSession } from "@/lib/auth";
 import { cn } from "@/lib/cn";
-import { codeForBusiness } from "@/lib/codes";
-import { endUserSession, getUserEmail, getUserSessionVersion } from "@/lib/session";
 import type { Account } from "@/lib/types";
 
-type Ctx = { email: string; account: Account; refresh: () => void };
+/** `refresh` re-reads the account from the server (GET /api/me) after a change such as onboarding. */
+type Ctx = { email: string; account: Account; refresh: () => Promise<void> };
 const DashboardContext = createContext<Ctx | null>(null);
 
 export function useDashboard() {
@@ -34,47 +34,40 @@ function navFor(): NavItem[] {
   return items;
 }
 
-function readAccount(): { email: string; account: Account } | null {
-  const email = getUserEmail();
-  const account = email ? findAccount(email) : undefined;
-  // Approved accounts still need the emailed approval code before the dashboard opens.
-  // A session from before a password reset or suspension (older sessionVersion) is refused.
-  if (!email || !account || account.status !== "approved" || account.activation) return null;
-  if ((account.sessionVersion ?? 0) !== getUserSessionVersion()) return null;
-  const qrId = account.qrId ?? (account.businessSlug ? codeForBusiness(account.businessSlug)?.id : undefined);
-  return { email, account: { ...account, qrId } };
-}
-
-export function DashboardShell({ children }: { children: React.ReactNode }) {
+/**
+ * The signed-in user's frame. The account comes from the server (src/app/dashboard/layout.tsx checks
+ * the session for every page load); every screen's data comes from /api/me/* with the same check.
+ */
+export function DashboardShell({ account: initial, children }: { account: Account; children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const [state, setState] = useState<{ email: string; account: Account } | null>(null);
+  const [account, setAccount] = useState(initial);
 
-  const refresh = useCallback(() => setState(readAccount()), []);
-
-  useEffect(() => {
-    const s = readAccount();
-    if (!s) {
-      endUserSession();
-      router.replace("/login");
-      return;
+  const refresh = useCallback(async () => {
+    try {
+      setAccount(await api<Account>("/api/me"));
+    } catch (error) {
+      // The session ended (suspended, signed out elsewhere, idle): back to sign-in.
+      if (error instanceof ApiError && error.status === 401) router.replace("/login");
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- session is only known after mount
-    setState(s);
+    router.refresh();
   }, [router]);
 
   const onboarding = path === "/dashboard/start";
 
   useEffect(() => {
-    if (state && !state.account.kind && !onboarding) router.replace("/dashboard/start");
-  }, [state, onboarding, router]);
+    if (!account.kind && !onboarding) router.replace("/dashboard/start");
+  }, [account.kind, onboarding, router]);
 
-  const signOut = () => {
-    endUserSession();
+  const signOut = async () => {
+    await endSession();
     router.replace("/login");
+    router.refresh();
   };
 
-  if (!state || (!state.account.kind && !onboarding)) {
+  const state = { email: account.email, account };
+
+  if (!account.kind && !onboarding) {
     return (
       <div className="grid min-h-dvh place-items-center bg-mist">
         <LoaderCircle className="size-6 animate-spin text-slate" />

@@ -85,8 +85,8 @@ export function CodeInput({
 }
 
 /**
- * Demo of attempt limiting: after `max` failures, lock for `seconds`.
- * The real limit is enforced on the server (per code, per account and per IP).
+ * Attempt limit shown in the form: after `max` failures, wait `seconds`.
+ * The real limits are enforced on the server (per code, per account and per IP).
  */
 export function useAttemptLimit(max = 5, seconds = 60) {
   const [fails, setFails] = useState(0);
@@ -110,9 +110,4 @@ export function useAttemptLimit(max = 5, seconds = 60) {
   };
 
   return { lockedFor, attemptsLeft: max - fails, fail, reset: () => setFails(0) };
-}
-
-/** Builds a fresh 6-digit demo code. A real code is generated and emailed by the server. */
-export function demoCode() {
-  return String(Math.floor(100000 + Math.random() * 900000));
 }

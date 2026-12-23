@@ -6,10 +6,9 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
-import { updateAccount } from "@/lib/accounts";
-import { changePassword } from "@/lib/auth";
 import { formatDate } from "@/lib/admin-store";
-import { endUserSession } from "@/lib/session";
+import { api, errorText } from "@/lib/api";
+import { changePassword, signOut } from "@/lib/auth";
 import { pageKinds } from "@/lib/templates";
 import { DashPage, useDashboard } from "./dashboard-shell";
 import { KindIcon } from "./kind-icon";
@@ -18,7 +17,23 @@ export function AccountPanel() {
   const { email, account, refresh } = useDashboard();
   const router = useRouter();
   const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const kind = pageKinds.find((k) => k.id === account.kind);
+
+  /** POST /api/me/reset-kind: the draft is cleared and onboarding starts again; the live page stays up. */
+  const changeKind = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/me/reset-kind", { method: "POST", body: { confirm: true } });
+      await refresh();
+      router.replace("/dashboard/start");
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
 
   const rows = [
     ["Name", account.ownerName],
@@ -53,20 +68,18 @@ export function AccountPanel() {
               <div className="mt-5 rounded-2xl bg-mist p-4">
                 <p className="text-sm font-semibold">Start again with a new type? Your current page draft is replaced.</p>
                 <div className="mt-3 flex gap-2">
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      updateAccount(email, { kind: undefined });
-                      refresh();
-                      router.replace("/dashboard/start");
-                    }}
-                  >
-                    Yes, change
+                  <Button size="sm" disabled={busy} onClick={() => void changeKind()}>
+                    {busy ? <LoaderCircle className="size-4 animate-spin" /> : "Yes, change"}
                   </Button>
                   <Button size="sm" variant="secondary" onClick={() => setConfirm(false)}>
                     Cancel
                   </Button>
                 </div>
+                {error && (
+                  <p className="mt-2 text-sm font-semibold" role="alert">
+                    {error}
+                  </p>
+                )}
               </div>
             ) : (
               <Button variant="secondary" size="sm" className="mt-5" onClick={() => setConfirm(true)}>
@@ -85,9 +98,10 @@ export function AccountPanel() {
             <Button
               variant="secondary"
               className="mt-6 w-full"
-              onClick={() => {
-                endUserSession();
+              onClick={async () => {
+                await signOut();
                 router.replace("/login");
+                router.refresh();
               }}
             >
               <LogOut className="size-4" /> Sign out
@@ -109,9 +123,16 @@ function ChangePassword({ email }: { email: string }) {
 
   if (!open) {
     return (
-      <Button variant="secondary" className="mt-5 w-full" onClick={() => (setOpen(true), setMsg(null))}>
-        <KeyRound className="size-4" /> Change password
-      </Button>
+      <>
+        <Button variant="secondary" className="mt-5 w-full" onClick={() => (setOpen(true), setMsg(null))}>
+          <KeyRound className="size-4" /> Change password
+        </Button>
+        {msg?.ok && (
+          <p className="mt-3 text-sm font-semibold" role="status">
+            {msg.text}
+          </p>
+        )}
+      </>
     );
   }
   return (
@@ -120,7 +141,7 @@ function ChangePassword({ email }: { email: string }) {
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        const r = await changePassword(email, cur, next);
+        const r = await changePassword(cur, next);
         setBusy(false);
         if ("ok" in r) {
           setMsg({ ok: true, text: "Password changed. Other devices are signed out." });

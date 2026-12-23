@@ -9,11 +9,10 @@ import { ProfileView } from "@/components/templates/profile-view";
 import { Button } from "@/components/ui/button";
 import { PhoneFrame } from "@/components/ui/phone-frame";
 import { PickCard } from "@/components/ui/pick-card";
-import { updateAccount } from "@/lib/accounts";
+import { api, ApiError, errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { saveDraft } from "@/lib/draft";
 import { sampleFor, starterProfile } from "@/lib/profiles";
-import { applyPreset, pageKinds, presetsFor } from "@/lib/templates";
+import { pageKinds, presetsFor } from "@/lib/templates";
 import type { MenuMode, ProfileKind } from "@/lib/types";
 import { useDashboard } from "./dashboard-shell";
 import { KindIcon } from "./kind-icon";
@@ -40,7 +39,9 @@ const menuOptions: { id: MenuMode; title: string; line: string; points: string[]
 /** First sign-in: page type → (QR Menu: how to show the menu) → template. */
 export function Onboarding() {
   const router = useRouter();
-  const { email, account, refresh } = useDashboard();
+  const { account, refresh } = useDashboard();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [step, setStep] = useState<Step>("kind");
   const [kind, setKind] = useState<ProfileKind | null>(account.kind ?? null);
   const [menuMode, setMenuMode] = useState<MenuMode>("pages");
@@ -51,12 +52,23 @@ export function Onboarding() {
 
   const draft = useMemo(() => (kind ? starterProfile(kind, account.businessName, menuMode) : null), [kind, account.businessName, menuMode]);
 
-  const finish = () => {
-    if (!kind || !draft) return;
+  /** POST /api/me/onboarding: the server sets the page type and creates the first draft from the template. */
+  const finish = async () => {
+    if (!kind || !draft || busy) return;
     const preset = presetsFor(kind).find((p) => p.id === presetId) ?? presetsFor(kind)[0]!;
-    saveDraft(email, applyPreset(draft, preset));
-    updateAccount(email, { kind });
-    refresh();
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/me/onboarding", { method: "POST", body: { kind, presetId: preset.id, ...(kind === "menu" ? { menuMode } : {}) } });
+    } catch (err) {
+      // Already set (another tab or device finished first): carry on to the editor.
+      if (!(err instanceof ApiError && err.status === 409)) {
+        setBusy(false);
+        setError(errorText(err));
+        return;
+      }
+    }
+    await refresh();
     router.replace("/dashboard/editor");
   };
 
@@ -162,7 +174,12 @@ export function Onboarding() {
             <h1 className="text-3xl font-extrabold tracking-[-0.03em] md:text-5xl">Choose a template</h1>
             <p className="mt-2 text-[0.9375rem] text-slate md:text-base">Colours, buttons and sections can all be changed next.</p>
             <PresetPicker profile={draft} value={presetId} onPick={(p) => setPresetId(p.id)} className="mt-8" />
-            <Nav onBack={back} onNext={finish} nextLabel="Start editing" />
+            {error && (
+              <p className="mt-6 text-sm font-semibold" role="alert">
+                {error}
+              </p>
+            )}
+            <Nav onBack={back} onNext={() => void finish()} nextDisabled={busy} nextLabel="Start editing" />
           </m.div>
         )}
       </AnimatePresence>

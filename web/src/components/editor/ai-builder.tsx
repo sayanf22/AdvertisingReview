@@ -8,33 +8,74 @@ import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { LinkIcon } from "@/components/ui/link-icon";
 import { aiSources, prefill, type AiValues } from "@/lib/ai-prefill";
+import { api, errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { Profile } from "@/lib/types";
 
 /** Moved to src/lib/ai-prefill.ts (shared with the server's fallback); re-exported for existing imports. */
 export { aiSources, prefill, type AiValues };
 
-/** AI pre-fill inside the editor. The result shows in the live preview; nothing changes until "Apply". */
-export function AiPanel({ profile, businessName, onApply }: { profile: Profile; businessName: string; onApply: (p: Profile) => void }) {
+/** The fields the AI pre-fill writes; everything else on the page stays as the user has it. */
+const AI_FIELDS = ["name", "initials", "category", "tagline", "about", "links"] as const;
+
+/**
+ * AI pre-fill inside the editor (POST /api/me/ai-prefill: DeepSeek when configured, otherwise the same
+ * deterministic pre-fill as before). The result shows here; nothing changes until "Apply", and only
+ * Publish makes it public.
+ */
+export function AiPanel({
+  profile,
+  onApply,
+  beforeRun,
+}: {
+  profile: Profile;
+  onApply: (p: Profile) => void;
+  /** Saves the draft first, so the server starts from what the user sees. */
+  beforeRun?: () => Promise<unknown>;
+}) {
   const id = useId();
   const [values, setValues] = useState<AiValues>({});
   const [phase, setPhase] = useState<"input" | "running" | "done">("input");
   const [done, setDone] = useState(0);
+  const [answer, setAnswer] = useState<Profile | null>(null);
+  const [error, setError] = useState("");
 
   const rootRef = useRef<HTMLDivElement>(null);
   const filled = aiSources.filter((s) => values[s.kind]?.trim());
-  const result = useMemo(() => (phase === "done" ? prefill(profile, values, businessName) : null), [phase, profile, values, businessName]);
+  const result = useMemo(() => {
+    if (phase !== "done" || !answer) return null;
+    const picked = Object.fromEntries(AI_FIELDS.map((k) => [k, answer[k]])) as Partial<Profile>;
+    return { ...profile, ...picked };
+  }, [phase, answer, profile]);
   const tasks = [...filled.map((s) => (s.kind === "maps" ? "Checking Google Maps" : `Reading ${s.label}`)), "Writing the About", "Sorting your buttons"];
 
+  // The task list keeps moving while the server works; it finishes once the answer is in.
   useEffect(() => {
     if (phase !== "running") return;
     if (done >= tasks.length) {
+      if (!answer) return;
       const t = window.setTimeout(() => setPhase("done"), 400);
       return () => window.clearTimeout(t);
     }
-    const t = window.setTimeout(() => setDone((d) => d + 1), 750);
+    const t = window.setTimeout(() => setDone((d) => (answer || d < tasks.length - 1 ? d + 1 : d)), 750);
     return () => window.clearTimeout(t);
-  }, [phase, done, tasks.length]);
+  }, [phase, done, tasks.length, answer]);
+
+  const run = async () => {
+    setAnswer(null);
+    setError("");
+    setDone(0);
+    setPhase("running");
+    try {
+      await beforeRun?.();
+      const picked = Object.fromEntries(aiSources.map((s) => [s.kind, values[s.kind]?.trim() ?? ""]));
+      const r = await api<{ profile: Profile }>("/api/me/ai-prefill", { method: "POST", body: { values: picked } });
+      setAnswer(r.profile);
+    } catch (err) {
+      setError(errorText(err));
+      setPhase("input");
+    }
+  };
 
   return (
     <div ref={rootRef} className="scroll-mt-32">
@@ -61,8 +102,7 @@ export function AiPanel({ profile, businessName, onApply }: { profile: Profile; 
               // Close the phone keyboard and bring the progress list into view.
               (document.activeElement as HTMLElement | null)?.blur();
               rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-              setDone(0);
-              setPhase("running");
+              void run();
             }}
           >
             <div className="space-y-3">
@@ -99,6 +139,11 @@ export function AiPanel({ profile, businessName, onApply }: { profile: Profile; 
                 </div>
               ))}
             </div>
+            {error && (
+              <p className="mt-4 text-sm font-semibold" role="alert">
+                {error}
+              </p>
+            )}
             <Button type="submit" size="lg" className="mt-6 w-full" disabled={!filled.length}>
               Build with AI <ArrowRight className="size-4" />
             </Button>

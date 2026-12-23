@@ -16,6 +16,8 @@ coverage/
 *.pem
 *.key
 
+# Container check output (deploy/test/run.ps1): logs, git bundle, ZAP and audit reports
+deploy/test/out/
 # Local tooling
 .DS_Store
 Thumbs.db

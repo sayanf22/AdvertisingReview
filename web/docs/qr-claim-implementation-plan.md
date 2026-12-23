@@ -1,6 +1,6 @@
 # Designtotap – QR claim, approval and permanent binding
 
-**Implementation plan · backend not built yet · written 11 December 2026**
+**Implementation plan · written 11 December 2026 · backend built 22 December 2026 (see section 0)**
 
 This is the plan for the one feature the client cares about most: the owner prints QR codes in bulk, sells them in
 the shop, the buyer scans one to sign up, the owner approves the account, and from then on that QR is tied to that
@@ -11,6 +11,36 @@ spam sign-ins. Every step below says what can go wrong and what stops it.
 
 Related: [security-and-backend-flow.md](security-and-backend-flow.md) (general platform security, analytics, API list).
 Where the two documents differ, **this one wins** for anything about QR codes, claiming and approval.
+
+---
+
+## 0. Status: what was built
+
+The backend described here is built (Next.js 16.5 + PostgreSQL 19 + a pg-boss worker) and replaces every demo module
+of the frontend. Deployment for the Hostinger KVM 2 VPS is in [`deploy/`](../../deploy/) with a step-by-step
+[`deploy/RUNBOOK.md`](../../deploy/RUNBOOK.md); the Linux check results are in
+[`deploy/test/RESULTS.md`](../../deploy/test/RESULTS.md).
+
+Where the build differs from the text below, the build wins. The differences, with the reason for each:
+
+| Topic (section) | Plan text | As built | Why |
+|---|---|---|---|
+| Runtime (13) | Node 22 LTS, PostgreSQL 16+ | **Node.js 26 LTS** (NodeSource) and **PostgreSQL 19** (PGDG) on the VPS; `engines.node >= 22.12` so Node 22 runs build and tests locally | newer supported majors on 22 Dec 2026 |
+| User sign-in (4 step 5, 12) | `POST /api/auth/sign-in/email` | **`POST /api/auth/sign-in/account`** (custom Better Auth plugin `cardAuth`, which also serves `verify-approval`, `resend-approval` and `reset-token-valid`). `sign-in/email` is the **owner** sign-in (then TOTP or passkey); a user account there gets the generic "Email or password is incorrect." | the built-in endpoint cannot return the waiting / paused / approval-code states or create the 15-minute pending-verification session |
+| Breached passwords (6.1) | Better Auth `haveIBeenPwned()` plugin | one policy function for card sign-up, reset, change password and the owner CLI: the 15–128 character rules + HIBP k-anonymity range check, **fail closed** ("We couldn't check this password right now…") | one rule set everywhere; tests run offline against a stub |
+| Admin plugin (13) | Better Auth admin plugin | **not used**; roles live in `users.role`, owner actions are app endpoints with audit logging | its create-user and impersonation endpoints contradict "no owner-created logins" |
+| Session cookie (6) | users `SameSite=Lax` | **`SameSite=Strict`** for everyone, `HttpOnly`, `Secure`, prefix `dtt` (`__Secure-dtt.session_token` in production); 7 days absolute, idle 24 h (users) / 30 min (owner), owner sessions 2 h | no flow needs the cookie on a cross-site navigation |
+| Uploads (6b-1 of the security doc) | 2 MB vs 8 MB input | the browser resizes to WebP first (8 MB pre-check stays), the server caps each upload at **2 MB**, sniffs PNG/JPEG/WebP, re-encodes with sharp (logo 512, dish 800, menu page 2000, background 1600, gallery 1080 px) | both limits hold and nothing the UI accepts fails |
+| Scan answers (4 step 1, 3.2) | state screen at `/q` | `/q/{id}` and `/t/{id}` answer **302 to `/p/{slug}`** for an active, published card and **302 to `/setup/{id}`** for everything else, unknown ids included (identical answer); `/setup/{id}` renders the state screen | one small redirect handler; unknown and known ids look the same |
+| Shared-link views (10, security doc 6c) | `?s=qr` query | the `/q` / `/t` redirect sets a 60-second `dtt_src` cookie; the page beacon counts a *Shared link* view only without it. https buttons go through **`/go/{slug}/{linkId}`** | link ids are unique per page only; no query string in shared URLs |
+| Batches (7) | up to 5,000 codes | up to **5,000**; cards start `generated` and become `in_stock` when the print file is downloaded; the print file is **one ZIP** (vector PDF + CSV), AES-256-GCM sealed, downloadable once within 24 h after step-up; re-issue covers `generated` and `in_stock` cards | an expired, never-downloaded print file can still be recovered |
+| Email (13) | Nodemailer + client SMTP | **Resend** HTTP API (brief); every email is an encrypted pg-boss job, sent by the worker | approval codes and reset links must exist only in the email |
+| Gaadi Hatao (6b of the security doc) | relayed alerts | alerts are **counted, not delivered** (`AlertDelivery = none`); call/WhatsApp buttons use the numbers the owner entered | provider is an open question (18.7) |
+
+Versions checked with `npm view` on 22 Dec 2026 and pinned: `next` 16.5.3, `react` 19.3.1, `better-auth` and
+`@better-auth/passkey` 1.7.31, `drizzle-orm` 0.45.4, `pg` 8.23.1, `zod` 4.6.7, `@node-rs/argon2` 2.2.2,
+`rate-limiter-flexible` 11.9.0, `pg-boss` 12.43.0, `resend` 6.50.1, `sharp` 0.35.6. Re-check advisories before
+go-live (RUNBOOK "Before go-live").
 
 ---
 
@@ -200,7 +230,7 @@ locked (`SELECT … FOR UPDATE`). The browser is never trusted.
 - **Hold card** (suspected fraud): card `held`, user `rejected`, IP noted. Only the owner can release it, which also
   resets the card's counters.
 
-### Step 5 · First sign-in (`POST /api/auth/sign-in/email` → `POST /api/auth/verify-approval`)
+### Step 5 · First sign-in (`POST /api/auth/sign-in/account` → `POST /api/auth/verify-approval`)
 
 - The user signs in with email + password. Right password on an approved account that hasn't entered its code →
   a short **pending-verification session** (15 minutes, can do nothing but enter the code or ask for a new one).
@@ -291,7 +321,7 @@ REVOKE DELETE ON qr_codes FROM app_user;
 | Password rules | 15–128 characters, spaces allowed, no composition rules, no forced expiry, checked against common and breached passwords (Have I Been Pwned, k-anonymity) and against the email, name and business name | 15+ characters, same checks |
 | Password storage | Argon2id, m = 19 MiB, t = 2, p = 1 (OWASP minimum), unique salt per hash | same |
 | Forgot password | Email link, 1 hour, single use, token stored hashed; all sessions revoked after the reset | Owner recovery codes (shown once at setup) |
-| Session cookie | `__Secure-` prefixed, `HttpOnly`, `Secure`, `SameSite=Lax` | same, `SameSite=Strict` |
+| Session cookie | `__Secure-` prefixed, `HttpOnly`, `Secure`, `SameSite=Strict` (built; the plan said Lax, section 0) | same, `SameSite=Strict` |
 | Session length | 7 days absolute, 24 h idle | 2 h absolute, 30 min idle |
 | Sensitive actions | Change password needs the current password | Step-up: fresh authenticator code within 10 min (approve, resend code, export, replace card, change roles) |
 | Revocation | All sessions revoked on password reset, suspend or email change; other sessions on password change | Sign out everywhere button |
@@ -310,7 +340,8 @@ emailAndPassword: {
   revokeSessionsOnPasswordReset: true,
   sendResetPassword: ({ user, url }) => { void queueEmail(user.email, "reset", url) }, // not awaited: no timing leak
 },
-plugins: [haveIBeenPwned(), twoFactor() /* owner */, passkey() /* owner */],
+plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval */, twoFactor() /* owner */, passkey() /* owner */],
+// built: no haveIBeenPwned() plugin; the breached-password check is part of the password policy (section 0)
 ```
 
 - **Sign-in** answers "Email or password is incorrect." for an unknown email and a wrong password, and always runs one
@@ -327,8 +358,8 @@ plugins: [haveIBeenPwned(), twoFactor() /* owner */, passkey() /* owner */],
   bypassed).
 - Every query for user data filters by the session's user id **and** PostgreSQL Row-Level Security enforces it, with the
   app connecting as a non-owner role that sets `app.user_id` per transaction.
-- Use the current patched releases at build time (checked 11 Dec 2026: `next` 16.5.1, `better-auth` 1.7.30,
-  `drizzle-orm` 0.45.4, `zod` 4.6.7, `@node-rs/argon2` 2.2.2) and re-check advisories before go-live.
+- Use the current patched releases at build time (built with, checked 22 Dec 2026: `next` 16.5.3, `better-auth`
+  1.7.31, `drizzle-orm` 0.45.4, `zod` 4.6.7, `@node-rs/argon2` 2.2.2) and re-check advisories before go-live.
 
 ### Roles
 
@@ -460,7 +491,7 @@ The client asked to show scans and taps only if they can be counted properly. Th
   - Some security scanners look like browsers; the list catches most. Unique counts are the better number for these.
   - NFC counts are accurate only if tags are written with the `/t/` link and locked. Unlocked or wrongly written tags
     count as QR scans or not at all.
-- **Button clicks**: `https` links (website, Instagram, WhatsApp `wa.me`, Maps) go through `/go/{linkId}`, a server
+- **Button clicks**: `https` links (website, Instagram, WhatsApp `wa.me`, Maps) go through `/go/{slug}/{linkId}`, a server
   redirect counted the same way. `tel:` and `mailto:` links cannot be redirected reliably, so they are counted with a
   first-party beacon and labelled "approximate" in the dashboard.
 
@@ -535,42 +566,69 @@ removes the client-side read from `/p/{slug}`.
 
 ## 12. Endpoints
 
+As built (route handlers in `web/src/app/**/route.ts`). Every mutation checks `Origin` (403 otherwise); JSON answers
+are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up" = a TOTP code within the last
+10 minutes (`403 {code:"step_up_required"}` until then).
+
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/q/:id`, `/t/:id` | anyone | state screen or 302 to the page; counts scans |
-| POST | `/api/claim/code` | anyone with Turnstile | card code on a sold card → 30-minute claim ticket cookie |
-| POST | `/api/claim/signup` | claim ticket + Turnstile | email, password, name, business, phone → pending sign-up (same answer for every email) |
-| POST | `/api/auth/sign-in/email` | Better Auth | email + password; an approved account without its code gets a pending-verification session |
-| POST | `/api/auth/verify-approval`, `/api/auth/resend-approval` | pending-verification session | 6-digit approval code → card active, permanent binding, full session |
-| POST | `/api/auth/request-password-reset`, `/api/auth/reset-password`, `/api/auth/change-password` | Better Auth | forgot, reset (activated accounts only), change |
-| POST | `/api/auth/*` | Better Auth | sessions, owner 2FA |
-| GET/PUT | `/api/me/profile` | user | own **draft** only; GET also returns `published_at`, `has_unpublished_changes` |
-| POST | `/api/me/publish` | approved user | copies draft → published, revalidates `/p/{slug}` and the `/q` cache (section 11.1) |
-| GET | `/api/me/analytics?days=` | user | own stats only |
-| GET | `/go/:linkId` | anyone | counted redirect for https links |
-| POST | `/api/events` | anyone | beacon for approximate clicks and Gaadi Hatao alerts |
-| POST | `/api/alerts/:qrId` | anyone with Turnstile | Gaadi Hatao relay |
-| * | `/api/owner/*` | owner (step-up for sensitive) | batches, one-time print file, sign-ups (approve → email approval code, resend, reject, hold), release held cards, users, replace card, audit |
-| POST | `/api/staff/sell` | staff or owner | marks a card Sold |
+| GET, HEAD | `/q/{id}`, `/t/{id}` | anyone | 302 to `/p/{slug}` (active + published) or to `/setup/{id}` (everything else, unknown ids too); counts scans and taps; 429 after 60 unknown ids per IP in 10 min |
+| GET | `/setup/{id}` | anyone | server-rendered state screen (section 4 step 1); the card-code form only for a Sold card |
+| POST | `/api/scan/verify` | anyone + Turnstile | clears the unknown-id soft limit for this IP |
+| POST | `/api/claim/code` | anyone + Turnstile | card code on a sold card → `dtt_claim` ticket cookie (30 min, HttpOnly, SameSite=Strict) |
+| POST | `/api/claim/signup` | claim ticket + Turnstile | email, password, name, business, phone → `{ok:true}` padded to ≥ 1.2 s, same answer for every email |
+| POST | `/api/auth/sign-in/account` | anyone | **user** sign-in: `{ok}` + session, or `{state: pending \| blocked \| needs-code}` after the right password only; Turnstile after 3 failures |
+| POST | `/api/auth/verify-approval`, `/api/auth/resend-approval` | pending-verification cookie | 6-digit approval code → card active, permanent binding, full session; resend once a minute, 5 a day |
+| POST | `/api/auth/request-password-reset` | anyone + Turnstile (header) | always the same answer; only activated user accounts get the 1-hour link |
+| POST | `/api/auth/reset-token-valid`, `/api/auth/reset-password` | token | check (does not spend) and reset; all sessions revoked |
+| POST | `/api/auth/change-password` | user or owner session | current password + policy; other sessions revoked |
+| POST | `/api/auth/sign-in/email` → `/api/auth/two-factor/verify-totp` | owner + Turnstile (header) | **owner** sign-in: password, then TOTP; or `/api/auth/passkey/*` |
+| GET, POST | `/api/auth/get-session`, `/api/auth/sign-out`, `/api/auth/revoke-sessions` | session | Better Auth session endpoints ("Sign out everywhere") |
+| GET | `/api/me` | user | own account (no ids taken from the request) |
+| GET, PUT | `/api/me/profile` | user | own **draft** only; GET returns `{draft, publishedAt, hasUnpublishedChanges, slug}` |
+| POST | `/api/me/onboarding`, `/api/me/reset-kind` | user | pick the page type and template; reset it (draft cleared, live page stays) |
+| POST | `/api/me/publish` | approved user, active card | copies draft → published, expires the `/p/{slug}` cache and the `/q` cache (section 11.1) |
+| POST | `/api/me/media` | user | image upload (2 MB, sniffed, re-encoded WebP); `GET /media/{uuid}.webp` serves it |
+| POST | `/api/me/ai-prefill` | user | SSRF-safe website read + DeepSeek when a key is set, else the built-in pre-fill; 10 a day |
+| GET | `/api/me/analytics?days=7\|30\|90` | user | own stats only |
+| GET, HEAD | `/go/{slug}/{linkId}` | anyone | counted 302 to the published https link |
+| POST | `/api/events` | anyone | page-view beacon (shared links) and approximate tel:/mailto: clicks; always 204 |
+| POST | `/api/alerts/{slug}` | anyone, Turnstile from the 2nd alert | Gaadi Hatao alert (counted, not delivered: section 0) |
+| POST | `/api/owner/step-up` | owner | TOTP → 10-minute step-up for this session |
+| GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit`, `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never card codes or approval codes |
+| POST | `/api/owner/batches` | owner | new batch (1–5,000 cards), generated by the worker |
+| POST | `/api/owner/batches/{id}/print-file`, `/reissue-codes`; GET `/export` | owner + step-up | one-time ZIP (PDF + CSV with card codes); new codes; ID/link list without codes |
+| POST | `/api/owner/users/{id}/approve`, `/resend-code` | owner + step-up | approval code emailed (never returned) |
+| POST | `/api/owner/users/{id}/reject`, `/hold`, `/suspend`, `/reactivate` | owner | sign-up decisions and account state |
+| POST | `/api/owner/codes/{publicId}/release`; `/replace` | owner; replace + step-up | release a held card; replace a damaged card (old one retired) |
+| POST | `/api/staff/sell`; GET `/api/owner/sales/recent` | staff or owner | marks a card Sold; today's sales |
 
 ---
 
 ## 13. Stack and server setup
 
-- **App**: Next.js 16 on Node 22 LTS, `next start` under `systemd`, non-root user, `NODE_ENV=production`. Pin and update
-  Next.js on every security release (2026 had several proxy-bypass, SSRF and DoS fixes).
-- **Database**: PostgreSQL 16+, listening on localhost only. App role without DDL rights; migrations run by a separate
-  role. Daily `pg_dump` encrypted with age/GPG, copied off the server.
-- **Libraries**: Drizzle ORM, Better Auth (email and password, Have I Been Pwned, two-factor, passkey, admin), `@node-rs/argon2`, `rate-limiter-flexible`, zod, sharp,
-  pg-boss, Nodemailer (client's SMTP), `qrcode` for rendering.
+As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/setup-server.sh) and released with
+`deploy/release.sh`; the step-by-step guide is [`deploy/RUNBOOK.md`](../../deploy/RUNBOOK.md).
+
+- **App**: Next.js 16.5 on **Node.js 26 LTS**, `next start -H 127.0.0.1 -p 3000` under `systemd`
+  (`designtotap-web`), plus the pg-boss worker (`designtotap-worker`), both as the non-root user `designtotap` with
+  `NoNewPrivileges`, `ProtectSystem=strict` and only the media folder writable. Pin and update Next.js on every
+  security release (2026 had several proxy-bypass, SSRF and DoS fixes).
+- **Database**: **PostgreSQL 19**, listening on localhost only. App role `dtt_app` without DDL rights; migrations run
+  as `dtt_migrator` from `/etc/designtotap/migrate.env`. Daily `pg_dump` + media encrypted with age, 14 kept,
+  copied off the server with rclone; monthly restore test into a scratch database.
+- **Libraries**: Drizzle ORM, Better Auth (email and password, two-factor, passkey; no admin or HIBP plugin, section 0),
+  `@node-rs/argon2`, `rate-limiter-flexible`, zod, sharp, pg-boss, Resend (email), `qrcode` + pdf-lib for the print file.
 - **Edge**: Nginx with TLS (Let's Encrypt, auto-renew), HTTP/2, `limit_req` zones, real-IP handling, gzip/brotli. Optional
   free Cloudflare proxy for DDoS absorption.
 - **Headers**: HSTS, nonce-based CSP, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`,
   `Permissions-Policy` (baseline already in `next.config.ts`).
 - **VPS**: UFW (22 with keys only, 80, 443), `fail2ban` for SSH, unattended security upgrades, SSH password login off,
   root login off.
-- **Secrets** in `/etc/designtotap/env` (mode 600): `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CARD_PEPPER`,
-  `PRINT_FILE_KEY`, `TURNSTILE_SECRET`, `SMTP_*`, `DEEPSEEK_API_KEY`. Never in git, never logged.
+- **Secrets** in `/etc/designtotap/env` (mode 600, generated by `setup-server.sh`): `DATABASE_URL`,
+  `BETTER_AUTH_SECRET`, `CARD_PEPPER`, `APP_SECRET`, `PRINT_FILE_KEY`, `TURNSTILE_SECRET`, `RESEND_API_KEY`,
+  `DEEPSEEK_API_KEY`; the full list is [`deploy/env.example`](../../deploy/env.example). Never in git, never logged.
+  The app refuses to start in production with test keys, placeholder secrets, http URLs or test overrides.
 
 ---
 
@@ -623,6 +681,12 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 
 ## 16. Build order (backend phase)
 
+All ten phases are built. Phases 2–9 are covered by the automated suites in `web/tests` (`npm test`: unit, db and
+api projects against PostgreSQL 19; `npm run test:e2e`: Playwright against the production build). Phase 1 and the
+local part of phase 10 are checked in a disposable Ubuntu 24.04 container (`deploy/test/run.ps1`, results in
+`deploy/test/RESULTS.md`). What needs the real domain (SSL Labs, real Turnstile and Resend keys, external ZAP scan)
+is the "Before go-live" checklist in `deploy/RUNBOOK.md`.
+
 | Phase | Work | Check |
 |---|---|---|
 | 1 | VPS hardening, PostgreSQL, Nginx, TLS, systemd, backups | SSL Labs A+, backup restore works |
@@ -638,35 +702,39 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 
 ---
 
-## 17. Frontend changes made now (demo only, no backend)
+## 17. What was built
 
-- Login no longer reveals account state before the right password is entered, and the website has no open sign-up:
-  unknown emails are told to scan their QR.
-- QR IDs are 12 characters (`AR-XXXX-XXXX-XXXX`) with Crockford input cleanup.
-- No sign-up anywhere on the public site (no "Set up your QR" buttons); the header and CTA say "Sign in", and the
-  sign-in page says "New card? Scan the QR on it".
-- Card flow (`src/lib/claims.ts`, `components/flow/claim-flow.tsx`): `/q/{id}` → `/setup/{id}` → "Set up your card"
-  → card code (`XXXX-XXXX`, the demo shows the printed code) → sign-up (email, password twice, name, business, phone)
-  → "Waiting for approval". Per-card limits are kept in the browser (`readGuard` in `src/lib/admin-store.ts`): 5 wrong
-  → 30-minute lock, 10 wrong → On hold, 3 sign-ups per card.
-- Owner *Users*: approve (6-digit approval code, shown in the demo), resend, reject (deletes the sign-up, card back to
-  Sold), hold. There is no *Create user*. *Codes*: held cards have *Release* (resets the counters).
-- First sign-in (`components/flow/activate-form.tsx`, `ApprovalCodeForm`): email + password → 6-digit approval code
-  (resend once a minute) → card bound → page-type onboarding. Scanning the card then opens the published page, or
-  "Coming soon" with the business name.
-- Batch page: *Print file (once)* with the card codes, printable cards with the code on the back; the console never
-  shows codes on screen.
-- Email + password sign-in (`src/lib/auth.ts`, `components/flow/access-flow.tsx`), forgot password (`/forgot-password`,
-  demo shows the emailed link) and reset (`/reset-password`, token read once and removed from the URL, no-referrer),
-  change password in *Account*. Rules in `src/lib/password.ts`. Demo passwords are hashed in the browser with
-  PBKDF2-SHA256 (600,000 iterations); seeded demo accounts use the demo password shown on the sign-in page.
-- A password reset, password change or suspension bumps the account's session version, so older sessions stop working.
-- Card states in the owner console: In stock, Sold, Waiting approval, Approved, Active, On hold, Retired. A *Sell*
-  action (no email needed). Unsold, waiting and held cards show their own scan screens.
-- NFC links (`/t/…`) shown in My QR and the batch export.
-- Gaadi Hatao text is Hinglish (Latin script).
-- The editor saves a draft; **Publish** copies it to the live page. The dashboard and editor show "Not published yet"
-  or "Live", and *View live page* opens the published version (section 11.1; demo stores it in the browser).
+The demo modules are gone: no accounts, card codes, approval codes, drafts or sessions live in the browser any more,
+and the production build contains no demo logins, demo password, demo TOTP or on-screen codes (checked by the
+`no-demo` Playwright spec). Screens kept their design and copy; they now call the server.
+
+- **Server** (`web/src/server/**`, shared by Next.js and the worker): lazy config with production refusals, JSON
+  logger that redacts codes, tokens and passwords and masks emails, HMAC/HKDF/AES-GCM helpers, Drizzle with
+  `withUser`/`withOwner`/`withSystem`/`withPublic` transactions (RLS), the section 9 limits in `src/server/limits.ts`
+  (PostgreSQL store), server-side Turnstile, Better Auth with the `cardAuth` plugin, session guard and owner step-up,
+  card states with row locks, the batch job and one-time print file, scan counting, profiles with draft/published,
+  uploads, SSRF-safe AI pre-fill, analytics roll-ups, Gaadi Hatao alert limits.
+- **Database** (`web/drizzle/`): the section 11 tables, the section 5 binding trigger, immutable public ids, an
+  insert-only audit log, RLS on user data, `SECURITY DEFINER` functions for public reads, two roles (`dtt_migrator`,
+  `dtt_app`).
+- **Worker** (`npm run worker`): encrypted email jobs through Resend, batch generation and re-issue, hourly clean-ups,
+  nightly analytics roll-up, salt rotation, 90-day event purge, media clean-up.
+- **Card flow**: `/q/{id}` and `/t/{id}` → `/setup/{id}` (server-rendered state) → card code with Turnstile → sign-up
+  → "Waiting for approval" → owner approves with step-up → approval code by email → `/login`: email + password, then
+  the code → page type → editor → Publish → every scan opens `/p/{slug}`. Locks, On hold and sign-up counts are
+  stored on the card row and re-checked on every request; the UI only shows them.
+- **Owner console** (`/ar-hq`, 404 without an owner session): password + TOTP or passkey sign-in; Sell; sign-ups
+  (approve, resend, reject, hold, suspend, reactivate); batches (one-time ZIP print file, re-issue, export without
+  codes); codes (release, replace card); businesses; a Security page (passkeys, sign out everywhere). Approve, resend,
+  print file, re-issue, export, replace and adding a passkey ask for a fresh authenticator code.
+- **Pages**: `/p/{slug}` is rendered on the server from `profiles.published` only, cached in memory with a tag that
+  Publish, suspend and replace expire at once; drafts never reach it. Uploads go to `/api/me/media`.
+- **Headers**: nonce CSP with `'strict-dynamic'` from `src/proxy.ts` on every page (`style-src 'unsafe-inline'` stays
+  for the templates' style attributes), the other headers from `next.config.ts`.
+- **Owner creation**: `npm run owner:create` (on the server: `sudo designtotap-owner-create`) asks for the password,
+  turns on two-factor and prints the authenticator link and 10 backup codes once.
+- **Deployment**: `deploy/` (setup script, Nginx, systemd units and timers, backup, restore test, uptime check,
+  release and rollback) and `deploy/RUNBOOK.md`.
 
 ---
 
@@ -681,6 +749,20 @@ Plus a dependency audit (`npm audit`, Next.js advisories) and an external scan (
 5. NFC: standard NTAG213/215 (locked) or NTAG 424 DNA (anti-clone, higher cost)?
 6. Should the console be limited to the shop's IP address?
 7. SMS or WhatsApp provider for Gaadi Hatao relays (needs an account and has running costs).
+
+Open points from the backend build (current behaviour kept until decided):
+
+8. **Domain**: `designtotap.in` is a placeholder. It is printed into every QR code (`APP_URL`), so it must be
+   confirmed before the first batch is printed.
+9. **Cloudflare Workers demo**: `wrangler.jsonc` and `web/wrangler.jsonc` are kept, and a push to `main` still
+   triggers Workers Builds. The Worker cannot run the backend (no PostgreSQL, native modules); see
+   `deploy/test/RESULTS.md`. Decide whether to switch it off once the VPS is live.
+10. **Gaadi Hatao delivery and masked calls**: alerts are counted, not delivered; the call/WhatsApp buttons show the
+    number the owner entered (question 7).
+11. **Owner backup codes**: the CLI prints 10 backup codes, but the console sign-in offers TOTP and passkey only. If
+    the authenticator is lost, a new owner is created from the server command line.
+12. Limits (question 3) live in `web/src/server/limits.ts`; the console IP allowlist (question 6) is a commented block
+    in `deploy/nginx/designtotap.conf`; no staff accounts can be created yet (question 2).
 
 ---
 

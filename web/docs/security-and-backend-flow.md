@@ -1,165 +1,199 @@
 # Designtotap – security and backend flow
 
-The current build is **frontend only**. Accounts, sessions, codes and drafts are demo data in the browser
-(`localStorage` and readable cookies), so nothing here is secure yet. This document is the plan the
-backend must follow. Stack per the agreement: Next.js + PostgreSQL on the client's VPS.
+The backend is built (22 December 2026): Next.js 16.5 route handlers and server components, PostgreSQL 19 with
+Row-Level Security, a pg-boss worker, Better Auth sessions, all on the client's VPS behind Nginx
+([`deploy/RUNBOOK.md`](../../deploy/RUNBOOK.md)). Nothing security-relevant lives in the browser: no accounts, codes,
+drafts or sessions in `localStorage`, no readable cookies. For QR codes, claiming and approval,
+[qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) wins where the two documents differ; its section 0
+lists where the build differs from the original plan.
 
 ## Roles
 
 | Role | Who | Can |
 |---|---|---|
-| Owner (super admin) | The site owner only | Generate card batches (one-time print file with card codes), approve/reject sign-ups, suspend users, see all codes and businesses |
-| Shopkeeper (user) | An approved account | Edit only their own profile, see only their own QR |
-| Visitor | Anyone scanning | View published profile pages |
+| Owner (super admin) | The site owner only, created from the server command line | Generate card batches (one-time print file with card codes), sell cards, approve/reject/hold sign-ups, suspend accounts, release and replace cards, see all codes and businesses, read the audit log |
+| Staff (optional) | Shop counter | Mark cards Sold, see today's own sales. No staff accounts can be created yet (open question) |
+| Shopkeeper (user) | An activated account | Edit only their own page, see only their own QR and analytics |
+| Visitor | Anyone scanning | View published pages, send Gaadi Hatao alerts |
 
-Every server handler checks the role **and** ownership (`profile.owner_id = session.user_id`). Hiding a link or a
-route in the UI is never the protection.
+Every server handler checks the session, the role **and** ownership (the user id always comes from the session,
+never from the request), and PostgreSQL RLS enforces it again. Hiding a link or a route in the UI is never the
+protection; `src/proxy.ts` only does fast redirects.
 
 ## 1. Owner console
 
-- Lives at a non-public path (`OWNER_BASE` in `src/lib/brand.ts`, currently `/ar-hq`). It is not linked anywhere and
-  not listed in `robots.txt`. Responses carry `X-Robots-Tag: noindex` and `Cache-Control: no-store`.
-- Without an owner session, every console route returns **404** (implemented in `src/proxy.ts`), so the console is not
-  discoverable. Only the login page answers.
-- Login: email + password, then a TOTP code from an authenticator app (mandatory 2FA).
-  - Passwords hashed with Argon2id (or bcrypt cost ≥ 12). Never logged.
-  - TOTP secret encrypted at rest; one-time recovery codes shown once.
-  - 5 failed attempts → 15-minute lock per account and per IP. Generic error messages.
-- Recommended extra: IP allowlist or VPN in front of the console path at the reverse proxy.
-- Owner sessions: 2 hours, re-auth for sensitive actions (deleting batches, changing owner email).
+- Lives at a non-public path (`OWNER_BASE` in `src/lib/brand.ts`, `/ar-hq`). Not linked anywhere and not listed in
+  `robots.txt`. Responses carry `X-Robots-Tag: noindex` and `Cache-Control: no-store`.
+- Without an owner session every console page and every `/api/owner/*` endpoint answers **404**, also for a signed-in
+  user (checked in the console layout and in every handler). Only the login page answers.
+- Login: Turnstile, email + password (`POST /api/auth/sign-in/email`), then a TOTP code
+  (`/api/auth/two-factor/verify-totp`), or a passkey. 2FA is mandatory: the owner is created with it on
+  (`npm run owner:create`), and a session without it is refused by the session guard.
+  - Passwords hashed with Argon2id (m = 19 MiB, t = 2, p = 1). Never logged.
+  - TOTP secret and backup codes encrypted at rest with `BETTER_AUTH_SECRET`; a TOTP time-step is never accepted twice.
+  - 5 failures per 15 min per IP; 10 per hour per account lock it for 1 hour and email the owner. Generic errors.
+  - A sign-in from a new device emails the owner.
+- Optional extra: an IP allowlist for `/ar-hq` and `/api/owner/` in Nginx (commented block in
+  `deploy/nginx/designtotap.conf`).
+- Owner sessions: 2 hours absolute, 30 minutes idle. Approve, resend code, print file, re-issue codes, export,
+  replace card and adding a passkey need a **step-up**: an authenticator code within the last 10 minutes
+  (`POST /api/owner/step-up`). The Security page has *Sign out everywhere*.
+- Every owner action writes the insert-only `audit_log` (no update or delete, enforced by triggers and grants).
 
 ## 2. Shopkeeper accounts and approval
 
-**Superseded by [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 4 and 6.** In short:
+As built, per [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 4 and 6:
 
 - There is no sign-up page. New accounts start only from a **sold** card: card code (under the scratch-off panel) →
   email + password + details → owner approval → 6-digit approval code by email → first sign-in. No owner-created logins.
-- Sign-in is email + password (Argon2id, 15+ characters, breached-password check); forgot password by a 1-hour email link. The sign-in form answers the same for
-  every email; account state is shown only after the right password.
-- A card can be set up only after it is marked Sold, and only with its card code (plan section 4).
-- Changing a login email is done by the owner only.
+- Sign-in is email + password on `POST /api/auth/sign-in/account` (Argon2id, 15–128 characters, breached-password
+  check that fails closed); forgot password by a 1-hour, single-use email link. The sign-in form answers the same for
+  every email (body and timing); account state is shown only after the right password.
+- A card can be set up only after it is marked Sold, and only with its card code.
+- Changing a login email is not offered (Better Auth's `change-email` is disabled).
 
 ## 3. QR setup flow
 
-**Superseded by [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 2–5**: QR states
-`in_stock → sold → claim_pending → approved → active`, an 8-character card code under a scratch-off panel, a 6-digit
-approval code emailed after approval, per-card attempt and sign-up limits, `/q` and `/t`
-answering 302 to `/p/{slug}`, and a permanent QR-to-account binding enforced by a database trigger.
+As built, per [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 2–5: card states
+`generated → in_stock → sold → claim_pending → approved → active` (plus `held`, `suspended`, `retired`), an
+8-character card code under a scratch-off panel (stored as an HMAC with `CARD_PEPPER`), a 6-digit approval code
+emailed after approval, per-card attempt and sign-up limits on the card row, `/q` and `/t` answering 302, and a
+permanent QR-to-account binding enforced by a database trigger.
 
 ## 4. Sessions and requests
 
-- Session id in a `__Host-` cookie: `HttpOnly; Secure; SameSite=Lax; Path=/`. Session stored server-side
-  (PostgreSQL, Redis later), rotated on login and role change, revoked on suspend.
-- The demo cookies in `src/lib/session.ts` are replaced entirely. `src/proxy.ts` keeps doing fast redirects, but
-  the real check happens again in every server action / route handler.
-- Mutations only through POST server actions or route handlers. CSRF: SameSite cookies + `Origin` header check.
-- Validate every input on the server with a schema (zod): lengths, email format, URL scheme (`https:`, `tel:`,
-  `mailto:`, WhatsApp only), hex colours, slider ranges 0–100.
-- Parameterised queries only (no string-built SQL). App DB user has least privilege (no DDL in production).
+- Better Auth sessions stored in PostgreSQL. Cookie `__Secure-dtt.session_token` in production
+  (`dtt.session_token` on http in tests): `HttpOnly; Secure; SameSite=Strict; Path=/`. Users: 7 days absolute, 24 h
+  idle; owner: 2 h absolute, 30 min idle. A new session id on every sign-in.
+- Other cookies: `__Host-dtt_pv` (15-minute pending verification before the approval code), `__Host-dtt_claim`
+  (30-minute claim ticket after the right card code), `__Secure-dtt.two_factor` (owner 2FA step), `dtt_src`
+  (60 s, `Path=/api/events`, scan source for the view beacon). All `HttpOnly`.
+- Sessions are re-checked on every page load and request (`getSession` wrapper: status, idle time, role), and revoked
+  on suspend, password reset (all) and password change (all others).
+- Mutations only through route handlers: `Origin` must equal `APP_URL` (or `Sec-Fetch-Site: same-origin`), plus
+  SameSite=Strict cookies. Bodies are limited in size and validated with strict zod objects (unknown fields → 400).
+- Parameterised queries only (Drizzle). The app connects as `dtt_app` (DML only, no `DELETE` on cards, insert-only
+  audit log, RLS on user data); migrations run as `dtt_migrator` from a separate env file.
+- Client IP = `X-Real-IP` set by Nginx (`TRUST_PROXY=1`); `X-Forwarded-For` is cleared by Nginx and never read.
 
 ## 5. Profile content and uploads
 
-- Text is rendered as text (React escapes it). No HTML from users.
-- Logo/photo uploads: max 2 MB, check magic bytes (PNG/JPEG/WebP), re-encode server-side (strips EXIF and
-  payloads), store with random file names outside the app directory, serve with `Content-Type` and `nosniff`.
-- Links: allow only safe schemes; outbound links get `rel="noopener noreferrer"`.
+- Text is rendered as text (React escapes it). No HTML from users. The profile JSON is validated with one strict
+  zod schema (`src/lib/profile-schema.ts`) on save and on publish, with length caps on every field.
+- Uploads (`POST /api/me/media`): max 2 MB, magic bytes checked (PNG/JPEG/WebP), re-encoded to WebP with sharp
+  (EXIF rotation applied, then all metadata dropped), random uuid names in `MEDIA_DIR` outside the app, served from
+  `/media/{uuid}.webp` with `image/webp`, `nosniff` and a sandbox CSP. 20 uploads an hour, 50 MB per user.
+- Profile media fields accept only `/media/{uuid}.webp` paths of the user's own uploads (checked on save and publish).
+- Links: only `http`, `https`, `tel` and `mailto`; https buttons go through `/go/{slug}/{linkId}`, which redirects only
+  to the link stored in the published page; outbound links get `rel="noopener noreferrer"`.
 
 ## 6. AI profile builder (DeepSeek)
 
-- Runs on the server only. The API key stays in an environment variable, never sent to the browser.
-- Only signed-in, approved users. Rate limit: e.g. 10 runs per user per day (controls DeepSeek cost).
-- SSRF protection for fetched links: `https` only, resolve DNS and block private, loopback and link-local
-  ranges, follow at most 3 redirects with the same checks, 5 s timeout, 1 MB body cap.
-- AI output is a **draft**. The shopkeeper reviews it before publishing (agreement clause 12.5).
+- Runs on the server only (`POST /api/me/ai-prefill`). The API key stays in an environment variable. Without a key
+  the built-in pre-fill runs and nothing leaves the server.
+- Only signed-in, activated users; 10 runs per user per day.
+- SSRF protection for the website link: https on port 443 only, every DNS answer must be public unicast (private,
+  loopback, link-local, metadata, CGNAT, ULA and mapped forms refused), the checked address is pinned for the
+  connection, at most 3 redirects with the same checks, 5 s, 1 MB, `text/html` only.
+- AI output fills text fields of the draft only (URLs stay as the user typed them). The shopkeeper reviews it before
+  publishing (agreement clause 12.5).
 
 ## 6a. Signed-in routing
 
 - A signed-in user opening `/` is redirected to `/dashboard`; the logo inside the dashboard links to `/dashboard`.
-- The public site stays reachable on purpose at `/home` (`PUBLIC_HOME` in `src/lib/brand.ts`).
-- Implemented in `src/proxy.ts`; the backend keeps the same rule using the real session cookie.
+- The public site stays reachable at `/home` (`PUBLIC_HOME` in `src/lib/brand.ts`).
+- `src/proxy.ts` redirects on the presence of the session cookie; the dashboard layout checks the real session on the
+  server and sends anyone else to `/login`.
 
 ## 6b. Page types and first sign-in
 
-- `accounts.kind` is `menu | personal | business | vehicle`, NULL until the user picks one on first sign-in
-  (`/dashboard/start`). While NULL, every dashboard route sends the user to that screen.
-- Changing the type later (Account page) resets the draft; ask for confirmation server-side too.
+- `users.kind` is `menu | personal | business | vehicle`, NULL until the user picks one on first sign-in
+  (`/dashboard/start`, `POST /api/me/onboarding`). While NULL, every dashboard route sends the user to that screen.
+- Changing the type later (Account page, `POST /api/me/reset-kind` with `confirm: true`) clears the draft; the live
+  page stays until the next publish.
 - **Menu** is view-only: categories and items (name, price ≤ 10 chars, description ≤ 80, veg flag). No ordering or payments.
-- **Gadi Hatao (vehicle)**: the owner's phone number is **never** sent to the browser.
-  - "Call owner" goes through a masked-call / call-relay provider, or a server endpoint that returns a temporary relay number.
-  - "WhatsApp owner" and the one-tap alerts are sent by the server (WhatsApp Business API, SMS or email) to the owner.
-  - Rate limit alerts per QR and per IP (e.g. 3 per 10 minutes) and add Turnstile/captcha after repeats, so the owner
-    cannot be spammed. Store alert counts only, not the sender's phone.
+- **Gaadi Hatao (vehicle)**: one-tap alerts go to `POST /api/alerts/{slug}`: 3 per car per network per 10 minutes,
+  Turnstile from the 2nd alert, 30 per car per day; only an IP HMAC is stored. Alerts are **counted, not delivered**
+  until a relay provider is chosen (open question); the call/WhatsApp buttons use the numbers the owner entered.
 
 ## 6b-1. QR Menu content (menu photos or dishes)
 
-A QR Menu page has a `menu_mode`, picked during first sign-in and switchable in the editor:
+A QR Menu page has a `menuMode`, picked during first sign-in and switchable in the editor:
 
 | Mode | Default | What the owner adds | What visitors see |
 |---|---|---|---|
 | `pages` | **yes** | Photos of the printed menu, added one by one, in order (max 12), each with an optional name | Page chips, pages stacked full width, tap to zoom |
 | `dishes` | no | Dishes grouped in categories: name + photo (required), price and veg mark optional (max 15 categories × 60 dishes) | Dish list or dish cards with photos |
 
-Both lists are kept when switching, so changing mode never deletes work. Backend rules:
+Both lists are kept when switching, so changing mode never deletes work. As built:
 
-- **Storage**: table `media` (`id uuid, owner_id, kind (logo|bg|gallery|menu_page|dish), path, width, height, bytes, sha256, created_at`).
-  `profiles.data` stores media ids only, never file paths or URLs from the client.
-- **Upload** (`POST /api/me/media`, multipart, session + ownership): accept PNG/JPEG/WebP by magic bytes only; reject
-  anything else (including PDF, SVG, HEIC renamed). Input cap 8 MB; re-encode with `sharp` to WebP, strip metadata,
-  rotate by EXIF, cap the long side (menu page 2000 px, dish 800 px, logo 512 px, background 1600 px). Store under a
-  random name outside the app directory; serve from `/media/{id}.webp` with `Content-Type: image/webp`,
-  `X-Content-Type-Options: nosniff`, long cache.
-- **Limits**: 20 uploads per hour per user, 50 MB stored per user, 12 menu pages, 900 dishes. Over the limit → 429 or
-  a clear "limit reached" message.
-- **Order and edits**: `PUT /api/me/profile` sends the ordered list of media ids; the server checks every id belongs to the
-  user before saving. Deleting a page or dish deletes its file in a background job.
-- **Validation** (zod): page name ≤ 30 chars, dish name ≤ 40, price ≤ 10, category ≤ 30; `menu_mode` in `pages|dishes`.
+- **Storage**: table `media` (`id uuid, user_id, kind (logo|bg|gallery|menu_page|dish), bytes, width, height,
+  created_at`), files `${MEDIA_DIR}/{id}.webp`. The profile JSON holds `/media/{id}.webp` paths of the user's own
+  media only.
+- **Upload**: the browser resizes first (logo 480, gallery 1080, dish 640, menu page 1600, background 1280 px; 8 MB
+  pre-check), then the server rules of section 5 apply (server caps: menu page 2000, dish 800, logo 512,
+  background 1600, gallery 1080 px).
+- **Limits**: 20 uploads per hour per user, 50 MB stored per user, 12 menu pages, 900 dishes.
+- **Clean-up**: a nightly job deletes media older than 24 h that neither the draft nor the published page uses.
+- **Validation** (zod): page name ≤ 30 chars, dish name ≤ 40, price ≤ 10, category ≤ 30; `menuMode` in `pages|dishes`.
 - **Public page**: only the active mode is rendered; the other list is not sent to visitors.
 
 ## 6c. Analytics
 
-- Public pages call `track()` (`src/lib/analytics-track.ts`), switched on with `NEXT_PUBLIC_TRACKING=on`.
-  It sends `view` (with source `qr | nfc | link`), `click` (link id and kind) and `alert` (vehicle message) to `POST /api/events`.
-- QR source: the `/q/{id}` redirect appends `?s=qr`; NFC cards are written with `?s=nfc`. The server strips it after counting.
-- Events table: `profile_id, type, link_id, source, device_class, created_at, visitor_hash`.
-  `visitor_hash = HMAC(daily_salt, ip + user_agent)` so unique visitors can be counted without storing IPs.
-  Drop raw events after 90 days; keep daily rollups (`profile_id, day, views, visitors, scans, taps, clicks`).
-- `POST /api/events` is unauthenticated, so: validate the payload, rate limit per IP, ignore bots by user agent,
-  and accept only ids that exist. A user can read **only their own** analytics (`GET /api/me/analytics?days=7|30|90`,
-  same shape as `src/lib/analytics.ts`).
+- Scans and taps are counted on the server in `/q/{id}` and `/t/{id}` (no JavaScript). The redirect sets a 60-second
+  `dtt_src` cookie; the page beacon (`POST /api/events`, `NEXT_PUBLIC_TRACKING=on`) counts a *Shared link* view only
+  when that cookie is absent. https button clicks are counted exactly in `/go/{slug}/{linkId}`; `tel:` and `mailto:`
+  clicks come from the beacon and are labelled approximate.
+- Not counted: `HEAD`, prefetch/prerender requests, link-preview bots, crawlers, scripts and our own uptime check
+  (`src/server/scan/bots.ts`), the same visitor on the same card within 30 s, and anything over 300 events an hour per IP.
+- `visitor_hash = HMAC(daily_salt, ip + user_agent)`; the salt rotates daily (India time) and raw IPs are not stored.
+  Raw events are deleted after 90 days; `daily_stats` keeps the per-day numbers.
+- A user reads **only their own** analytics: `GET /api/me/analytics?days=7|30|90`, same shape as `src/lib/analytics.ts`.
 
-## 6d. API contract the frontend is built for
+## 6d. API contract (as built)
 
-| Frontend module (demo today) | Endpoint |
+| Frontend module | Endpoints |
 |---|---|
-| `lib/accounts.ts` | `POST /api/auth/email` (send code), `POST /api/auth/verify`, `POST /api/access-requests` |
-| `lib/draft.ts` | `GET /api/me/profile` (draft + `has_unpublished_changes`), `PUT /api/me/profile` (draft), `POST /api/me/publish` (draft → published). Rules: [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) section 11.1 |
-| `components/templates/live-profile.tsx` (demo only) | removed; `/p/{slug}` renders `profiles.published` on the server |
+| `lib/auth.ts` | `POST /api/auth/sign-in/account`, `/request-password-reset`, `/reset-token-valid`, `/reset-password`, `/change-password`, `/sign-out`, `GET /api/auth/get-session`; owner: `/sign-in/email`, `/two-factor/verify-totp` |
+| `lib/claims.ts` | `POST /api/claim/code`, `POST /api/claim/signup`, `POST /api/auth/verify-approval`, `POST /api/auth/resend-approval` |
+| `lib/draft.ts` | `GET/PUT /api/me/profile`, `POST /api/me/publish`, `POST /api/me/onboarding`, `POST /api/me/reset-kind` (rules: plan section 11.1) |
+| `lib/image.ts` | `POST /api/me/media` |
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
-| Owner console | `GET/POST /api/owner/users`, `PATCH /api/owner/users/{email}`, `POST /api/owner/batches`, `GET /api/owner/codes` |
-| Card set-up (`lib/claims.ts`) | `GET /q/{id}` (redirect), `POST /api/claim/code`, `POST /api/claim/signup`, `POST /api/auth/verify-approval`, owner approve/resend/reject/hold under `/api/owner/*` |
+| `components/editor/ai-builder.tsx` | `POST /api/me/ai-prefill` |
+| `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}` |
+| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|reissue-codes\|export, codes, codes/{publicId}/release\|replace, businesses, audit, sales/recent, step-up}`, `POST /api/staff/sell` |
+| `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |
+| `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |
 
-Swapping the demo modules for these calls does not change any screen.
+Shapes and status codes are listed in the endpoint table of the plan (section 12) and in the route handlers
+(`web/src/app/**/route.ts`).
 
 ## 7. Platform
 
-- HTTPS only (free SSL), HSTS. Baseline headers are already set in `next.config.ts`:
-  HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, COOP.
-  Add a nonce-based Content-Security-Policy with the backend.
-- VPS: firewall (only 80/443 and SSH with keys), SSH password login off, automatic security updates,
-  reverse proxy rate limits on `/login`, `/setup/*`, `/forgot-password`, the console path and the AI endpoint.
-- Secrets in environment variables or a vault; never in git or logs.
-- Audit log table: owner sign-ins, approvals, suspensions, batch generation, QR re-assignment (who, what, when, IP).
-- Backups: daily PostgreSQL dumps, encrypted, kept off the server, restore tested.
+- HTTPS only (Let's Encrypt, auto-renewed by `certbot.timer`), TLS 1.2/1.3, HTTP/2, HSTS. Headers: nonce-based CSP
+  with `'strict-dynamic'` (set in `src/proxy.ts`), HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy` (`no-referrer` on `/reset-password`), `Permissions-Policy`, COOP (`next.config.ts`).
+- VPS (`deploy/setup-server.sh`): UFW (22 rate-limited, 80, 443), SSH keys only, root login off, fail2ban for SSH,
+  unattended security upgrades, PostgreSQL on localhost only, Next.js on 127.0.0.1:3000 only, services as a non-root
+  user with systemd sandboxing.
+- Nginx `limit_req` per IP on `/q/` and `/t/` (120/min), `/api/auth/` and `/api/claim/`, the console and the AI
+  endpoint; `limit_conn`; 3 MB body cap; access log without query strings.
+- Secrets in `/etc/designtotap/env` (mode 600, generated by the setup script); never in git or logs. The app refuses
+  to start in production with test keys, placeholders or test overrides.
+- Audit log table: owner sign-ins, approvals, rejections, holds, suspensions, batches, print files, exports, sales,
+  releases, card replacements, publishes (who, what, when, IP as an HMAC).
+- Backups: daily `pg_dump` + media, encrypted with age, 14 kept, copied off the server with rclone; a monthly restore
+  test restores the newest one into a scratch database. Uptime check every minute with one email per outage.
 
-## Frontend pieces already in place
+## Where things live
 
 | Piece | File |
 |---|---|
-| Route gate: dashboard → login, console → 404 | `src/proxy.ts` |
-| Hidden console path, cookie names | `src/lib/brand.ts` |
-| Approval states and owner user management | `src/lib/accounts.ts`, `src/components/admin/users-manager.tsx` |
-| Email-code sign-in, request access, pending screen | `src/components/flow/access-flow.tsx` |
-| Owner password + TOTP screens | `src/components/admin/login-form.tsx` |
-| Attempt limits and lock countdown (UI) | `src/components/ui/code-input.tsx` |
-| Upload type and size checks (UI) | `src/components/editor/editor.tsx` |
+| Route redirects and nonce CSP | `src/proxy.ts` |
+| Server checks for dashboard and console pages | `src/app/dashboard/layout.tsx`, `src/app/ar-hq/(panel)/layout.tsx` |
+| Session guard, step-up, card sign-in plugin | `src/server/auth/*` |
+| Limits (section 9 of the plan) | `src/server/limits.ts` |
+| Turnstile verification | `src/server/turnstile.ts` |
+| Database schema, RLS, binding trigger | `src/server/db/schema.ts`, `drizzle/0002_security.sql` |
 | Security headers | `next.config.ts` |
+| Server deployment | `deploy/` |

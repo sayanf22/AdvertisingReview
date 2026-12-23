@@ -1,25 +1,58 @@
-# Designtotap – frontend
+# Designtotap – web app
 
-NFC & QR page platform, built by WhyCreatives. **Frontend only**: accounts, codes, drafts and analytics are demo
-data in the browser. The backend plan is in [docs/qr-claim-implementation-plan.md](docs/qr-claim-implementation-plan.md) (QR claim, approval, permanent binding, rate limits, tracking) and [docs/security-and-backend-flow.md](docs/security-and-backend-flow.md) (platform security, API contract). Steering rules in `../.kiro/steering/` make these apply automatically.
+NFC & QR page platform, built by WhyCreatives. Next.js 16.5 (App Router) with the backend in the same app:
+route handlers and server components on PostgreSQL 19 (Drizzle, Row-Level Security), Better Auth sessions, and a
+pg-boss worker for email (Resend), batch generation and clean-ups.
 
-## Run
+- How cards, sign-up, approval and binding work: [docs/qr-claim-implementation-plan.md](docs/qr-claim-implementation-plan.md)
+  (section 0 lists what was built and where it differs from the plan).
+- Platform security and the API contract: [docs/security-and-backend-flow.md](docs/security-and-backend-flow.md).
+- Production server (Hostinger KVM 2, Ubuntu 24.04): [../deploy/RUNBOOK.md](../deploy/RUNBOOK.md).
+- Steering rules for agents: `../.kiro/steering/`.
+
+## Local setup
+
+Needs Node.js 22.12 or newer (production runs Node 26) and Docker Desktop (for PostgreSQL).
 
 ```bash
-npm install
-npm run dev      # http://localhost:3000
-npm run build && npm start
+npm ci
+cp .env.example .env          # local defaults; secrets marked "insecure" are refused in production
+npm run db:up                 # postgres:19 on 127.0.0.1:54329 (tmpfs) + roles dtt_migrator / dtt_app
+npm run db:migrate            # migrations + pg-boss schema, as dtt_migrator
+npm run owner:create -- --email you@example.com   # asks for a password, prints the authenticator link once
+npm run dev                   # http://localhost:3000
+npm run worker                # second terminal: emails, batches, clean-ups
 ```
 
-## Demo deploy on Cloudflare Workers
+With `EMAIL_TRANSPORT=capture` (the default in `.env.example`) emails are written as JSON lines to `.mail/` instead of
+being sent; that is where approval codes and reset links show up locally. Turnstile uses Cloudflare's test keys,
+which always pass. Owner console: `http://localhost:3000/ar-hq/login` (password, then the authenticator code).
 
-The demo is deployed with the OpenNext adapter (`@opennextjs/cloudflare`). Cloudflare Workers Builds runs
-`npx wrangler deploy` from the repository root; `../wrangler.jsonc` builds this folder (`npm ci` + `opennextjs-cloudflare build`)
-and deploys `.open-next/`. `wrangler.jsonc` here is used by OpenNext and `npm run preview` (local Workers runtime, needs
-Node 22.19+). The Worker `name` in both files must match the Worker name in the Cloudflare dashboard.
+There are no demo accounts. A shopkeeper account starts from a card: create a batch in the console, download the
+print file once (it holds the card codes), mark a card Sold, open `/q/<card id>`, enter its card code and sign up,
+approve the sign-up in the console, then sign in on `/login` with the approval code from `.mail/`.
 
-- Cache Components is off in `next.config.ts`: OpenNext does not fully support it yet, and pages hang on Workers with it on.
-- The production backend plan (PostgreSQL on the client's VPS) is unchanged. This Worker serves the frontend demo only.
+`.env.example` lists every variable the app reads. In production the values live in `/etc/designtotap/env` (see
+`../deploy/env.example`).
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` / `npm run build` / `npm start` | Next.js dev server, production build, production server |
+| `npm run worker` | pg-boss worker (`src/worker/main.ts`) |
+| `npm run lint`, `npm run typecheck` | ESLint, `tsc --noEmit` |
+| `npm run db:up` | local PostgreSQL container and roles (`docker-compose.yml`, `scripts/dev-db.ts`) |
+| `npm run db:generate` | new migration from `src/server/db/schema.ts` (drizzle-kit) |
+| `npm run db:migrate` | apply migrations as `dtt_migrator` (`MIGRATOR_DATABASE_URL`) |
+| `npm run owner:create -- --email <e> [--name <n>]` | create the platform owner with two-factor on |
+| `npm test` | vitest: `unit`, `db` and `api` projects (real PostgreSQL, real `next build` + `next start` on :3100) |
+| `npm run test:e2e` | Playwright (Chromium) against the production build, PostgreSQL and the worker |
+
+Tests do not read `.env`: they create their own database and roles per run, capture email to a temporary folder, and
+answer Turnstile and Have I Been Pwned from a local stub, so they need Docker but no network keys.
+On Windows PowerShell, pass project flags as `npx vitest run --project api` (npm drops the `--`).
+`KEEP_TEST_LOGS=1` keeps the server, worker and email logs of a run; `SKIP_BUILD=1` reuses the last test build.
 
 ## Page types (picked on first sign-in)
 
@@ -38,28 +71,23 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 |---|---|---|
 | Public | `/` (or `/home` when signed in) | Landing |
 | | `/templates` | Studio: page type → template → palette → fine-tune |
-| | `/p/[slug]` | Public page (no platform branding) |
-| | `/q/[id]`, `/t/[id]`, `/setup/[id]` | QR scan, NFC tap. New sold card: card code → sign-up (email, password) → waiting for approval. Bound card: the business page |
-| | `/login` | Email + password sign-in; first sign-in after approval asks for the 6-digit approval code. No sign-up here |
+| | `/p/[slug]` | Public page from the published version, rendered on the server |
+| | `/q/[id]`, `/t/[id]` | QR scan, NFC tap: 302 to the page, or to `/setup/[id]` |
+| | `/setup/[id]` | Card state screen; a sold card asks for its card code, then the sign-up (email, password) → waiting for approval |
+| | `/login` | Email + password sign-in; the first sign-in after approval asks for the 6-digit approval code. No sign-up here |
 | | `/forgot-password`, `/reset-password` | Reset link by email (1 hour, single use) |
 | User | `/dashboard/start` | First sign-in: page type, menu style (QR Menu only) and template |
 | | `/dashboard` | Home: 7-day stats, page, setup checklist, QR |
-| | `/dashboard/editor` | Content (tap a section in the preview to edit it), Design (templates, palettes, fine-tune) and AI pre-fill |
+| | `/dashboard/editor` | Content, Design and AI pre-fill; autosaves the draft, Publish makes it live |
 | | `/dashboard/analytics` | Views, QR scans, NFC taps, clicks per button, sources, hours, devices |
-| | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account and page type |
-| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator, Sell (mark cards sold), sign-ups and approvals (approve emails a 6-digit code; the demo shows it), batches with a one-time print file of card codes, codes (release held cards) |
+| | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account, page type, change password |
+| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator or passkey; Sell, sign-ups and approvals, batches (one-time print file), codes (release, replace), businesses, Security (passkeys, sign out everywhere) |
 
 Signed-in users opening `/` go to their dashboard. The owner console answers 404 without an owner session.
 
-## Demo logins
+## Cloudflare Workers demo
 
-| Who | Email |
-|---|---|
-| First sign-in (shows the page-type screen) | `first@demo.in` |
-| Business / Menu / Personal / Gadi Hatao | `mehra@demo.in`, `spice@demo.in`, `aarav@demo.in`, `car@demo.in` |
-| Pending / Suspended | `new.shop@demo.in` / `fitzone@demo.in` |
-| Owner | `/ar-hq/login`, any email, 8+ character password, code `246810` |
-
-Demo password for the seeded accounts: `demo password 2026` (shown on the sign-in page). New accounts create their
-own password on the card's sign-up screen. Card codes, approval codes and reset links appear on screen in the demo,
-marked Demo. To try a new card: sign-in page → *Demo: scan a new card*. Clear site data to reset.
+`../wrangler.jsonc`, `wrangler.jsonc` and `open-next.config.ts` are the old frontend demo deploy (OpenNext,
+`npm run cf:build`) and are kept unchanged. The Worker cannot run this backend: it has no PostgreSQL, and the
+backend needs native Node modules (sharp, Argon2) and a long-running worker. Production is the VPS. Whether
+`cf:build` still builds is recorded in `../deploy/test/RESULTS.md`.

@@ -1,21 +1,22 @@
 "use client";
 
-import { ArrowRight, Check, Clock, KeyRound, LoaderCircle, MailCheck, PackageCheck, ShieldAlert, Store, UserRound } from "lucide-react";
+import { ArrowRight, Check, Clock, KeyRound, LoaderCircle, MailCheck, PackageCheck, UserRound } from "lucide-react";
 import { AnimatePresence, m, useAnimationControls } from "motion/react";
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Qr } from "@/components/ui/qr";
+import { Turnstile } from "@/components/ui/turnstile";
 import { brand } from "@/lib/brand";
-import { cardDestination, cardLimits, checkCardCode, demoCardCode, qrState, requestSignup, SIGNUPS_PER_CARD } from "@/lib/claims";
+import { checkCardCode, requestSignup, SIGNUPS_PER_CARD } from "@/lib/claims";
 import { cn } from "@/lib/cn";
 import { CARD_CODE_LENGTH, formatCardCode, formatId, normalizeCode, qrUrl } from "@/lib/codes";
 import { passwordProblem } from "@/lib/password";
+import { CardNotice } from "./card-notice";
 
 const steps = ["Card code", "Sign up", "Approval"];
-type Step = "loading" | "intro" | "code" | "signup" | "sent" | "unsold" | "busy" | "held" | "closed" | "soon";
+type Step = "intro" | "code" | "signup" | "sent" | "held";
 
 const introSteps = [
   { icon: KeyRound, title: "Card code", line: "Scratch the panel on the back of the card" },
@@ -24,42 +25,23 @@ const introSteps = [
 ];
 
 /**
- * What a new card opens: card code (printed on the back) → sign-up (email + password) → sent to the
- * owner. There is no other way to sign up. Production: POST /api/claim/code returns a 30-minute
- * HttpOnly claim ticket; POST /api/claim/signup needs that ticket (docs/qr-claim-implementation-plan.md section 4).
+ * What a Sold card opens (/setup/{id} renders it only for Sold cards): card code (printed on the back)
+ * → sign-up (email + password) → sent to the owner. There is no other way to sign up.
+ * POST /api/claim/code returns a 30-minute HttpOnly claim ticket for this card; POST /api/claim/signup
+ * needs that ticket (docs/qr-claim-implementation-plan.md section 4). Both need the robot check, and
+ * the limits shown here are enforced on the server.
  */
-export function ClaimFlow({ qrId }: { qrId: string }) {
+export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string; lockedFor?: number }) {
   const id = useId();
-  const router = useRouter();
-  const [step, setStep] = useState<Step>("loading");
+  const [step, setStep] = useState<Step>("intro");
   const [code, setCode] = useState("");
   const [form, setForm] = useState({ email: "", password: "", password2: "", ownerName: "", businessName: "", phone: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [lockedFor, setLockedFor] = useState(0);
-  const [soonName, setSoonName] = useState("");
-  const [demo, setDemo] = useState<string>();
+  const [lockedFor, setLockedFor] = useState(lockedAtStart);
+  const [token, setToken] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
   const shake = useAnimationControls();
-
-  useEffect(() => {
-    const s = qrState(qrId);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- demo state lives in localStorage
-    setDemo(demoCardCode(qrId));
-    if (s === "sold") {
-      setLockedFor(cardLimits(qrId).lockedFor);
-      setStep("intro");
-    } else if (s === "in_stock") setStep("unsold");
-    else if (s === "claim_pending" || s === "approved") setStep("busy");
-    else if (s === "held") setStep("held");
-    else if (s === "active") {
-      const d = cardDestination(qrId);
-      if (d.slug) router.replace(`/p/${d.slug}`);
-      else {
-        setSoonName(d.business ?? "");
-        setStep("soon");
-      }
-    } else setStep("closed");
-  }, [qrId, router]);
 
   useEffect(() => {
     if (lockedFor <= 0) return;
@@ -72,70 +54,56 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
     shake.start({ x: [0, -10, 10, -6, 6, 0], transition: { duration: 0.45 } });
   };
 
-  const submitCode = (e: React.FormEvent) => {
+  /** Robot-check tokens work once: ask for a new one after every request. */
+  const spendToken = () => {
+    setToken(null);
+    setResetKey((k) => k + 1);
+  };
+
+  const submitCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < CARD_CODE_LENGTH || lockedFor > 0) return;
+    if (code.length < CARD_CODE_LENGTH || lockedFor > 0 || !token || busy) return;
     setBusy(true);
-    window.setTimeout(() => {
-      setBusy(false);
-      const r = checkCardCode(qrId, code);
-      if ("ok" in r) {
-        setError("");
-        setStep("signup");
-        return;
-      }
-      setCode("");
-      if (r.held) return setStep("held");
-      if (r.lockedFor) setLockedFor(r.lockedFor);
-      fail(r.error);
-    }, 600);
+    const r = await checkCardCode(qrId, code, token);
+    spendToken();
+    setBusy(false);
+    if ("ok" in r) {
+      setError("");
+      setStep("signup");
+      return;
+    }
+    setCode("");
+    if (r.held) return setStep("held");
+    if (r.lockedFor) setLockedFor(r.lockedFor);
+    fail(r.error);
   };
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => (setForm((f) => ({ ...f, [k]: e.target.value })), setError(""));
 
   const submitSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const problem = passwordProblem(form.password, { email: form.email, name: form.ownerName, business: form.businessName });
     if (problem) return fail(problem);
     if (form.password !== form.password2) return fail("The two passwords don't match.");
+    if (!token) return fail("Please complete the robot check and try again.");
     setBusy(true);
-    const r = await requestSignup(qrId, code, form);
+    const r = await requestSignup({ ...form, turnstileToken: token });
+    spendToken();
     setBusy(false);
     if ("ok" in r) {
       setStep("sent");
       return;
     }
     if (r.restart) {
+      // The claim ticket is gone (expired, used or the card changed): start again from the card code.
       setCode("");
-      setStep(qrState(qrId) === "held" ? "held" : "code");
+      setStep(r.held ? "held" : "code");
     }
     fail(r.error);
   };
 
-  if (step === "loading") return <LoaderCircle className="mx-auto my-10 size-6 animate-spin text-slate" aria-label="Loading" />;
-
-  if (step === "unsold" || step === "busy" || step === "held" || step === "closed" || step === "soon") {
-    const copy = {
-      unsold: [<Store key="i" className="size-6" />, "Not activated yet", "This card hasn't been sold. Buy it at the shop to set it up."],
-      busy: [<Clock key="i" className="size-6" />, "This card is being set up", "If it's yours, sign in with your email and password once the shop approves it."],
-      held: [<ShieldAlert key="i" className="size-6" />, "On hold", "This card is on hold until the shop checks it. Please contact the shop."],
-      closed: [<ShieldAlert key="i" className="size-6" />, "No longer active", "This card no longer opens a page. Please contact the shop."],
-      soon: [<Clock key="i" className="size-6" />, soonName || "Coming soon", "This page is being built. Check back soon."],
-    }[step];
-    return (
-      <div className="flex flex-col items-center py-2 text-center">
-        <span className="grid size-14 place-items-center rounded-full bg-mist">{copy[0]}</span>
-        <h1 className="mt-5 text-2xl font-extrabold tracking-tight">{copy[1]}</h1>
-        <p className="mt-2 max-w-xs text-[0.9375rem] text-slate">{copy[2]}</p>
-        <p className="mt-6 rounded-full bg-mist px-3 py-1 font-mono text-xs font-semibold">{formatId(qrId)}</p>
-        {step === "busy" && (
-          <ButtonLink href="/login" variant="secondary" size="lg" className="mt-6 w-full">
-            Sign in
-          </ButtonLink>
-        )}
-      </div>
-    );
-  }
+  if (step === "held") return <CardNotice kind="held" qrId={qrId} />;
 
   if (step === "intro") {
     return (
@@ -221,21 +189,14 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
                   )}
                 />
               </m.div>
+              <Turnstile action="card_code" onToken={setToken} resetKey={resetKey} className="mt-4" />
               <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
                 {lockedFor > 0 ? `Too many wrong codes. Try again in ${Math.ceil(lockedFor / 60)} min.` : error}
               </p>
-              <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || lockedFor > 0 || code.length < CARD_CODE_LENGTH}>
+              <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || lockedFor > 0 || code.length < CARD_CODE_LENGTH || !token}>
                 {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Continue"}
               </Button>
               <p className="mt-4 text-center text-xs font-medium text-slate">Don&apos;t buy a card if its panel is already scratched.</p>
-              {demo && (
-                <div className="mt-6 flex items-center justify-between gap-3 rounded-2xl bg-mist px-4 py-3">
-                  <span className="text-xs font-medium text-graphite">Demo: code printed on this card</span>
-                  <button type="button" onClick={() => setCode(demo)} className="font-mono text-sm font-bold tracking-[0.15em] hover:underline">
-                    {formatCardCode(demo)}
-                  </button>
-                </div>
-              )}
             </form>
           )}
 
@@ -266,10 +227,11 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
                   <Input id={`${id}-ph`} type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={form.phone} onChange={set("phone")} />
                 </Field>
               </m.div>
+              <Turnstile action="signup" onToken={setToken} resetKey={resetKey} className="mt-4" />
               <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
                 {error}
               </p>
-              <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy}>
+              <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || !token}>
                 {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Send for approval"}
               </Button>
               <p className="mt-4 text-center text-xs font-medium text-slate">Each card allows {SIGNUPS_PER_CARD} sign-up requests. Use your real details.</p>

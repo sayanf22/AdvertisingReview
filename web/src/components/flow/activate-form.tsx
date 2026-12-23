@@ -4,9 +4,7 @@ import { LoaderCircle, MailCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CodeInput } from "@/components/ui/code-input";
-import { findAccount } from "@/lib/accounts";
 import { resendByUser, verifyApprovalCode } from "@/lib/claims";
-import { startUserSession } from "@/lib/session";
 
 const mask = (e: string) => {
   const [u = "", d = ""] = e.split("@");
@@ -16,8 +14,9 @@ const mask = (e: string) => {
 /**
  * Shown after the right password on an approved account that hasn't entered its approval code.
  * Needing both the password and the emailed code means neither alone can open the account.
- * Production: the password step returns a short "pending verification" session; this form posts
- * to POST /api/auth/verify-approval with it (5 tries per code, 10 per IP per hour).
+ * The password step set a short "pending verification" cookie (15 minutes); this form posts to
+ * POST /api/auth/verify-approval with it (5 tries per code, 10 per network per hour). The right code
+ * binds the card for good and the server starts the session.
  */
 export function ApprovalCodeForm({ email, onDone }: { email: string; onDone: (email: string) => void }) {
   const [code, setCode] = useState("");
@@ -26,13 +25,6 @@ export function ApprovalCodeForm({ email, onDone }: { email: string; onDone: (em
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(0);
   const [waitFor, setWaitFor] = useState(0);
-  // DEMO ONLY: stands in for the approval email so the flow can be tried.
-  const [demo, setDemo] = useState<string>();
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- demo data lives in localStorage
-    setDemo(findAccount(email)?.activation?.code);
-  }, [email]);
 
   useEffect(() => {
     if (waitFor <= 0) return;
@@ -40,33 +32,29 @@ export function ApprovalCodeForm({ email, onDone }: { email: string; onDone: (em
     return () => window.clearTimeout(t);
   }, [waitFor]);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < 6 || dead) return;
+    if (code.length < 6 || dead || busy) return;
     setBusy(true);
-    window.setTimeout(() => {
-      setBusy(false);
-      const r = verifyApprovalCode(email, code);
-      if ("ok" in r) {
-        startUserSession(r.email, r.version);
-        onDone(r.email);
-        return;
-      }
-      setCode("");
-      setShake((s) => s + 1);
-      setDead(!!r.dead);
-      setError(r.error);
-    }, 500);
+    const r = await verifyApprovalCode(code);
+    setBusy(false);
+    if ("ok" in r) {
+      onDone(r.email);
+      return;
+    }
+    setCode("");
+    setShake((s) => s + 1);
+    setDead(!!r.dead);
+    setError(r.error);
   };
 
-  const resend = () => {
-    const r = resendByUser(email);
+  const resend = async () => {
+    const r = await resendByUser();
     setWaitFor(r.waitFor);
     if ("ok" in r) {
       setDead(false);
       setError("");
       setCode("");
-      setDemo(r.demoCode);
     } else setError(r.error);
   };
 
@@ -89,16 +77,8 @@ export function ApprovalCodeForm({ email, onDone }: { email: string; onDone: (em
         {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Verify and continue"}
       </Button>
       <button type="button" onClick={resend} disabled={waitFor > 0} className="mt-5 w-full text-center text-sm font-semibold text-graphite hover:text-ink disabled:text-slate">
-        {waitFor > 0 ? `Send a new code in ${waitFor}s` : "Didn't get it? Send a new code"}
+        {waitFor > 90 ? `Send a new code in ${Math.ceil(waitFor / 60)} min` : waitFor > 0 ? `Send a new code in ${waitFor}s` : "Didn't get it? Send a new code"}
       </button>
-      {demo && !dead && (
-        <div className="mt-6 flex items-center justify-between gap-3 rounded-2xl bg-mist px-4 py-3">
-          <span className="text-xs font-medium text-graphite">Demo: code from the approval email</span>
-          <button type="button" onClick={() => setCode(demo)} className="font-mono text-sm font-bold tracking-[0.2em] hover:underline">
-            {demo}
-          </button>
-        </div>
-      )}
     </form>
   );
 }

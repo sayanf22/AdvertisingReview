@@ -8,49 +8,50 @@ import { Button } from "@/components/ui/button";
 import { useAttemptLimit } from "@/components/ui/code-input";
 import { Field, Input } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Turnstile } from "@/components/ui/turnstile";
 import { signIn } from "@/lib/auth";
-import { qrState } from "@/lib/claims";
-import { allCodes, demoCode as demoCard } from "@/lib/codes";
-import { DEMO_PASSWORD } from "@/lib/password";
 import { ApprovalCodeForm } from "./activate-form";
 
 type Step = "signin" | "pending" | "blocked" | "needs-code";
 
-const demoAccounts = [
-  { email: "mehra@demo.in", note: "Business" },
-  { email: "spice@demo.in", note: "QR Menu" },
-  { email: "first@demo.in", note: "First sign-in" },
-];
-
 /**
- * Email + password sign-in. One generic error for an unknown email or a wrong password, so the form
- * can't be used to find accounts. The account state (waiting, paused, approval code still needed) is
- * shown only after the right password. /login never signs anyone up: accounts start only from the
- * card code on a sold card, and the owner approves each one.
- * Limits are shown here and enforced on the server (5 failures per 15 min per account and per IP).
+ * Email + password sign-in (POST /api/auth/sign-in/account). One generic error for an unknown email or
+ * a wrong password, so the form can't be used to find accounts. The account state (waiting, paused,
+ * approval code still needed) is shown only after the right password. /login never signs anyone up:
+ * accounts start only from the card code on a sold card, and the owner approves each one.
+ * The server asks for the robot check after 3 failures and pauses sign-in after 5 (per account and per
+ * network); the countdown here only shows it.
  */
-export function AccessFlow({ onSignedIn, showDemo }: { onSignedIn: (email: string) => void; showDemo?: boolean }) {
+export function AccessFlow({ onSignedIn }: { onSignedIn: (email: string) => void }) {
   const id = useId();
   const [step, setStep] = useState<Step>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needCheck, setNeedCheck] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+  const [pausedFor, setPausedFor] = useState(0);
   const limit = useAttemptLimit(5, 60);
   const shake = useAnimationControls();
-  // DEMO: the first card that is still Sold in this browser, so "scan a new card" always works.
-  const [demoCardId, setDemoCardId] = useState(demoCard.id);
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- demo state lives in localStorage
-    if (showDemo) setDemoCardId(allCodes.find((c) => qrState(c.id) === "sold")?.id ?? demoCard.id);
-  }, [showDemo]);
+    if (pausedFor <= 0) return;
+    const t = window.setTimeout(() => setPausedFor((s) => s - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [pausedFor]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (limit.lockedFor > 0) return;
+    if (limit.lockedFor > 0 || pausedFor > 0 || (needCheck && !token)) return;
     setLoading(true);
     setError("");
-    const r = await signIn(email, password);
+    const r = await signIn(email, password, needCheck ? (token ?? undefined) : undefined);
+    if (needCheck) {
+      setToken(null);
+      setResetKey((k) => k + 1);
+    }
     setLoading(false);
     if ("ok" in r) return onSignedIn(r.email);
     if ("state" in r) {
@@ -58,9 +59,19 @@ export function AccessFlow({ onSignedIn, showDemo }: { onSignedIn: (email: strin
       setPassword("");
       return setStep(r.state);
     }
-    const locked = limit.fail();
+    if (r.turnstile) {
+      setNeedCheck(true);
+      setError(r.error);
+      return;
+    }
     setPassword("");
     shake.start({ x: [0, -10, 10, -6, 6, 0], transition: { duration: 0.45 } });
+    if (r.retryAfter) {
+      setPausedFor(r.retryAfter);
+      setError(r.error);
+      return;
+    }
+    const locked = limit.fail();
     setError(locked ? "Too many attempts. Locked for 60 seconds." : `${r.error} ${limit.attemptsLeft - 1} tries left.`);
   };
 
@@ -68,6 +79,8 @@ export function AccessFlow({ onSignedIn, showDemo }: { onSignedIn: (email: strin
     setStep("signin");
     setError("");
   };
+
+  const waiting = limit.lockedFor > 0 ? limit.lockedFor : pausedFor;
 
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -95,12 +108,15 @@ export function AccessFlow({ onSignedIn, showDemo }: { onSignedIn: (email: strin
                 <PasswordInput id={`${id}-pw`} value={password} onChange={setPassword} autoComplete="current-password" />
               </Field>
             </m.div>
+            {needCheck && <Turnstile action="sign_in" onToken={setToken} resetKey={resetKey} className="mt-4" />}
             <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
               {limit.lockedFor > 0 ? `Locked. Try again in ${limit.lockedFor}s.` : error}
             </p>
-            <Button type="submit" size="lg" className="mt-3 w-full" disabled={loading || limit.lockedFor > 0 || !email || !password}>
+            <Button type="submit" size="lg" className="mt-3 w-full" disabled={loading || waiting > 0 || !email || !password || (needCheck && !token)}>
               {loading ? (
                 <LoaderCircle className="size-5 animate-spin" />
+              ) : pausedFor > 0 ? (
+                `Try again in ${pausedFor > 90 ? `${Math.ceil(pausedFor / 60)} min` : `${pausedFor}s`}`
               ) : (
                 <>
                   Sign in <ArrowRight className="size-4" />
@@ -111,32 +127,6 @@ export function AccessFlow({ onSignedIn, showDemo }: { onSignedIn: (email: strin
               <ScanLine className="size-4 shrink-0 text-ink" />
               <span className="min-w-0 flex-1">New card? Scan the QR on it to create your account. There is no sign-up here.</span>
             </div>
-            {showDemo && (
-              <div className="mt-6 rounded-2xl bg-mist p-4">
-                <Link href={`/q/${demoCardId}`} className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3 py-2.5 text-xs font-semibold hover:border-ink">
-                  <span className="min-w-0">Demo: scan a new card</span>
-                  <ArrowRight className="size-3.5 shrink-0" />
-                </Link>
-                <p className="text-xs font-semibold text-graphite">
-                  Demo accounts · password <span className="font-mono text-ink">{DEMO_PASSWORD}</span>
-                </p>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {demoAccounts.map((d) => (
-                    <button
-                      key={d.email}
-                      type="button"
-                      onClick={() => {
-                        setEmail(d.email);
-                        setPassword(DEMO_PASSWORD);
-                      }}
-                      className="rounded-full border border-line bg-paper px-3 py-1.5 text-xs font-semibold hover:border-ink"
-                    >
-                      {d.email} <span className="text-slate">· {d.note}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </form>
         )}
 

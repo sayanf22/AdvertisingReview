@@ -6,31 +6,36 @@ import { useEffect, useId, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Turnstile } from "@/components/ui/turnstile";
 import { isEmail } from "@/lib/accounts";
 import { requestPasswordReset, resetPassword, resetTokenValid } from "@/lib/auth";
 import { passwordProblem } from "@/lib/password";
 
 /**
  * Forgot password: always the same answer, whether or not the email has an account.
- * Production: Better Auth `requestPasswordReset` (rate limited: 3 per email per hour, 10 per IP per hour, Turnstile);
- * the email is sent without awaiting it, so response time doesn't reveal anything either.
+ * POST /api/auth/request-password-reset with the robot check; 3 per email per hour (silently), 10 per
+ * network per hour. The email is queued without waiting, so the response time reveals nothing either.
  */
 export function ForgotForm() {
   const id = useId();
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
-  const [demoLink, setDemoLink] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [token, setToken] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isEmail(email)) return setError("Enter a valid email address.");
+    if (!token) return setError("Please complete the robot check and try again.");
     setBusy(true);
-    const r = await requestPasswordReset(email);
+    const r = await requestPasswordReset(email, token);
+    setToken(null);
+    setResetKey((k) => k + 1);
     setBusy(false);
-    setDemoLink(r.demoLink);
-    setSent(true);
+    if ("ok" in r) setSent(true);
+    else setError(r.error);
   };
 
   if (sent) {
@@ -41,14 +46,6 @@ export function ForgotForm() {
         </span>
         <h1 className="mt-6 text-3xl font-extrabold tracking-[-0.03em]">Check your email</h1>
         <p className="mt-2 text-[0.9375rem] text-slate">If there&apos;s an account for this email, we sent a link to choose a new password. It works once and expires in 1 hour.</p>
-        {demoLink && (
-          <div className="mt-6 w-full rounded-2xl bg-mist p-4 text-left">
-            <p className="text-xs font-medium text-graphite">Demo: the link from the email</p>
-            <Link href={demoLink} className="mt-1 block text-sm font-bold underline">
-              Open reset link
-            </Link>
-          </div>
-        )}
         <ButtonLink href="/login" variant="secondary" size="lg" className="mt-8 w-full">
           Back to sign in
         </ButtonLink>
@@ -66,10 +63,11 @@ export function ForgotForm() {
       <Field label="Email" htmlFor={`${id}-e`} className="mt-8">
         <Input id={`${id}-e`} type="email" inputMode="email" autoComplete="username" autoCapitalize="none" autoFocus maxLength={120} value={email} onChange={(e) => (setEmail(e.target.value), setError(""))} placeholder="you@yourshop.in" />
       </Field>
+      <Turnstile action="forgot_password" onToken={setToken} resetKey={resetKey} className="mt-4" />
       <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
         {error}
       </p>
-      <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy}>
+      <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || !token}>
         {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Send reset link"}
       </Button>
       <Link href="/login" className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-graphite hover:text-ink">

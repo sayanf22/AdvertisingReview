@@ -1,177 +1,163 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { findAccount, readAccounts, updateAccount } from "./accounts";
-import { blankProfile, getProfile, normalizeProfile, starterProfile } from "./profiles";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, errorText } from "./api";
+import { blankProfile, normalizeProfile } from "./profiles";
 import type { Profile } from "./types";
 
 /**
- * Demo persistence for the signed-in user's page (localStorage per email).
- * Backend: GET/PUT /api/me/profile with the same Profile shape.
+ * The signed-in user's page (docs/qr-claim-implementation-plan.md section 11.1):
+ *
+ *   GET  /api/me/profile   → {draft, publishedAt, hasUnpublishedChanges, slug}
+ *   PUT  /api/me/profile   saves the draft (autosave, 800 ms after the last change)
+ *   POST /api/me/publish   copies the saved draft to the live page (/p/{slug}, every QR scan)
+ *
+ * The editor only ever changes the draft. Visitors see the published version, rendered on the server.
  */
-const key = (email: string) => `ar-draft-v3:${email}`;
-const pubKey = (email: string) => `ar-published-v3:${email}`;
 
 export function initialsOf(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return words.slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 }
 
-export function saveDraft(email: string, profile: Profile) {
-  try {
-    localStorage.setItem(key(email), JSON.stringify(profile));
-  } catch {
-    /* storage full or unavailable: images are large; the backend stores files separately */
-  }
-}
+type ProfileState = { draft: Profile | null; publishedAt: string | null; hasUnpublishedChanges: boolean; slug: string };
 
-export function loadDraft(email: string): Profile {
-  const acc = findAccount(email);
-  try {
-    const raw = localStorage.getItem(key(email));
-    if (raw) {
-      const p = JSON.parse(raw) as Profile;
-      if (p.kind && p.style) return normalizeProfile(p);
-    }
-  } catch {
-    /* ignore */
-  }
-  const sample = acc?.businessSlug ? getProfile(acc.businessSlug) : undefined;
-  if (sample) return structuredClone(sample);
-  return acc?.kind ? starterProfile(acc.kind, acc.businessName) : blankProfile(acc?.businessName ?? "");
-}
+const SAVE_DELAY_MS = 800;
+/** Browsers refuse keepalive bodies over 64 KB. */
+const KEEPALIVE_MAX = 60_000;
 
-/* ---------- published version ----------
- * The editor changes the draft only. "Publish" copies the draft into the published
- * version, and the live page (/p/{slug}) shows only the published version.
- * Backend: POST /api/me/publish copies profiles.draft → profiles.published on the server
- * (see docs/qr-claim-implementation-plan.md, "Draft and published versions").
- */
-const slugKey = (slug: string) => `ar-slug-v1:${slug}`;
-export const PUBLISH_EVENT = "ar-published-change";
+/** A save started while a screen was closing; the next screen waits for it before loading the draft. */
+let closingSave: Promise<unknown> | null = null;
 
-type Published = { profile: Profile; publishedAt: string };
-
-function readPublished(email: string): Published | undefined {
-  try {
-    const raw = localStorage.getItem(pubKey(email));
-    if (!raw || raw === "1") return undefined;
-    const p = JSON.parse(raw) as Published;
-    return p?.profile?.kind && p.profile.style ? { profile: normalizeProfile(p.profile), publishedAt: p.publishedAt } : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** What visitors see now: the last published version, or the starting sample page for seeded demo accounts. */
-export function loadPublished(email: string): Profile | undefined {
-  const own = readPublished(email)?.profile;
-  if (own) return own;
-  const slug = findAccount(email)?.businessSlug;
-  const sample = slug ? getProfile(slug) : undefined;
-  return sample ? normalizeProfile(structuredClone(sample)) : undefined;
-}
-
-export function isPublished(email: string) {
-  try {
-    return !!loadPublished(email);
-  } catch {
-    return false;
-  }
-}
-
-/** True when the draft differs from what visitors see. */
-export function hasUnpublishedChanges(email: string, draft: Profile) {
-  const live = loadPublished(email);
-  if (!live) return true;
-  const strip = (p: Profile) => stable(normalizeProfile(structuredClone({ ...p, slug: "" })));
-  return strip(live) !== strip(draft);
-}
-
-/** JSON with sorted keys and no undefined values, so key order never counts as a change. */
-function stable(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
-  if (v && typeof v === "object")
-    return `{${Object.keys(v)
-      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
-      .join(",")}}`;
-  return JSON.stringify(v);
-}
-
-const slugify = (s: string) =>
-  s
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40) || "page";
-
-/** Demo only: give a new account a page address. The backend assigns the slug on the server at approval. */
-function ensureSlug(email: string, name: string) {
-  const acc = findAccount(email);
-  if (acc?.businessSlug) return acc.businessSlug;
-  const base = slugify(name || acc?.businessName || "page");
-  let slug = base;
-  const taken = (s: string) =>
-    !!getProfile(s) || (localStorage.getItem(slugKey(s)) ?? email) !== email || readAccounts().some((a) => a.businessSlug === s && a.email !== email);
-  for (let i = 2; taken(slug); i++) slug = `${base}-${i}`;
-  updateAccount(email, { businessSlug: slug });
-  return slug;
-}
-
-/** Copies the draft to the live page. Returns the page slug, or an error message. */
-export function publishDraft(email: string, draft: Profile): { slug: string } | { error: string } {
-  try {
-    const slug = ensureSlug(email, draft.name);
-    const profile = { ...normalizeProfile(structuredClone(draft)), slug };
-    localStorage.setItem(pubKey(email), JSON.stringify({ profile, publishedAt: new Date().toISOString() } satisfies Published));
-    localStorage.setItem(slugKey(slug), email);
-    window.dispatchEvent(new Event(PUBLISH_EVENT));
-    return { slug };
-  } catch {
-    return { error: "This demo stores pages in your browser and it is full. Remove a few photos and publish again." };
-  }
-}
-
-/** Re-renders when anything is published (this tab or another tab). */
-export function usePublishTick() {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const bump = () => setTick((t) => t + 1);
-    window.addEventListener(PUBLISH_EVENT, bump);
-    window.addEventListener("storage", bump);
-    return () => {
-      window.removeEventListener(PUBLISH_EVENT, bump);
-      window.removeEventListener("storage", bump);
-    };
-  }, []);
-  return tick;
-}
-
-export function useDraft(email: string | null | undefined) {
+export function useDraft() {
   const [profile, setProfile] = useState<Profile>(() => blankProfile());
   const [ready, setReady] = useState(false);
+  const [meta, setMeta] = useState({ publishedAt: null as string | null, changed: false, slug: "" });
+  const [saveError, setSaveError] = useState("");
+  const [loadError, setLoadError] = useState("");
+
+  const latest = useRef<Profile>(profile);
+  const dirty = useRef(false);
+  const edits = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  const inflight = useRef<Promise<unknown> | null>(null);
 
   useEffect(() => {
-    if (!email) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from storage after mount
-    setProfile(loadDraft(email));
-    setReady(true);
-  }, [email]);
-
-  useEffect(() => {
-    if (ready && email) saveDraft(email, profile);
-  }, [profile, ready, email]);
-
-  const update = useCallback((patch: Partial<Profile>) => {
-    setProfile((p) => {
-      const next = { ...p, ...patch };
-      if (patch.name !== undefined) next.initials = initialsOf(patch.name);
-      return next;
+    let live = true;
+    (async () => {
+      if (closingSave) await closingSave.catch(() => undefined);
+      const s = await api<ProfileState>("/api/me/profile");
+      if (!live) return;
+      if (s.draft) {
+        const p = normalizeProfile(s.draft);
+        latest.current = p;
+        setProfile(p);
+      }
+      setMeta({ publishedAt: s.publishedAt, changed: s.hasUnpublishedChanges, slug: s.slug });
+      setReady(true);
+    })().catch((error: unknown) => {
+      if (live) setLoadError(errorText(error));
     });
+    return () => {
+      live = false;
+    };
   }, []);
 
-  return { profile, update, ready, replace: setProfile };
+  /** Sends the latest draft now. Resolves to an error text, or null when everything is saved. */
+  const flush = useCallback(async (): Promise<string | null> => {
+    window.clearTimeout(timer.current);
+    while (inflight.current) await inflight.current;
+    if (!dirty.current) return null;
+    dirty.current = false;
+    const seq = edits.current;
+    const run = api<ProfileState>("/api/me/profile", { method: "PUT", body: { draft: latest.current } }).then(
+      (s) => {
+        setSaveError("");
+        // Edits made while this save was on its way are not in it yet.
+        setMeta({ publishedAt: s.publishedAt, slug: s.slug, changed: edits.current !== seq || s.hasUnpublishedChanges });
+        return null;
+      },
+      (error: unknown) => {
+        dirty.current = true;
+        const text = errorText(error);
+        setSaveError(text);
+        return text;
+      },
+    );
+    inflight.current = run;
+    const result = await run;
+    inflight.current = null;
+    return result;
+  }, []);
+
+  const change = useCallback(
+    (next: Profile) => {
+      latest.current = next;
+      dirty.current = true;
+      edits.current += 1;
+      setProfile(next);
+      setMeta((m) => (m.changed ? m : { ...m, changed: true }));
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
+    },
+    [flush],
+  );
+
+  const update = useCallback(
+    (patch: Partial<Profile>) => {
+      const next = { ...latest.current, ...patch };
+      if (patch.name !== undefined) next.initials = initialsOf(patch.name);
+      change(next);
+    },
+    [change],
+  );
+
+  const replace = useCallback((next: Profile) => change(next), [change]);
+
+  /** Saves, then publishes the saved draft. Returns the page address or the server's reason. */
+  const publish = useCallback(async (): Promise<{ slug: string } | { error: string }> => {
+    const failed = await flush();
+    if (failed) return { error: failed };
+    const seq = edits.current;
+    try {
+      const r = await api<{ ok: true; slug: string; publishedAt: string }>("/api/me/publish", { method: "POST", body: {} });
+      setMeta({ publishedAt: r.publishedAt, slug: r.slug, changed: edits.current !== seq });
+      return { slug: r.slug };
+    } catch (error) {
+      return { error: errorText(error) };
+    }
+  }, [flush]);
+
+  // Leaving the screen or the page: send what is not saved yet.
+  useEffect(() => {
+    const leave = () => {
+      window.clearTimeout(timer.current);
+      if (!dirty.current) return;
+      dirty.current = false;
+      const body = { draft: latest.current };
+      const keepalive = JSON.stringify(body).length < KEEPALIVE_MAX;
+      closingSave = api("/api/me/profile", { method: "PUT", body, keepalive }).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, []);
+
+  return {
+    profile,
+    update,
+    ready,
+    replace,
+    flush,
+    publish,
+    /** Something is published (the QR opens the page). */
+    live: !!meta.publishedAt,
+    /** The draft differs from the live page, or nothing is published yet. */
+    changed: meta.changed,
+    slug: meta.slug,
+    saveError,
+    loadError,
+  };
 }

@@ -1,100 +1,135 @@
 "use client";
 
-import { findAccount, isEmail, normalizeEmail, readAccounts, seedAccounts, updateAccount } from "./accounts";
-import { DEMO_PASSWORD, hashPassword, passwordProblem, randomToken, sha256, verifyPassword } from "./password";
-import { startUserSession } from "./session";
+import { api, ApiError, errorText } from "./api";
 
 /**
- * DEMO sign-in, forgot password and change password, run in the browser.
- * PRODUCTION: Better Auth `emailAndPassword` on the server (docs/qr-claim-implementation-plan.md section 6):
- * Argon2id hashes, `disableSignUp`, `requireEmailVerification` (the approval code verifies the email),
- * `revokeSessionsOnPasswordReset: true`, `resetPasswordTokenExpiresIn: 3600`, rate limits, Turnstile.
+ * Sign-in, password reset and sign-out against Better Auth on the server
+ * (docs/qr-claim-implementation-plan.md section 6, src/server/auth). Passwords are checked and hashed
+ * only on the server (Argon2id); sessions are HttpOnly cookies set by the server.
  */
-
-const RESET_MINUTES = 60;
 
 export type SignInResult =
   | { ok: true; email: string }
-  | { error: string }
+  | { error: string; turnstile?: true; retryAfter?: number }
   | { state: "pending" | "blocked" | "needs-code"; email: string };
 
 const GENERIC = "Email or password is incorrect.";
+const RESET_EXPIRED = "This reset link has expired or was already used. Ask for a new one.";
 
 /**
- * One generic error for an unknown email, a wrong password and an account that has no password yet,
- * so the form can't be used to find accounts. The account state is shown only after the right password.
+ * POST /api/auth/sign-in/account. One generic error for an unknown email and a wrong password; the
+ * account state (waiting, paused, approval code needed) only after the right password. The server asks
+ * for the robot check after 3 failures and pauses sign-in after 5 (per email and per network).
  */
-export async function signIn(emailInput: string, password: string): Promise<SignInResult> {
-  const email = normalizeEmail(emailInput);
-  if (!isEmail(email) || !password) return { error: GENERIC };
-  const acc = findAccount(email);
-  const seeded = seedAccounts.some((s) => s.email === email);
-
-  let ok = false;
-  if (acc?.password) ok = await verifyPassword(password, acc.password);
-  else {
-    // Same work on every path, so response time doesn't reveal whether the email exists.
-    await hashPassword(password);
-    ok = !!acc && seeded && password === DEMO_PASSWORD;
+export async function signIn(email: string, password: string, turnstileToken?: string): Promise<SignInResult> {
+  try {
+    return await api<SignInResult>("/api/auth/sign-in/account", {
+      method: "POST",
+      body: { email, password, ...(turnstileToken ? { turnstileToken } : {}) },
+    });
+  } catch (error) {
+    if (!(error instanceof ApiError)) return { error: errorText(error) };
+    if (error.code === "turnstile_required") return { error: error.message, turnstile: true };
+    if (error.status === 429) return { error: error.message, retryAfter: error.retryAfter };
+    return { error: error.status === 401 ? GENERIC : error.message };
   }
-  if (!ok || !acc) return { error: GENERIC };
-  if (acc.status === "pending") return { state: "pending", email };
-  if (acc.status !== "approved") return { state: "blocked", email };
-  if (acc.activation) return { state: "needs-code", email };
-  startUserSession(email, acc.sessionVersion ?? 0);
-  return { ok: true, email };
 }
 
 /**
- * Always answers the same. Only an activated account gets a reset link; the token is random
- * (32 bytes), only its SHA-256 is stored, it lasts 1 hour and works once.
- * Returns the link only so the demo can show it in place of the email.
+ * POST /api/auth/request-password-reset with the robot check. Always the same answer; only an
+ * activated account gets an email (1 hour, single use).
  */
-export async function requestPasswordReset(emailInput: string): Promise<{ demoLink?: string }> {
-  const email = normalizeEmail(emailInput);
-  const acc = isEmail(email) ? findAccount(email) : undefined;
-  const token = randomToken();
-  const tokenHash = await sha256(token);
-  const canReset = !!acc && acc.status === "approved" && !acc.activation && (!!acc.password || seedAccounts.some((s) => s.email === email));
-  if (!canReset) return {};
-  updateAccount(email, { reset: { tokenHash, expiresAt: new Date(Date.now() + RESET_MINUTES * 60_000).toISOString() } });
-  return { demoLink: `/reset-password?token=${encodeURIComponent(token)}` };
+export async function requestPasswordReset(email: string, turnstileToken: string): Promise<{ ok: true } | { error: string; turnstile?: true }> {
+  try {
+    await api("/api/auth/request-password-reset", { method: "POST", body: { email }, headers: { "x-turnstile-token": turnstileToken } });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "turnstile_required") return { error: error.message, turnstile: true };
+    return { error: errorText(error) };
+  }
 }
 
-async function accountForToken(token: string) {
-  if (!token || token.length < 40) return undefined;
-  const tokenHash = await sha256(token);
-  const acc = readAccounts().find((a) => a.reset?.tokenHash === tokenHash);
-  if (!acc?.reset || Date.parse(acc.reset.expiresAt) < Date.now()) return undefined;
-  return acc;
+/** Does the reset link still work? Does not use it up. */
+export async function resetTokenValid(token: string): Promise<boolean> {
+  if (!token) return false;
+  try {
+    const r = await api<{ valid: boolean }>("/api/auth/reset-token-valid", { method: "POST", body: { token } });
+    return r.valid === true;
+  } catch {
+    return false;
+  }
 }
 
-export async function resetTokenValid(token: string) {
-  return !!(await accountForToken(token));
-}
-
-/** Sets the new password, uses up the token and signs out every other device. */
+/** Sets the new password, uses up the link and signs out every device. */
 export async function resetPassword(token: string, password: string): Promise<{ ok: true } | { error: string }> {
-  const acc = await accountForToken(token);
-  if (!acc) return { error: "This reset link has expired or was already used. Ask for a new one." };
-  const problem = passwordProblem(password, { email: acc.email, name: acc.ownerName, business: acc.businessName });
-  if (problem) return { error: problem };
-  updateAccount(acc.email, { password: await hashPassword(password), reset: undefined, sessionVersion: (acc.sessionVersion ?? 0) + 1 });
-  return { ok: true };
+  try {
+    await api("/api/auth/reset-password", { method: "POST", body: { token, newPassword: password } });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "INVALID_TOKEN") return { error: RESET_EXPIRED };
+    return { error: errorText(error) };
+  }
 }
 
 /** Needs the current password. Signs out other devices and keeps this one signed in. */
-export async function changePassword(email: string, current: string, next: string): Promise<{ ok: true } | { error: string }> {
-  const acc = findAccount(email);
-  if (!acc) return { error: "Please sign in again." };
-  const seeded = seedAccounts.some((s) => s.email === acc.email);
-  const ok = acc.password ? await verifyPassword(current, acc.password) : seeded && current === DEMO_PASSWORD;
-  if (!ok) return { error: "Your current password is incorrect." };
-  const problem = passwordProblem(next, { email: acc.email, name: acc.ownerName, business: acc.businessName });
-  if (problem) return { error: problem };
-  if (current === next) return { error: "Choose a password you haven't used here." };
-  const version = (acc.sessionVersion ?? 0) + 1;
-  updateAccount(acc.email, { password: await hashPassword(next), reset: undefined, sessionVersion: version });
-  startUserSession(acc.email, version);
-  return { ok: true };
+export async function changePassword(current: string, next: string): Promise<{ ok: true } | { error: string }> {
+  try {
+    await api("/api/auth/change-password", { method: "POST", body: { currentPassword: current, newPassword: next } });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "INVALID_PASSWORD") return { error: "Your current password is incorrect." };
+    if (error instanceof ApiError && error.status === 401) return { error: "Please sign in again." };
+    return { error: errorText(error) };
+  }
+}
+
+/** Ends this session on the server and clears its cookie. */
+export async function signOut() {
+  await api("/api/auth/sign-out", { method: "POST", body: {} }).catch(() => undefined);
+}
+
+/** The current session's role, if any (also clears a stale session cookie on the server's answer). */
+export async function currentRole(): Promise<"user" | "owner" | "staff" | null> {
+  try {
+    const s = await api<{ user?: { role?: string } } | null>("/api/auth/get-session");
+    const role = s?.user?.role;
+    return role === "user" || role === "owner" || role === "staff" ? role : null;
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- Owner console sign-in (password + authenticator code or passkey) ---------- */
+
+export type OwnerSignIn = { ok: true } | { error: string; turnstile?: true; retryAfter?: number };
+
+/** Password step (POST /api/auth/sign-in/email with the robot check). Always ends in a second factor. */
+export async function ownerSignIn(email: string, password: string, turnstileToken: string): Promise<OwnerSignIn> {
+  try {
+    const r = await api<{ twoFactorRedirect?: boolean }>("/api/auth/sign-in/email", {
+      method: "POST",
+      body: { email, password },
+      headers: { "x-turnstile-token": turnstileToken },
+    });
+    if (!r?.twoFactorRedirect) return { error: GENERIC };
+    return { ok: true };
+  } catch (error) {
+    if (!(error instanceof ApiError)) return { error: errorText(error) };
+    if (error.code === "turnstile_required") return { error: error.message, turnstile: true };
+    if (error.status === 429) return { error: error.message, retryAfter: error.retryAfter };
+    return { error: error.status === 401 ? GENERIC : error.message };
+  }
+}
+
+/** Second step: the code from the authenticator app. */
+export async function ownerVerifyTotp(code: string): Promise<{ ok: true } | { error: string; locked?: boolean; restart?: boolean }> {
+  try {
+    await api("/api/auth/two-factor/verify-totp", { method: "POST", body: { code } });
+    return { ok: true };
+  } catch (error) {
+    if (!(error instanceof ApiError)) return { error: errorText(error) };
+    if (error.status === 429) return { error: error.message, locked: true };
+    if (error.code === "INVALID_TWO_FACTOR_COOKIE") return { error: "Please sign in again.", restart: true };
+    return { error: "Wrong code." };
+  }
 }

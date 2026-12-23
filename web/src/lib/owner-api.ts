@@ -1,0 +1,213 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, download } from "./api";
+import { OWNER_BASE } from "./brand";
+import type { AccountStatus, CodeStatus, LinkKind, ProfileKind } from "./types";
+
+/**
+ * Owner console calls (/api/owner/*, /api/staff/sell). Every endpoint checks the owner session on the
+ * server, answers 404 to anyone else, and asks for a fresh authenticator code (403 step_up_required)
+ * before sensitive actions; wrap those in `withStepUp` from components/admin/step-up.tsx.
+ * Card codes and approval codes are never in any answer.
+ */
+
+export type BatchRef = { id: string; code: string; name: string };
+export type PrintFileState = "generating" | "ready" | "downloaded" | "expired" | "failed";
+
+export type BatchSummary = {
+  id: string;
+  /** Display number, e.g. B-0001. */
+  code: string;
+  name: string;
+  size: number;
+  status: "generating" | "ready" | "failed";
+  createdAt: string;
+  printFile: { state: PrintFileState; expiresAt: string | null; downloadedAt: string | null };
+  counts: Partial<Record<CodeStatus, number>>;
+  /** A few public ids for the thumbnails. */
+  preview: string[];
+};
+
+export type OwnerUserRow = {
+  id: string;
+  email: string;
+  name: string;
+  businessName: string | null;
+  phone: string | null;
+  status: AccountStatus;
+  kind: ProfileKind | null;
+  slug: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+  activatedAt: string | null;
+  card: {
+    publicId: string;
+    status: CodeStatus;
+    batch: BatchRef;
+    soldAt: string | null;
+    soldBy: string | null;
+    signupsUsed: number;
+    signupLimit: number;
+  } | null;
+  signup: { claimId: string; status: string; createdAt: string; cardCodeChecked: true; device: string; secondsSinceSale: number | null } | null;
+  awaitingCode: boolean;
+  approvalCode: { sentAt: string; expiresAt: string; tries: number } | null;
+};
+
+export type UserList = { users: OwnerUserRow[]; total: number; counts: Record<AccountStatus, number> };
+
+export type OwnerCodeRow = {
+  publicId: string;
+  status: CodeStatus;
+  batch: BatchRef;
+  createdAt: string;
+  soldAt: string | null;
+  lockedUntil: string | null;
+  codeFailsTotal: number;
+  signupsUsed: number;
+  account: { id: string; businessName: string | null; email: string } | null;
+  slug: string | null;
+};
+
+export type CodeCounts = Record<CodeStatus | "all", number>;
+export type CodeList = { codes: OwnerCodeRow[]; total: number; counts: CodeCounts };
+
+export type Overview = {
+  cards: { total: number; byStatus: Record<CodeStatus, number> };
+  pendingSignups: number;
+  pending: { id: string; email: string; name: string; businessName: string | null; createdAt: string }[];
+  recentBatches: BatchSummary[];
+};
+
+export type Business = {
+  profileId: string;
+  userId: string;
+  slug: string;
+  kind: ProfileKind | null;
+  name: string;
+  category: string;
+  initials: string;
+  background: string | null;
+  preset: string | null;
+  template: string | null;
+  links: { id: string; kind: LinkKind; label: string }[];
+  publishedAt: string | null;
+  accountStatus: AccountStatus;
+  card: { publicId: string; status: CodeStatus };
+};
+
+export type Sale = { publicId: string; status: CodeStatus; soldAt: string | null; batch: BatchRef };
+
+export type OwnerMe = { user: { id: string; email: string; name: string; role: string }; session: { expiresAt: string }; stepUp: { fresh: boolean; until: string | null } };
+
+/**
+ * Owner endpoints answer 404 both for "no such thing" and "no owner session". When a call gets 404,
+ * check the session once; if it ended (30 minutes idle, 2 hours at most), go to the console sign-in.
+ */
+async function owner<T>(path: string, opts: Parameters<typeof api>[1] = {}): Promise<T> {
+  try {
+    return await api<T>(path, opts);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && path !== "/api/owner/me") {
+      const signedIn = await api("/api/owner/me").then(
+        () => true,
+        () => false,
+      );
+      // A full page load on purpose: nothing of the ended session stays in memory.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      if (!signedIn) window.location.assign(`${OWNER_BASE}/login`);
+    }
+    throw error;
+  }
+}
+
+const query = (params: Record<string, string | number | undefined>) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+};
+
+const post = <T>(path: string, body: unknown = {}) => owner<T>(path, { method: "POST", body });
+
+/* ---------- reads ---------- */
+
+export const ownerMe = () => owner<OwnerMe>("/api/owner/me");
+export const getOverview = () => owner<Overview>("/api/owner/overview");
+export const listBatches = () => owner<{ batches: BatchSummary[] }>("/api/owner/batches");
+export const getBatch = (id: string) => owner<{ batch: BatchSummary }>(`/api/owner/batches/${encodeURIComponent(id)}`);
+export const listUsers = (p: { status?: AccountStatus; q?: string; limit?: number; offset?: number }) => owner<UserList>(`/api/owner/users${query(p)}`);
+export const listCodes = (p: { status?: CodeStatus; q?: string; batch?: string; limit?: number; offset?: number }) => owner<CodeList>(`/api/owner/codes${query(p)}`);
+export const listBusinesses = (q?: string) => owner<{ businesses: Business[] }>(`/api/owner/businesses${query({ q })}`);
+export const recentSales = () => owner<{ sales: Sale[] }>("/api/owner/sales/recent");
+
+/* ---------- batches ---------- */
+
+export const createBatch = (name: string, count: number) => post<{ id: string; code: string; status: "generating" }>("/api/owner/batches", { name, count });
+/** The one-time print file (ZIP with the PDF and the CSV of card codes). Step-up. */
+export const downloadPrintFile = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/print-file`, { method: "POST", body: {} });
+/** The list of ids and links (no card codes). Step-up. */
+export const exportBatch = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/export`);
+/** New card codes for the batch's unsold cards and a new print file. Step-up. */
+export const reissueCodes = (id: string) => post<{ ok: true; status: "generating"; cards: number }>(`/api/owner/batches/${encodeURIComponent(id)}/reissue-codes`);
+
+/* ---------- cards ---------- */
+
+export const sellCard = (publicId: string) => post<{ ok: true; card: Sale }>("/api/staff/sell", { publicId });
+export const releaseCard = (publicId: string) => post<{ ok: true; card: { publicId: string; status: "sold" } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/release`);
+/** Retires a damaged card and binds a new in-stock card to the same account. Step-up. */
+export const replaceCard = (publicId: string, newPublicId: string, reason: string) =>
+  post<{ ok: true; old: { publicId: string }; new: { publicId: string } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/replace`, { newPublicId, reason });
+
+/* ---------- sign-ups and accounts ---------- */
+
+/** Approve: emails a 6-digit approval code (never returned here). Step-up. */
+export const approveClaim = (userId: string) => post<{ ok: true; slug: string }>(`/api/owner/users/${encodeURIComponent(userId)}/approve`);
+/** Emails a new approval code; the old one stops working. Step-up. */
+export const resendByOwner = (userId: string) => post<{ ok: true; waitFor: number }>(`/api/owner/users/${encodeURIComponent(userId)}/resend-code`);
+/** Deletes the sign-up; the card goes back to Sold (or On hold after the 3rd). */
+export const rejectClaim = (userId: string) => post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/reject`);
+/** Rejects as suspected fraud and puts the card On hold. */
+export const holdClaim = (userId: string) => post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/hold`);
+export const suspendUser = (userId: string) => post<{ ok: true }>(`/api/owner/users/${encodeURIComponent(userId)}/suspend`);
+export const reactivateUser = (userId: string) => post<{ ok: true }>(`/api/owner/users/${encodeURIComponent(userId)}/reactivate`);
+
+/* ---------- loading hook ---------- */
+
+/**
+ * Loads `fetcher()` and reloads whenever `key` changes. Older answers that arrive late are ignored.
+ */
+export function useLoad<T>(key: string, fetcher: () => Promise<T>) {
+  const [state, setState] = useState<{ key: string; data?: T; error?: string }>({ key: "" });
+  const [tick, setTick] = useState(0);
+  const latest = useRef(fetcher);
+
+  useEffect(() => {
+    latest.current = fetcher;
+  });
+
+  useEffect(() => {
+    let live = true;
+    latest
+      .current()
+      .then((data) => live && setState({ key, data }))
+      .catch((error: unknown) => live && setState((s) => ({ key, data: s.data, error: error instanceof Error ? error.message : "Couldn't load this." })));
+    return () => {
+      live = false;
+    };
+  }, [key, tick]);
+
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { data: state.data, error: state.error, loading: state.key !== key, reload };
+}
+
+/** Waits `ms` after the last change of `value` (search boxes). */
+export function useDebounced<T>(value: T, ms = 300): T {
+  const [out, setOut] = useState(value);
+  useEffect(() => {
+    const t = window.setTimeout(() => setOut(value), ms);
+    return () => window.clearTimeout(t);
+  }, [value, ms]);
+  return out;
+}

@@ -14,6 +14,12 @@ const nextConfig: NextConfig = {
   // Cache Components stays off: the Cloudflare adapter (OpenNext) does not fully support it yet,
   // and with it on every page hangs on Workers.
   poweredByHeader: false,
+  experimental: {
+    // Keep the data cache (the /p page data in src/server/next/public-page.ts) in memory only. Next keeps
+    // revalidateTag expiries in memory, so entries flushed to .next/cache would be served as fresh again
+    // after a restart (an old version, or a suspended page shown as live).
+    isrFlushToDisk: false,
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

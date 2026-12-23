@@ -53,9 +53,9 @@ export async function publishedPage(kind: ProfileKind = "business", patch: Parti
   return { ...page, draft };
 }
 
-/** GET /p/{slug} as a visitor: status and HTML. */
-export async function visit(slug: string) {
-  const res = await fetch(`${inject("stack").baseUrl}/p/${slug}`, { headers: { "user-agent": BROWSER_UA }, redirect: "manual" });
+/** GET /p/{slug} as a visitor: status and HTML (from the stack's server unless `base` is given). */
+export async function visit(slug: string, base = inject("stack").baseUrl) {
+  const res = await fetch(`${base}/p/${slug}`, { headers: { "user-agent": BROWSER_UA }, redirect: "manual" });
   return { status: res.status, html: await res.text(), headers: res.headers };
 }
 

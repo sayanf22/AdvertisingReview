@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { eq } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, inject, it } from "vitest";
 import { starterProfile } from "@/lib/profiles";
 import type { Profile } from "@/lib/types";
 import { stopBoss } from "@/server/boss";
@@ -9,6 +11,8 @@ import { auditLog, media, profiles, qrCodes, users } from "@/server/db/schema";
 import { scan, signedInOwner } from "../support/cards";
 import { Client } from "../support/http";
 import { onboard, pageUser, publish, publishedPage, saveDraft, visit, waitForPage, type ProfileState } from "../support/pages";
+import { WEB_DIR } from "../support/pg-admin";
+import { startExtraServer } from "../support/stack";
 
 /**
  * Phase D, profiles (plan section 11.1, section 15 rows "Read another user's profile", "/p before/after
@@ -250,5 +254,64 @@ describe("publish and the live page (section 11.1)", () => {
       const res = await visit(slug);
       expect(res.status).toBe(404);
     }
+  });
+});
+
+describe("the /p page cache (memory only, misses never stored)", () => {
+  const fetchCacheDir = path.join(WEB_DIR, ".next", "cache", "fetch-cache");
+  const diskEntries = () => (existsSync(fetchCacheDir) ? readdirSync(fetchCacheDir, { recursive: true }).length : 0);
+  // Cache writes finish after the response is sent.
+  const settle = () => new Promise((r) => setTimeout(r, 500));
+
+  it(
+    "a restarted web process shows the current state, never a copy cached before the restart",
+    async () => {
+      const entriesBefore = diskEntries();
+      // Cached as live by the running server, then suspended.
+      const suspended = await publishedPage("business", { name: "Cached Then Suspended" });
+      expect((await visit(suspended.slug)).html).toContain("Cached Then Suspended");
+      // Visited before its first publish (404), then published.
+      const late = await pageUser();
+      const draft = await onboard(late);
+      expect((await saveDraft(late, { ...draft, name: "Published After A Visit" })).status).toBe(200);
+      expect((await visit(late.slug)).status).toBe(404);
+      expect((await publish(late)).status).toBe(200);
+      const owner = await signedInOwner();
+      expect((await owner.client.post(`/api/owner/users/${suspended.user.id}/suspend`)).status).toBe(200);
+      await settle();
+
+      const restarted = await startExtraServer(inject("stack"), 3101);
+      try {
+        const gone = await visit(suspended.slug, restarted.baseUrl);
+        expect(gone.html).toContain("This page is no longer active.");
+        expect(gone.html).not.toContain("Cached Then Suspended");
+        const live = await visit(late.slug, restarted.baseUrl);
+        expect(live.status).toBe(200);
+        expect(live.html).toContain("Published After A Visit");
+      } finally {
+        restarted.stop();
+      }
+      await settle();
+      expect(diskEntries()).toBe(entriesBefore);
+    },
+    120_000,
+  );
+
+  it("a slug without a published page is not cached, so random slugs can't fill the cache", async () => {
+    const entriesBefore = diskEntries();
+    for (let i = 0; i < 25; i++) expect((await visit(`no-page-${randomUUID().slice(0, 8)}`)).status).toBe(404);
+
+    // Published behind the app's back (no revalidateTag): only an uncached miss shows it at once.
+    const page = await pageUser();
+    const draft = await onboard(page);
+    expect((await visit(page.slug)).status).toBe(404);
+    await withSystem((tx) =>
+      tx.update(profiles).set({ published: { ...draft, name: "Straight From The Database" }, publishedAt: new Date(), publishedVersion: 1 }).where(eq(profiles.id, page.profileId)),
+    );
+    const live = await visit(page.slug);
+    expect(live.status).toBe(200);
+    expect(live.html).toContain("Straight From The Database");
+    await settle();
+    expect(diskEntries()).toBe(entriesBefore);
   });
 });

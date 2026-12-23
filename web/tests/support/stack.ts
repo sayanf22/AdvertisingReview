@@ -84,9 +84,24 @@ async function waitFor(check: () => Promise<boolean>, what: string, child?: Chil
   throw new Error(`${what} did not become ready in ${READY_TIMEOUT_MS / 1000}s; see ${logFile}`);
 }
 
+const NEXT_BIN = path.join(WEB_DIR, "node_modules", "next", "dist", "bin", "next");
+
+/** The environment `next build`, `next start` and the worker run with: this process's env plus the stack's. */
+function appProcessEnv(env: Record<string, string>): Record<string, string> {
+  const processEnv: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === "string")),
+    ...env,
+    NEXT_TELEMETRY_DISABLED: "1",
+  };
+  for (const key of ["MIGRATOR_DATABASE_URL", "PG_ADMIN_URL", "RESEND_API_KEY", "DEEPSEEK_API_KEY", "VITEST", "VITEST_POOL_ID", "VITEST_WORKER_ID"]) {
+    if (!(key in env)) delete processEnv[key];
+  }
+  return processEnv;
+}
+
 function build(env: Record<string, string>, logFile: string) {
   if (process.env.SKIP_BUILD === "1" && existsSync(path.join(WEB_DIR, ".next", "BUILD_ID"))) return;
-  const result = spawnSync(process.execPath, [path.join(WEB_DIR, "node_modules", "next", "dist", "bin", "next"), "build"], {
+  const result = spawnSync(process.execPath, [NEXT_BIN, "build"], {
     cwd: WEB_DIR,
     env: env as NodeJS.ProcessEnv,
     encoding: "utf8",
@@ -147,20 +162,12 @@ export async function startStack(): Promise<Stack> {
       RESEND_API_KEY: undefined,
       DEEPSEEK_API_KEY: undefined,
     });
-    const processEnv: Record<string, string> = {
-      ...Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === "string")),
-      ...env,
-      NEXT_TELEMETRY_DISABLED: "1",
-    };
-    for (const key of ["MIGRATOR_DATABASE_URL", "PG_ADMIN_URL", "RESEND_API_KEY", "DEEPSEEK_API_KEY", "VITEST", "VITEST_POOL_ID", "VITEST_WORKER_ID"]) {
-      if (!(key in env)) delete processEnv[key];
-    }
+    const processEnv = appProcessEnv(env);
 
     build(processEnv, path.join(runDir, "build.log"));
     stub = await startStubServer();
 
-    const nextBin = path.join(WEB_DIR, "node_modules", "next", "dist", "bin", "next");
-    server = startProcess([nextBin, "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], processEnv, serverLog);
+    server = startProcess([NEXT_BIN, "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], processEnv, serverLog);
     worker = startProcess(["--import", "tsx", path.join("src", "worker", "main.ts")], processEnv, workerLog);
 
     await waitFor(async () => (await fetch(`http://127.0.0.1:${APP_PORT}/api/auth/ok`)).ok, "next start", server, serverLog);
@@ -171,6 +178,23 @@ export async function startStack(): Promise<Stack> {
     await stop();
     throw error;
   }
+}
+
+/**
+ * Another `next start` of the same build, database and environment on `port`, as a restarted web
+ * process would be (fresh memory, same .next directory). Call from a test file; stop it when done.
+ */
+export async function startExtraServer(info: StackInfo, port: number): Promise<{ baseUrl: string; stop: () => void }> {
+  if (await portInUse(port)) throw new Error(`port ${port} is already in use; stop the other process first`);
+  const logFile = path.join(info.runDir, `server-${port}.log`);
+  const child = startProcess([NEXT_BIN, "start", "-p", String(port), "-H", "127.0.0.1"], { ...appProcessEnv(info.env), PORT: String(port) }, logFile);
+  try {
+    await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/api/auth/ok`)).ok, `next start on :${port}`, child, logFile);
+  } catch (error) {
+    killTree(child);
+    throw error;
+  }
+  return { baseUrl: `http://localhost:${port}`, stop: () => killTree(child) };
 }
 
 /** Removes the run directory (logs, captured mail) after a successful run. */

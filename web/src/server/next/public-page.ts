@@ -15,6 +15,11 @@ import { withPublic } from "../db/context";
  *                                                             reactivate and replace card)
  * src/server/next/revalidate.ts calls revalidateTag(tag, {expire: 0}), so the next request after a
  * change reads the database again.
+ *
+ * The cache lives in memory only (`experimental.isrFlushToDisk: false` in next.config.ts): Next keeps
+ * tag expiries in memory, so entries written to disk would be served as fresh again after a restart.
+ * A slug without a published page is never cached (the lookup throws, and unstable_cache stores
+ * nothing for a throw), so random slugs cannot fill the cache.
  */
 
 export type PublicPage =
@@ -38,8 +43,28 @@ async function lookup(slug: string): Promise<Row | null> {
   return res.rows[0] ?? null;
 }
 
-const profileIdFor = (slug: string) =>
-  unstable_cache(async () => (await lookup(slug))?.profile_id ?? null, ["public-page-slug", slug], { tags: [`slug:${slug}`] })();
+/** Thrown inside the cached slug lookup when the slug has no published page, so the miss is not stored. */
+class NoPublishedPage extends Error {}
+
+const cachedProfileIdFor = (slug: string) =>
+  unstable_cache(
+    async () => {
+      const id = (await lookup(slug))?.profile_id;
+      if (!id) throw new NoPublishedPage();
+      return id;
+    },
+    ["public-page-slug", slug],
+    { tags: [`slug:${slug}`] },
+  )();
+
+async function profileIdFor(slug: string): Promise<string | null> {
+  try {
+    return await cachedProfileIdFor(slug);
+  } catch (error) {
+    if (error instanceof NoPublishedPage) return null;
+    throw error;
+  }
+}
 
 const pageFor = (profileId: string, slug: string) =>
   unstable_cache(

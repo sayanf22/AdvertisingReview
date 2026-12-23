@@ -1,0 +1,122 @@
+# Deployment check results
+
+Date: 23 December 2026 (UTC). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test (`release-a`):
+`cd71aec` (the finished app of phases A–E); `release-b` is an empty child commit made in a temporary clone for the
+release/rollback test. The deploy scripts under test are the ones in this folder's parent (`deploy/`).
+
+Command:
+
+```powershell
+powershell -File deploy/test/run.ps1          # exit code 0
+```
+
+Result: **116 passed, 0 failed** (5.8 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
+step, `zap-report.{html,json,md}`, `npm-audit.json`.
+
+## What runs
+
+1. `shellcheck -x` on every script (`koalaman/shellcheck-alpine:stable`) and an LF line-ending check.
+2. A git bundle with `release-a` and `release-b`, built in a temporary clone (the worktree is not touched).
+3. A disposable container from `deploy/test/Dockerfile` (`ubuntu:24.04` + systemd as PID 1, `--privileged
+   --cgroupns=host`), host name `designtotap.test` → 127.0.0.1.
+4. `setup-server.sh` with `DOMAIN=designtotap.test TLS_MODE=selfsigned ADMIN_USER=deploy ALLOW_UFW_FAILURE=1`, run
+   **twice** (the second run must succeed and keep every secret).
+5. Test values for the keys a real server gets from Resend, Cloudflare and the owner (not Cloudflare's test keys,
+   which production refuses), and a local stand-in for the Resend HTTP API (`resend-stub.mjs`, only reachable inside
+   the container).
+6. `designtotap-release release-a` (clone, `npm ci`, `next build`, environment check, migrations, switch, restart,
+   health check), then `designtotap-owner-create --non-interactive`.
+7. The assertions below, then `designtotap-release release-b`, `designtotap-rollback`, OWASP ZAP baseline and
+   `npm audit --omit=dev`.
+
+## Checks (plan item F2)
+
+| Check | Result |
+|---|---|
+| shellcheck clean, LF endings | pass |
+| `setup-server.sh` first run (62 s) and second run (15 s, idempotent) | pass |
+| SSH: `permitrootlogin no`, `passwordauthentication no` (admin user with key present); fail2ban active with the `sshd` jail; unattended upgrades configured | pass |
+| Node.js v26.15.1 (NodeSource), PostgreSQL 19.0 (PGDG `19.0-2.pgdg24.04+1`) installed | pass |
+| `release.sh release-a` (68 s): build, `environment ok`, `3 new migration(s) applied`, `release … is live` | pass |
+| `current` symlink → the release of `release-a`, `REVISION` matches, healthy | pass |
+| Units active: `designtotap-web`, `designtotap-worker`, `nginx`, `postgresql`, backup / restore-test / uptime timers | pass |
+| Web and worker run as `designtotap` (not root) | pass |
+| Next.js listens on 127.0.0.1:3000 only; PostgreSQL on localhost only; Nginx on 443 | pass |
+| `/etc/designtotap/env`, `migrate.env`, `backup-key.txt` are `600 root` | pass |
+| Owner created non-interactively, two-factor on (the authenticator link and backup codes are not written to any log) | pass |
+| `https://designtotap.test/` → 200, HSTS `max-age=63072000`, CSP with nonce, `frame-ancestors 'none'`, `upgrade-insecure-requests`, no `'unsafe-eval'` | pass |
+| `Server: nginx` without version, no `X-Powered-By` | pass |
+| `http://` → 301 to `https://` | pass |
+| TLS 1.1 refused by the server (client allowed it); TLS 1.2 and 1.3 accepted; HTTP/2 negotiated; brotli on | pass |
+| TLS handshake refused for an unknown host name (`ssl_reject_handshake`) | pass |
+| `/q/<unknown id>` → 302 to `https://designtotap.test/setup/<id>`, `no-store`; `X-Forwarded-Host` / `X-Forwarded-For` ignored | pass |
+| Nginx scan limit: 200 rapid `/q/` requests from one IP → 34 × 302, 166 × 429 (120/min, burst 30), Nginx's own 429 body with `Retry-After: 60`; another IP unaffected | pass |
+| `systemctl kill -s SIGKILL designtotap-web` → restarted by systemd (`NRestarts` 0 → 1); the uptime check failed 3 times meanwhile and sent **exactly one** alert to `ALERT_EMAIL` through the Resend API stub (with the API key in the header); state reset after recovery | pass |
+| `designtotap-backup.service` → `designtotap-<time>.tar.age` (284 KB), starts with `age-encryption.org/v1`, `600 root`, not readable as plain tar | pass |
+| `designtotap-restore-test.service` → `restore test passed: 3 migrations, …`; scratch database dropped | pass |
+| `release.sh release-b` (backup before migrating, then live) → `rollback.sh` → back on `release-a`, healthy | pass |
+| No generated secret, database password or owner password in the journal, the Nginx logs, or the setup/release/owner logs; access log has no query strings | pass |
+| `systemd-analyze security`: web and worker "3.0 OK" | info |
+
+## OWASP ZAP baseline
+
+`ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://designtotap.test/` (inside the container's network
+namespace). **No FAIL, no high-risk alert.** Warnings and how each is handled:
+
+| Alert (ZAP id) | Risk | Where | Handling |
+|---|---|---|---|
+| CSP: Wildcard Directive (10055) | Medium | every page | ZAP's text: "`worker-src` is not defined". Without it, browsers fall back to `script-src`, which is nonce-only with `'strict-dynamic'`; the app starts no workers. Accepted. Adding `worker-src 'self'` to the CSP in `src/proxy.ts` would silence it. |
+| CSP: style-src unsafe-inline (10055) | Medium | every page | Known and accepted (plan D11): every template renders `style="--t-…"` attributes. Scripts stay nonce-only, so this allows no script execution. |
+| Cross-Origin-Embedder-Policy missing (90004) | Low | `/`, `/login` | Not set on purpose: COEP `require-corp` would block the Turnstile iframe. COOP `same-origin` is set. Accepted. |
+| Cross-Origin-Resource-Policy missing (90004) | Low | pages, `/_next/static`, favicon | Public static assets; `/media/*` already sends CORP `same-site`. Accepted. |
+| Content-Type Header Missing (10019) | Info | `/dashboard` (307 to `/login`), `/setup/` | Empty redirect bodies. No action. |
+| Non-Storable / Storable / Re-examine Cache-control (10049, 10015) | Info | pages `no-store`, `/_next/static` immutable | Intended: pages carry a per-request nonce and must not be cached; hashed assets are cached for a year. |
+| Modern Web Application (10109) | Info | landing, templates | Informational. |
+
+## npm audit
+
+`npm audit --omit=dev` in `web/`: **0 critical, 0 high**, 8 moderate. The moderate ones are the ones recorded in
+phase A: esbuild ≤ 0.24.2 through `drizzle-kit`/`@esbuild-kit` (dev server CORS issue; drizzle-kit runs only on a
+developer machine) and `terser` through `@opennextjs/cloudflare` → `@opennextjs/aws` (the Cloudflare demo build,
+not used on the VPS). The only fixes are breaking downgrades; left as is and re-checked before go-live (RUNBOOK 18).
+
+## Cloudflare Workers demo build (plan item F5)
+
+Command (on a copy of `web/` and `wrangler.jsonc`, nothing deployed, the config files unchanged):
+
+```powershell
+docker run --rm -v "$env:TEMP\dtt-cfbuild:/w" -w /w/web -e NEXT_TELEMETRY_DISABLED=1 node:26 `
+  bash -c 'npm ci && npm run cf:build'
+```
+
+Result: **builds** (`Worker saved in .open-next/worker.js`, `OpenNext build complete.`, exit 0) on Node v26.15.1.
+Warnings: "Node.js middleware support is experimental in cloudflare" (the proxy) and 28 "Native addon … is not
+supported" lines for `@node-rs/argon2`.
+
+Why the Worker still cannot serve this app, although it builds:
+
+- **No PostgreSQL**: every page and API reads PostgreSQL over TCP through `pg` with an env `DATABASE_URL`; the Worker
+  has no database binding, no `/etc/designtotap/env`, and the app's config check refuses to start without its
+  secrets.
+- **Native modules**: Argon2 (`@node-rs/argon2`, passwords) and sharp (uploads) are native Node addons, which Workers
+  cannot load (the warnings above); sign-in, sign-up and uploads would fail.
+- **No worker process**: emails (approval codes, reset links), batch generation, print files and clean-ups run in
+  the pg-boss worker, which needs a long-running process.
+- **No disk**: uploaded media is stored in `MEDIA_DIR`.
+
+So a push to `main` still triggers Cloudflare Workers Builds, which would build and deploy a Worker whose pages fail
+at runtime (plan open point). Production is the VPS.
+
+## Not verifiable here (container-only limitations)
+
+| Item | Why | Where it is checked |
+|---|---|---|
+| Real Let's Encrypt certificate, SSL Labs grade | no public DNS for the container; `TLS_MODE=selfsigned` was used | RUNBOOK 18 rows 1–3 |
+| Real DNS, SPF/DKIM/DMARC, Resend delivery and free-plan limits | no domain and no Resend key; the Resend API was a local stub | RUNBOOK 6, 18 row 5 |
+| Real Turnstile widget and siteverify | no Turnstile keys; no check solved a challenge here (the API test suite uses Cloudflare's test secret against a stub) | RUNBOOK 7, 18 rows 5, 8 |
+| UFW | `ufw --force enable` reported `Status: active`, but in a privileged container it changes the container's network namespace only; the real kernel firewall of the VPS is not tested | RUNBOOK 18 row 20 |
+| SSH from outside, fail2ban bans | sshd config is checked (`sshd -T`); no external SSH client connected | RUNBOOK 4, 18 row 20 |
+| Off-server backup copy (rclone) | no bucket; `BACKUP_RCLONE_REMOTE` was empty (the backup logs a warning) | RUNBOOK 13, 18 row 15 |
+| Reboot persistence | the container was not rebooted; units are `enabled` | RUNBOOK 16 |
+| External ZAP scan with the real domain | ZAP ran inside the container's network | RUNBOOK 18 row 16 |
+| `next build` needs Google Fonts | `next/font` downloads Poppins at build time; one run failed on a network blip, so `release.sh` now retries the build once | — |

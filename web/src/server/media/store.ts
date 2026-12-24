@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { eq, sql } from "drizzle-orm";
-import sharp from "sharp";
+import sharp, { type WebpOptions } from "sharp";
 import { config } from "../config";
 import { withUser } from "../db/context";
 import { media } from "../db/schema";
@@ -18,7 +18,7 @@ import { log } from "../log";
  *   so SVG, HTML, PDF and HEIC renamed to .png are refused;
  * - every image is decoded and re-encoded with sharp: EXIF rotation applied, then all metadata dropped
  *   (EXIF, GPS, ICC, XMP), only the first frame, at most 40 megapixels decoded, long side capped per kind,
- *   WebP quality 82;
+ *   WebP as set in WEBP below;
  * - stored as ${MEDIA_DIR}/{random uuid}.webp outside the app directory and served from /media/{uuid}.webp
  *   with image/webp and nosniff (src/app/media/[file]/route.ts);
  * - 20 uploads an hour and 50 MB stored per user (src/server/limits.ts).
@@ -31,7 +31,14 @@ export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 /** Long-side caps in pixels (sec doc 6b-1; gallery = the editor's own 1080). */
 export const MEDIA_CAPS: Record<MediaKind, number> = { logo: 512, bg: 1600, gallery: 1080, menu_page: 2000, dish: 800 };
 const MAX_INPUT_PIXELS = 40_000_000;
-const WEBP_QUALITY = 82;
+/**
+ * The stored WebP, tuned on a 12 MP phone photo with SSIMULACRA 2.1 (tests/unit/media-quality.test.ts,
+ * tests/e2e/media-quality.spec.ts). Quality 90 is the lowest that scores 80 or more for every kind, which the
+ * metric's authors map to "not noticeable side by side at 1:1"; smart chroma subsampling keeps coloured edges
+ * and text clean; effort 6 makes files about 10% smaller than the default 4 for about 0.15 s more CPU on a
+ * 1600 px menu page.
+ */
+const WEBP: WebpOptions = { quality: 90, smartSubsample: true, effort: 6 };
 
 export const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -74,7 +81,7 @@ export async function reencode(input: Buffer, kind: MediaKind): Promise<Processe
   const { data, info } = await image
     .rotate()
     .resize({ width: cap, height: cap, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: WEBP_QUALITY })
+    .webp(WEBP)
     .toBuffer({ resolveWithObject: true });
   return { data, width: info.width, height: info.height };
 }

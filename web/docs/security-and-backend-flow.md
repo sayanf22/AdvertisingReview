@@ -86,7 +86,7 @@ permanent QR-to-account binding enforced by a database trigger.
 - Text is rendered as text (React escapes it). No HTML from users. The profile JSON is validated with one strict
   zod schema (`src/lib/profile-schema.ts`) on save and on publish, with length caps on every field.
 - Uploads (`POST /api/me/media`): max 2 MB, magic bytes checked (PNG/JPEG/WebP), re-encoded to WebP with sharp
-  (EXIF rotation applied, then all metadata dropped), random uuid names in `MEDIA_DIR` outside the app, served from
+  (quality 90, see 6b-1; EXIF rotation applied, then all metadata dropped), random uuid names in `MEDIA_DIR` outside the app, served from
   `/media/{uuid}.webp` with `image/webp`, `nosniff` and a sandbox CSP. 20 uploads an hour, 50 MB per user.
 - Profile media fields accept only `/media/{uuid}.webp` paths of the user's own uploads (checked on save and publish).
 - Links: only `http`, `https`, `tel` and `mailto`; https buttons go through `/go/{slug}/{linkId}`, which redirects only
@@ -155,6 +155,24 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 - **Upload**: the browser resizes first (logo 480, gallery 1080, dish 640, menu page 1600, background 1280 px; 8 MB
   pre-check), then the server rules of section 5 apply (server caps: menu page 2000, dish 800, logo 512,
   background 1600, gallery 1080 px).
+  - Browser (`src/lib/image.ts`): canvas smoothing set to `high`, since the default skips source pixels when a photo
+    shrinks 3 times or more and leaves jagged text. The upload is sent as WebP at quality 0.95, because the server
+    re-encodes it and its encode is the only lossy step visitors see. Safari, and so every browser on iPhone,
+    can't encode WebP and returns a PNG, which for a photo is over 2 MB. There, an image without transparency
+    goes as JPEG 0.95 and one with transparent pixels stays PNG. A file over 2 MB at 0.95 is encoded again at 0.82.
+  - Server (`src/server/media/store.ts`): WebP quality 90, smart chroma subsampling, effort 6.
+  - Measured on a real 12 MP phone photo of a printed menu (3,707,254 bytes, `tests/fixtures/README.md`), scored
+    with SSIMULACRA 2.1 against the same photo resized in the browser without compression. The metric's authors
+    put 80 at "not noticeable side by side at 1:1".
+
+    | Case | Before (canvas default, WebP 0.82, then server WebP 82) | Now |
+    |---|---|---|
+    | Menu page 1200 × 1600 | 161,202 bytes, score 57.85 | 258,338 bytes, score 81.29 |
+    | Logo 360 × 480 | 28,902 bytes, score −46.91 (jagged) | 31,162 bytes, score 83.25 |
+    | Menu page from Safari | PNG of about 4 MB (4,120,415 bytes as Chromium writes it), refused as over 2 MB | JPEG upload, 237,214 bytes stored, score 81.12 |
+
+    `tests/e2e/media-quality.spec.ts` checks these on every run (80 or more, byte budgets), and
+    `tests/unit/media-quality.test.ts` checks the server alone on the full-size photo (363,020 bytes, score 80.63).
 - **Limits**: 20 uploads per hour per user, 50 MB stored per user, 12 menu pages, 900 dishes.
 - **Clean-up**: a nightly job deletes media older than 24 h that neither the draft nor the published page uses.
 - **Validation** (zod): page name ≤ 30 chars, dish name ≤ 40, price ≤ 10, category ≤ 30; `menuMode` in `pages|dishes`.

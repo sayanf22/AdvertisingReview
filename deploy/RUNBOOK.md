@@ -27,7 +27,7 @@ Contents: [1. What you need](#1-what-you-need) · [2. Create the VPS](#2-create-
 | Git access to this repository (GitHub) | the server builds every release from git |
 | An authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password, …) | owner two-factor sign-in |
 | A password manager | the generated secrets and backup key, kept off the server |
-| Optional: an off-server storage bucket (Backblaze B2, Cloudflare R2, any S3) | off-server backup copies |
+| Cloudflare R2 on the client's Cloudflare account (needs a payment method; this use fits the free tier) | the required off-server copy of the nightly backups (step 13) |
 | Optional: a DeepSeek API key | AI pre-fill in the editor (without a key a built-in pre-fill runs) |
 
 On your laptop: an SSH key (`ssh-keygen -t ed25519` if you have none) and, for backups, `age`
@@ -163,11 +163,26 @@ sudo cat /etc/designtotap/env /etc/designtotap/migrate.env
 4. Wait until Resend shows the domain as **Verified**.
 5. Resend → **API keys → Create** → permission **Sending access**, domain `designtotap.in`. Copy the key (`re_...`);
    it is shown once.
+6. Resend → **Webhooks → Add webhook**:
+   - Endpoint URL: `https://designtotap.in/api/webhooks/resend`
+   - Events: `email.bounced`, `email.complained`, `suppression.added`, `suppression.removed` (nothing else is needed)
+   - Save, open the webhook and copy the **Signing secret** (`whsec_...`) into `RESEND_WEBHOOK_SECRET` (step 8).
+
+   The app checks the signature on every delivery (and refuses ones older than 5 minutes) and applies each delivery
+   once. A hard bounce or a spam complaint puts the address on the app's suppression list: later emails to it are
+   skipped, and the owner console shows **Email bounced** (or **Email marked as spam**) on the account. If an
+   approved buyer mistyped the address, use **Cancel approval** on that account so the buyer can sign up again from
+   the card. Removing the address from Resend's suppression list (Resend → Suppressions) removes it here too.
 
 Limits of the free plan (check Resend's pricing page, they change): **100 emails a day, 3,000 a month, 10 requests a
-second**. One new shopkeeper uses about 3–4 emails (your "new sign-up" alert, the approval code, the welcome email,
-maybe a password reset). Above roughly 25 new shopkeepers a day, take a paid plan. When the limit is hit, the worker
-keeps retrying for a few hours; approval codes can be resent from the console.
+second for the whole team**. One new shopkeeper uses about 3–4 emails (your "new sign-up" alert, the approval code,
+the welcome email, maybe a password reset). Above roughly 25 new shopkeepers a day, take a paid plan.
+
+When the daily or monthly limit is reached, no email is lost: the worker stops calling Resend and keeps every email
+(approval codes included) until the limit resets (the daily one at 00:00 UTC, 05:30 India time; the monthly one is
+tried again every 6 hours). The console Overview shows "Emails are paused" with the number waiting, and you get one
+email about it once sending works again. The worker sends at most 5 emails a second, one at a time, so it stays under
+Resend's 10 requests a second even when it catches up.
 
 The sender is `EMAIL_FROM` in the env file (`Designtotap <no-reply@designtotap.in>`); it must use the verified domain.
 
@@ -193,10 +208,11 @@ Fill in the values marked `FILL IN`:
 | `TURNSTILE_SECRET` | Turnstile secret key (step 7) |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Turnstile site key (step 7) |
 | `RESEND_API_KEY` | Resend API key (step 6) |
+| `RESEND_WEBHOOK_SECRET` | Resend webhook signing secret, `whsec_...` (step 6); the app refuses to start without it |
 | `ALERT_EMAIL` | your inbox for uptime, backup and restore-test alerts |
 | `DEEPSEEK_API_KEY` | optional |
 | `UPTIME_QR_ID` | later, in step 11 |
-| `BACKUP_AGE_RECIPIENT`, `BACKUP_RCLONE_REMOTE` | step 13 |
+| `BACKUP_AGE_RECIPIENT`, `BACKUP_RCLONE_REMOTE` | step 13 (both required before go-live) |
 
 Leave everything else as generated. Check that `APP_URL`, `APP_HOSTNAME`, `NEXT_PUBLIC_APP_URL` and
 `BETTER_AUTH_URL` all say `https://designtotap.in` / `designtotap.in`.
@@ -309,16 +325,65 @@ age-keygen -o designtotap-backup-key.txt       # keep this file in your password
 
 Put the public key (`age1...`) into `BACKUP_AGE_RECIPIENT` in `/etc/designtotap/env` (comma-separate several keys).
 
-**Off-server copies** (strongly recommended): create a bucket (e.g. Backblaze B2 `designtotap-backups`) and an
-application key that can write but **not delete** (protects the copies if the server is ever taken over). Then:
+### Off-server copy: Cloudflare R2 (required before go-live)
 
-```bash
-sudo rclone config          # n (new remote) → name: offsite → choose your provider → enter the key
-sudo rclone lsd offsite:    # must list your bucket
-```
+A backup that lives only on the VPS dies with it (disk failure, a cancelled plan, a take-over). Every night's file is
+also copied to a Cloudflare R2 bucket. Uploaded images stay on the VPS disk (`/var/lib/designtotap/media`); they are
+inside every backup file, so the R2 copy covers them too.
 
-Set `BACKUP_RCLONE_REMOTE=offsite:designtotap-backups` in the env file. Use the bucket's lifecycle rules to delete
-copies older than, say, 90 days.
+R2 must be bought once on the client's Cloudflare account, which needs a **payment method** on file (card or PayPal),
+even though this use stays inside the free tier: 10 GB of storage and 1 million writes a month; one backup a night is
+about 30 writes and a few MB to a few GB per month. Cloudflare's prices are on
+<https://developers.cloudflare.com/r2/pricing/>.
+
+1. Cloudflare dashboard → **R2 object storage** → **Purchase R2** / **Get started** (adds the payment method).
+2. **Create bucket**: name `designtotap-backups`, location hint **Asia-Pacific**, default storage class **Standard**.
+   Leave public access off (no custom domain, no `r2.dev` URL).
+3. Bucket → **Settings → Bucket lock rules → Add rule**: name `keep-30-days`, no prefix, retention **30 days**.
+   Nobody (not the server, not a stolen key, not a lifecycle rule) can delete or overwrite a copy for 30 days.
+4. Bucket → **Settings → Object lifecycle rules → Add rule**: name `delete-after-90-days`, no prefix, **delete objects
+   90 days** after upload. This keeps the bill and the bucket small; the lock above wins for the first 30 days.
+5. R2 overview → **Manage API tokens → Create Account API token**: name `designtotap-backup-vps`, permission
+   **Object Read & Write**, **Apply to specific buckets only** → `designtotap-backups`, no expiry (or one year with a
+   calendar reminder). Copy the **Access Key ID**, the **Secret Access Key** (shown once) and your **account ID**
+   (in the S3 endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`). The token works on this one bucket only.
+6. On the VPS, write the rclone remote (root runs the backup, so the file is root's):
+
+   ```bash
+   sudo install -d -m 700 /root/.config/rclone
+   sudo nano /root/.config/rclone/rclone.conf
+   ```
+
+   ```ini
+   [offsite]
+   type = s3
+   provider = Cloudflare
+   access_key_id = <Access Key ID>
+   secret_access_key = <Secret Access Key>
+   endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+   region = auto
+   acl = private
+   # needed with a token scoped to one bucket (it may not list or create buckets)
+   no_check_bucket = true
+   ```
+
+   ```bash
+   sudo chmod 600 /root/.config/rclone/rclone.conf
+   sudo rclone lsf offsite:designtotap-backups    # no error (the list is empty at first)
+   ```
+
+7. Set `BACKUP_RCLONE_REMOTE=offsite:designtotap-backups` in `/etc/designtotap/env` (no restart needed: the backup
+   reads it at every run).
+8. Check it end to end (also go-live row 15):
+
+   ```bash
+   sudo designtotap-backup                                  # ends with: off-server copy done
+   sudo rclone lsl offsite:designtotap-backups              # shows designtotap-<time>.tar.age
+   sudo rclone deletefile offsite:designtotap-backups/<that file>   # must FAIL (ObjectLockedByBucketPolicy)
+   ```
+
+Keep the R2 keys in the password manager with the other secrets. If the VPS is taken over, revoke the token in R2
+(step 5) and create a new one for the new server; the locked copies stay safe.
 
 Run both once by hand and check the output:
 
@@ -466,10 +531,12 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 12 | Scan the QR and tap the NFC tag of the test card | counted as 1 QR scan and 1 NFC tap |
 | 13 | `sudo systemctl kill -s SIGKILL designtotap-web` | back within ~10 s; if it stayed down for two checks, exactly one uptime email |
 | 14 | `sudo designtotap-restore-test` | "restore test passed" |
-| 15 | Off-server bucket | has last night's backup |
+| 15 | **Required.** Off-server copy in R2 (step 13): `BACKUP_RCLONE_REMOTE` set, `sudo rclone lsl offsite:designtotap-backups`, then `sudo rclone deletefile` on one copy | last night's file is there; the delete fails (bucket lock); `journalctl -u designtotap-backup` shows "off-server copy done", not "exists only on this server". Do not go live without it |
 | 16 | OWASP ZAP baseline from your laptop: `docker run --rm ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://designtotap.in/` | no FAIL; WARN items as in `deploy/test/RESULTS.md` |
 | 17 | `cd web && npm audit --omit=dev` and the Next.js / Better Auth advisories | no high or critical item open |
 | 18 | The domain on the printed card front and `APP_URL` | identical; domain auto-renew on |
 | 19 | Secrets, backup key, owner backup codes | in the password manager, not on a laptop desktop |
 | 20 | `sudo ufw status`, `sudo sshd -T \| grep -E 'permitrootlogin\|passwordauthentication'` | active with 22/80/443; `no` and `no` |
 | 21 | DNS records for the domain (step 3), and `nslookup designtotap.in 1.1.1.1` | the A/AAAA answers are the VPS addresses, not Cloudflare ones; on Cloudflare DNS the records show **DNS only** (grey cloud) |
+| 22 | Resend webhook (step 6): after row 5, Resend → Webhooks → the webhook's deliveries; and `curl -s -o /dev/null -w '%{http_code}' -X POST https://designtotap.in/api/webhooks/resend -d '{}'` | Resend shows the deliveries answered `200`; the unsigned curl gets `400` |
+| 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for the authenticator code; the card shows Sold again and the buyer can sign up again with the card code |

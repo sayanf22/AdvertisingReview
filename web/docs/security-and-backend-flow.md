@@ -37,8 +37,8 @@ protection; `src/proxy.ts` only does fast redirects.
   - A sign-in from a new device emails the owner.
 - Optional extra: an IP allowlist for `/ar-hq` and `/api/owner/` in Nginx (commented block in
   `deploy/nginx/designtotap.conf`).
-- Owner sessions: 2 hours absolute, 30 minutes idle. Approve, resend code, print file, re-issue codes, export,
-  replace card and adding a passkey need a **step-up**: an authenticator code within the last 10 minutes
+- Owner sessions: 2 hours absolute, 30 minutes idle. Approve, resend code, cancel approval, print file, re-issue
+  codes, export, replace card and adding a passkey need a **step-up**: an authenticator code within the last 10 minutes
   (`POST /api/owner/step-up`). The Security page has *Sign out everywhere*.
 - Every owner action writes the insert-only `audit_log` (no update or delete, enforced by triggers and grants).
 
@@ -52,7 +52,10 @@ As built, per [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md)
   check that fails closed); forgot password by a 1-hour, single-use email link. The sign-in form answers the same for
   every email (body and timing); account state is shown only after the right password.
 - A card can be set up only after it is marked Sold, and only with its card code.
-- Changing a login email is not offered (Better Auth's `change-email` is disabled).
+- Changing a login email is not offered (Better Auth's `change-email` is disabled). If an approved buyer mistyped
+  the email or forgot the password before the first sign-in, the owner uses **Cancel approval** (step-up): the account
+  is deleted, the emailed code stops working, and the card goes back to Sold (On hold after its last sign-up) so the
+  buyer signs up again with the card code.
 
 ## 3. QR setup flow
 
@@ -163,7 +166,7 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
 | `components/editor/ai-builder.tsx` | `POST /api/me/ai-prefill` |
 | `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}` |
-| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|reissue-codes\|export, codes, codes/{publicId}/release\|replace, businesses, audit, sales/recent, step-up}`, `POST /api/staff/sell` |
+| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|reissue-codes\|export, codes, codes/{publicId}/release\|replace, businesses, audit, sales/recent, step-up}`, `POST /api/staff/sell` |
 | `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |
 | `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |
 
@@ -187,8 +190,15 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
   to start in production with test keys, placeholders or test overrides.
 - Audit log table: owner sign-ins, approvals, rejections, holds, suspensions, batches, print files, exports, sales,
   releases, card replacements, publishes (who, what, when, IP as an HMAC).
-- Backups: daily `pg_dump` + media, encrypted with age, 14 kept, copied off the server with rclone; a monthly restore
-  test restores the newest one into a scratch database. Uptime check every minute with one email per outage.
+- Backups: daily `pg_dump` + media, encrypted with age, 14 kept, copied off the server with rclone to a Cloudflare
+  R2 bucket (token scoped to that bucket, 30-day bucket lock so the server can't delete copies, 90-day lifecycle
+  rule); the R2 copy is required before go-live (RUNBOOK step 13). A monthly restore test restores the newest one into
+  a scratch database. Uptime check every minute with one email per outage.
+- Email (Resend): the worker sends one at a time, at most 5 a second (Resend's limit is 10 requests a second per
+  team). A quota 429 pauses sending until the reset instead of dropping emails; the console Overview shows the pause.
+  `POST /api/webhooks/resend` accepts only Svix-signed deliveries (`RESEND_WEBHOOK_SECRET`, raw body, 5-minute
+  timestamp window, 64 KB, 120/min per IP, each delivery id once); hard bounces and complaints put the address on a
+  suppression list that the worker skips.
 
 ## Where things live
 

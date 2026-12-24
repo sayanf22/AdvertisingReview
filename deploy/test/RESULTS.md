@@ -92,6 +92,7 @@ docker run --rm -v "$env:TEMP\dtt-cfbuild:/w" -w /w/web -e NEXT_TELEMETRY_DISABL
 ```
 
 Result: **builds** (`Worker saved in .open-next/worker.js`, `OpenNext build complete.`, exit 0) on Node v26.15.1.
+Re-checked on `7f04316` (a `git archive` copy of `web/` and `wrangler.jsonc`): same result and warnings.
 Warnings: "Node.js middleware support is experimental in cloudflare" (the proxy) and 28 "Native addon … is not
 supported" lines for `@node-rs/argon2`.
 

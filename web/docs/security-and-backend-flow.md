@@ -131,8 +131,9 @@ permanent QR-to-account binding enforced by a database trigger.
     Resend worker as approval codes and reset links (section 7). Visitors only pick a message index, so the email
     carries the owner's own preset text, the plate and the time.
   - **Shared Resend quota.** The free plan allows 100 emails a day in total, so alert emails are capped at
-    **50 a day across all cars** (`LIMITS.gaadiHatao.emailsPerDay`), which keeps the other half for approval codes,
-    reset links and owner emails. No alert email is queued for an address on the bounce/complaint list or while the
+    **50 per UTC day across all cars** (`LIMITS.gaadiHatao.emailsPerDay`), which keeps the other half for approval
+    codes, reset links and owner emails. The budget is counted per calendar day in UTC, the day Resend's quota
+    resets on (00:00 UTC), so a 24-hour window that started the evening before can't add a second 50 to one Resend day. No alert email is queued for an address on the bounce/complaint list or while the
     quota is paused for more than an hour, and the worker drops an alert email older than 1 hour instead of sending
     it late. In those cases the answer is `{ok: true, delivered: false}`, the alert is still counted for the owner's
     analytics, and the page tells the visitor it didn't go and to call the driver.
@@ -212,7 +213,7 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
   a scratch database. Uptime check every minute with one email per outage.
 - Email (Resend): the worker sends one at a time, at most 5 a second (Resend's limit is 10 requests a second per
   team). A quota 429 pauses sending until the reset instead of dropping emails; the console Overview shows the pause.
-  Gaadi Hatao alert emails share the daily quota and are capped at 50 a day (section 6b); they are the only emails
+  Gaadi Hatao alert emails share the daily quota and are capped at 50 per UTC day (section 6b); they are the only emails
   dropped when late (older than 1 hour).
   `POST /api/webhooks/resend` accepts only Svix-signed deliveries (`RESEND_WEBHOOK_SECRET`, raw body, 5-minute
   timestamp window, 64 KB, 120/min per IP, each delivery id once); hard bounces and complaints put the address on a

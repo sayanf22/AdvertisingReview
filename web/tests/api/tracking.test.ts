@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Analytics } from "@/lib/analytics";
-import { ALERT_EMAIL_BUDGET_KEY, alertEmailBudget } from "@/server/alerts/delivery";
+import { alertEmailBudget, alertEmailBudgetKey, takeAlertEmail } from "@/server/alerts/delivery";
 import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jobs";
 import { addDays, shopDay } from "@/server/analytics/time";
 import { stopBoss } from "@/server/boss";
@@ -164,9 +164,9 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     client.post<{ ok?: true; delivered?: boolean; code?: string; error?: string }>(`/api/alerts/${slug}`, body);
   const alertRows = (userId: string) => withSystem((tx) => tx.select().from(alertEvents).where(eq(alertEvents.userId, userId)));
 
-  // Alert emails across all cars share one daily budget; each test starts with it unused.
+  // Alert emails across all cars share one budget per UTC day; each test starts with today's unused.
   beforeEach(async () => {
-    await alertEmailBudget().delete(ALERT_EMAIL_BUDGET_KEY);
+    await alertEmailBudget().delete(alertEmailBudgetKey());
   });
 
   it("needs Turnstile from the 2nd alert per network and allows 3 per 10 minutes", async () => {
@@ -212,7 +212,7 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     expect((await alert(new Client(), bounced.slug, { message: 0 })).body).toEqual({ ok: true, delivered: false });
 
     const car = await publishedPage("vehicle");
-    await alertEmailBudget().penalty(ALERT_EMAIL_BUDGET_KEY, LIMITS.gaadiHatao.emailsPerDay.points);
+    await alertEmailBudget().penalty(alertEmailBudgetKey(), LIMITS.gaadiHatao.emailsPerDay.points);
     const res = await alert(new Client(), car.slug, { message: 0 });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true, delivered: false });
@@ -222,6 +222,40 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     expect((await alertRows(car.user.id)).map((r) => r.delivered)).toEqual([false]);
     await expectNoMail(car.user.email, "vehicle_alert", 3_000, after);
     await expectNoMail(bounced.user.email, "vehicle_alert", 0, after);
+  });
+
+  describe("alert email budget", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("counts per UTC day, so a 24-hour window opened the evening before can't add a second batch within one Resend day", async () => {
+      const cap = LIMITS.gaadiHatao.emailsPerDay.points;
+      const take = async (n: number) => {
+        let sent = 0;
+        for (let i = 0; i < n; i++) if (await takeAlertEmail()) sent++;
+        return sent;
+      };
+      // Future dates, so the app's clean-up of expired limiter rows (real clock) leaves these alone.
+      for (const day of ["2031-03-09", "2031-03-10", "2031-03-11"]) await alertEmailBudget().delete(alertEmailBudgetKey(new Date(`${day}T12:00:00Z`)));
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const at = (iso: string) => vi.setSystemTime(new Date(iso));
+
+      // A few alerts late on 9 March (UTC): a plain 24-hour window would then run until 18:00 on 10 March.
+      at("2031-03-09T18:00:00Z");
+      expect(await take(5)).toBe(5);
+      // 10 March gets the full cap, not what that window had left...
+      at("2031-03-10T00:30:00Z");
+      expect(await take(cap + 5)).toBe(cap);
+      // ...and nothing more once that window would have ended, up to 00:00 UTC.
+      at("2031-03-10T18:30:00Z");
+      expect(await take(5)).toBe(0);
+      at("2031-03-10T23:59:59Z");
+      expect(await take(1)).toBe(0);
+      // Resend's daily quota resets at 00:00 UTC, and so does the budget.
+      at("2031-03-11T00:00:01Z");
+      expect(await take(1)).toBe(1);
+    });
   });
 
   it("pauses a car's alerts after 30 in a day", async () => {

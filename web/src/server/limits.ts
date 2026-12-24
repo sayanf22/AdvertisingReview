@@ -133,8 +133,9 @@ export const LIMITS = {
     perQrAndIp: { points: 3, duration: 10 * MINUTE },
     perQrDay: { points: 30, duration: DAY },
     /**
-     * Alert emails across all cars. Alerts go out through Resend like approval codes and reset links,
-     * and the free plan allows 100 emails a day in total, so alerts may use at most half of that.
+     * Alert emails across all cars, per UTC calendar day (Resend's daily quota resets at 00:00 UTC).
+     * Alerts go out through Resend like approval codes and reset links, and the free plan allows
+     * 100 emails a day in total, so alerts may use at most half of that.
      * Over it, the alert is still counted and the visitor is told it was not sent. Raise it together
      * with the Resend plan.
      */

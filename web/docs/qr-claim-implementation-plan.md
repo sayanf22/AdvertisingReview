@@ -35,7 +35,7 @@ Where the build differs from the text below, the build wins. The differences, wi
 | Shared-link views (10, security doc 6c) | `?s=qr` query | the `/q` / `/t` redirect sets a 60-second `dtt_src` cookie; the page beacon counts a *Shared link* view only without it. https buttons go through **`/go/{slug}/{linkId}`** | link ids are unique per page only; no query string in shared URLs |
 | Batches (7) | up to 5,000 codes | up to **5,000**; cards start `generated` and become `in_stock` when the print file is downloaded; the print file is **one ZIP** (vector PDF + CSV), AES-256-GCM sealed, downloadable once within 24 h after step-up; re-issue covers `generated` and `in_stock` cards | an expired, never-downloaded print file can still be recovered |
 | Email (13) | Nodemailer + client SMTP | **Resend** HTTP API (brief); every email is an encrypted pg-boss job, sent by the worker | approval codes and reset links must exist only in the email |
-| Gaadi Hatao (8 row 23, 9; 6b of the security doc) | relayed alerts; owner's number never sent to the browser | alerts are **emailed** to the owner's sign-in address through Resend (`AlertDelivery` = email, at most 50 alert emails a day across all cars, dropped when older than 1 hour); the page shows the **owner's name and number with a Call driver button** (`noindex`), prefilled from the sign-up | client decision, 24 Dec 2026; Resend's free plan allows 100 emails a day for everything |
+| Gaadi Hatao (8 row 23, 9; 6b of the security doc) | relayed alerts; owner's number never sent to the browser | alerts are **emailed** to the owner's sign-in address through Resend (`AlertDelivery` = email, at most 50 alert emails per UTC day across all cars, dropped when older than 1 hour); the page shows the **owner's name and number with a Call driver button** (`noindex`), prefilled from the sign-up | client decision, 24 Dec 2026; Resend's free plan allows 100 emails a day for everything |
 
 Versions checked with `npm view` on 22 Dec 2026 and pinned: `next` 16.5.3, `react` 19.3.1, `better-auth` and
 `@better-auth/passkey` 1.7.31, `drizzle-orm` 0.45.4, `pg` 8.23.1, `zod` 4.6.7, `@node-rs/argon2` 2.2.2,
@@ -437,7 +437,7 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 | 21 | Attacker | Uploads a malicious image | Type sniffing, 2 MB cap, re-encode with `sharp` (strips metadata), random names, served with `nosniff`. |
 | 22 | Attacker | SSRF through the AI builder | Fetch on the server only, HTTPS only, block private IP ranges after DNS resolution, size and time limits. |
 | 23 | Harasser | Spams a car owner via Gaadi Hatao | 3 alerts per QR per IP per 10 min, 30 per QR per day, Turnstile after the first; visitors only pick one of the owner's preset messages, so no free text reaches the owner's inbox. As built (client decision, 24 Dec 2026): the owner's name and number are shown on the page with *Call driver*, so calls and messages to that number are outside these limits; vehicle pages are `noindex`. |
-| 23a | Harasser or bot | Uses up the shared Resend quota with alerts so approval codes and reset links stop | At most 50 alert emails a day across all cars (half the free plan's 100); over that the alert is counted but not emailed and the visitor is told to call. Alert emails older than 1 hour are dropped, not sent after a quota pause. |
+| 23a | Harasser or bot | Uses up the shared Resend quota with alerts so approval codes and reset links stop | At most 50 alert emails per UTC day across all cars (half the free plan's 100), counted per calendar day so the budget resets with Resend's quota at 00:00 UTC; over that the alert is counted but not emailed and the visitor is told to call. Alert emails older than 1 hour are dropped, not sent after a quota pause. |
 | 24 | Attacker | Open redirect via `/q` | Redirect target built only from the database (`/p/{slug}`). |
 | 25 | Owner mistake | Approves a fraud sign-up | Review shows risk signals (sale time, sign-up count on the card, device, IP country); *Replace card* can recover; audit log. |
 
@@ -479,7 +479,7 @@ config file.
 | AI builder | user | 10 / day | message |
 | Gaadi Hatao alert | QR + IP | 3 / 10 min | 429 |
 | | QR | 30 / day | owner told alerts are paused |
-| | all cars (alert emails) | 50 / day (as built) | alert counted, not emailed; visitor told to call the driver |
+| | all cars (alert emails) | 50 / UTC day (as built) | alert counted, not emailed; visitor told to call the driver |
 | `POST /api/events` | IP | 300 / hour | dropped |
 
 Behind Nginx, the client IP comes from `X-Real-IP` set by Nginx only; the app ignores any `X-Forwarded-For` it did not
@@ -670,7 +670,7 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
   tried again every 6 hours), the console Overview shows "Emails are paused" with the number waiting, and the owner
   gets one email once sending works again. Addresses Resend reports as hard-bounced or complaining (signed webhook)
   are skipped and shown as "Email bounced" / "Email marked as spam" on the account. Gaadi Hatao alert emails share
-  the same quota: at most 50 a day across all cars, and the only kind dropped instead of sent late (older than 1 hour).
+  the same quota: at most 50 per UTC day across all cars, and the only kind dropped instead of sent late (older than 1 hour).
 - Backups (as built): the off-server copy to a Cloudflare R2 bucket (bucket-scoped token, 30-day bucket lock, 90-day
   lifecycle rule) is a required go-live item (`deploy/RUNBOOK.md` step 13, checklist row 15). Media stays on the VPS
   disk and is inside every backup file.
@@ -692,7 +692,7 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
 | Cancel approval of an approved, not-activated account (as built) | needs step-up; account deleted, emailed code dead, card `sold` (or `held` after its last sign-up); refused for activated and pending accounts |
 | Resend webhook with a bad signature, an old timestamp, or a repeated delivery id (as built) | refused, refused, applied once |
 | Resend quota 429 (as built) | email kept and sent after the reset; no retry spent; owner alerted once |
-| Gaadi Hatao alert (as built) | emailed to the owner's sign-in address; bounced address, 51st alert email of the day, or an alert email older than 1 hour: not sent, visitor told to call; scan shows the owner's name, number and a `tel:` Call driver link, page `noindex`, sign-in email not on the page; a non-phone number in the draft refused |
+| Gaadi Hatao alert (as built) | emailed to the owner's sign-in address; bounced address, 51st alert email of the UTC day (also when a window opened the evening before), or an alert email older than 1 hour: not sent, visitor told to call; scan shows the owner's name, number and a `tel:` Call driver link, page `noindex`, sign-in email not on the page; a non-phone number in the draft refused |
 | Sign-up with an email that already has an account vs a new email | identical response; card unchanged in the first case |
 | Sign in while waiting for approval | "Waiting for approval", no session for the dashboard |
 | Use the approval code without the right password first | impossible (no endpoint accepts it without the pending-verification session) |

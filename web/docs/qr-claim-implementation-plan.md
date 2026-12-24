@@ -791,16 +791,14 @@ and the production build contains no demo logins, demo password, demo TOTP or on
 
 Open points from the backend build (current behaviour kept until decided):
 
-8. **Domain**: `designtotap.in` is a placeholder. It is printed into every QR code (`APP_URL`), so it must be
-   confirmed before the first batch is printed.
-9. **Cloudflare Workers demo**: `wrangler.jsonc` and `web/wrangler.jsonc` are kept, and a push to `main` still
+8. **Cloudflare Workers demo**: `wrangler.jsonc` and `web/wrangler.jsonc` are kept, and a push to `main` still
    triggers Workers Builds. The Worker cannot run the backend (no PostgreSQL, native modules); see
    `deploy/test/RESULTS.md`. Decide whether to switch it off once the VPS is live.
-10. **Gaadi Hatao delivery and masked calls**: alerts are counted, not delivered; the call/WhatsApp buttons show the
-    number the owner entered (question 7).
-11. **Owner backup codes**: the CLI prints 10 backup codes, but the console sign-in offers TOTP and passkey only. If
+9. **Gaadi Hatao delivery and masked calls**: alerts are counted, not delivered; the call/WhatsApp buttons show the
+   number the owner entered (question 7).
+10. **Owner backup codes**: the CLI prints 10 backup codes, but the console sign-in offers TOTP and passkey only. If
     the authenticator is lost, a new owner is created from the server command line.
-12. Limits (question 3) live in `web/src/server/limits.ts`; the console IP allowlist (question 6) is a commented block
+11. Limits (question 3) live in `web/src/server/limits.ts`; the console IP allowlist (question 6) is a commented block
     in `deploy/nginx/designtotap.conf`; no staff accounts can be created yet (question 2).
 
 ---

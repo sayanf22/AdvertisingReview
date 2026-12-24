@@ -1,10 +1,9 @@
 # Designtotap runbook: Hostinger KVM 2 VPS
 
 From a fresh VPS to a live site, then day-to-day operation. Every command is meant to be copied as is; replace
-`designtotap.in`, `deploy` (your admin user name) and the repository URL with yours. You do not need to read the
-source code.
+`deploy` (your admin user name) and the repository URL with yours. You do not need to read the source code.
 
-The domain is printed into every QR code. Decide it before you print the first batch and never change it.
+The production domain is `designtotap.in`. It is printed into every QR code, so it never changes.
 
 Contents: [1. What you need](#1-what-you-need) · [2. Create the VPS](#2-create-the-vps) · [3. DNS](#3-dns) ·
 [4. Admin user and SSH keys](#4-admin-user-and-ssh-keys) · [5. Run the setup script](#5-run-the-setup-script) ·
@@ -21,7 +20,7 @@ Contents: [1. What you need](#1-what-you-need) · [2. Create the VPS](#2-create-
 | What | Why |
 |---|---|
 | Hostinger VPS **KVM 2** with **Ubuntu 24.04** (plain OS, no panel) | runs Nginx, Next.js, the worker and PostgreSQL; the build needs the memory of KVM 2 |
-| The domain (e.g. `designtotap.in`) with access to its DNS | QR links, TLS certificate, email sender |
+| The domain `designtotap.in` with access to its DNS | QR links, TLS certificate, email sender |
 | A [Resend](https://resend.com) account | approval codes, reset links, owner alerts |
 | A [Cloudflare](https://dash.cloudflare.com) account (free; the domain does not have to be on Cloudflare) | Turnstile robot checks |
 | Git access to this repository (GitHub) | the server builds every release from git |
@@ -411,7 +410,7 @@ systemctl list-timers 'designtotap-*' --no-pager
    sudo systemctl start designtotap-web designtotap-worker
    ```
 
-4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=… LETSENCRYPT_EMAIL=… ADMIN_USER=deploy bash ./deploy/setup-server.sh`
+4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh`
    again if the certificate was self-signed while DNS still pointed elsewhere.
 
 ## 14. Monitoring

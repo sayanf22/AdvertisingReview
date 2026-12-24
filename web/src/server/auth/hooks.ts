@@ -21,7 +21,16 @@ import { deviceLabel } from "./device";
 import { isEmail, normalizeEmail } from "./email";
 import { passwordRejection } from "./password-policy";
 import { deleteSessionById, isStaffRole, loadSessionFacts, sessionVerdict, touchSession } from "./session-policy";
-import { claimTotpStep, hasFreshStepUp, loadTotpSecret, matchTotpStep, STEP_UP_REQUIRED } from "./step-up";
+import {
+  claimTotpStep,
+  countSecondFactorFailure,
+  hasFreshStepUp,
+  loadTotpSecret,
+  matchTotpStep,
+  SECOND_FACTOR_LOCKED,
+  secondFactorLock,
+  STEP_UP_REQUIRED,
+} from "./step-up";
 
 /**
  * Better Auth hooks (plan.md B3, D7, D10, D21, D23).
@@ -32,11 +41,13 @@ import { claimTotpStep, hasFreshStepUp, loadTotpSecret, matchTotpStep, STEP_UP_R
  *   /request-password-reset   Turnstile, 10/h per IP; over 3/h per email: same answer, nothing sent.
  *   /reset-password           password policy (D8) for the token's account, 5 rejected tries per link.
  *   /change-password          password policy (D8), not the current password, other sessions revoked.
- *   /two-factor/verify-*      5/15 min per IP, no "trust this device", TOTP steps never reused.
+ *   /two-factor/verify-*      5/15 min per IP; 10 wrong codes/h per account, shared with step-up (then a
+ *                             1-hour lock + email); no "trust this device"; TOTP steps never reused.
  *   /passkey/*register*       owner with a fresh step-up only.
  *   session endpoints         idle timeout and account status (same rules as our session wrapper).
  * after:
- *   counts failed owner logins and two-factor attempts; emails "password changed".
+ *   counts failed owner logins and two-factor attempts (per IP, and wrong codes per account);
+ *   emails "password changed".
  *
  * Session create guard (databaseHooks): a user session only through cardAuth paths and only for an
  * activated account; an owner/staff session only with two-factor on and through the two-factor or
@@ -143,6 +154,14 @@ async function twoFactorUserId(ctx: HookCtx): Promise<string | null> {
   return found && new Date(found.expiresAt).getTime() > Date.now() ? found.value : null;
 }
 
+/** Whose code is checked: the user waiting at sign-in, or the signed-in user (Better Auth accepts both). */
+async function secondFactorUserId(ctx: HookCtx): Promise<string | null> {
+  return (await twoFactorUserId(ctx)) ?? (await getSessionFromCtx(ctx))?.user.id ?? null;
+}
+
+/** A wrong TOTP or backup code (not a missing challenge or a lock), which counts against the account. */
+const WRONG_CODE = new Set(["INVALID_CODE", "INVALID_BACKUP_CODE"]);
+
 async function beforeTwoFactor(ctx: HookCtx) {
   const ip = clientIp(headersOf(ctx));
   const over = await ownerLimits.twoFactorIp().isOver(ip);
@@ -151,22 +170,30 @@ async function beforeTwoFactor(ctx: HookCtx) {
   if (bodyField(ctx, "trustDevice") === true) throw new APIError("BAD_REQUEST", { code: "TRUST_DEVICE_DISABLED", message: "Not available." });
   if (bodyField(ctx, "disableSession") === true) throw new APIError("BAD_REQUEST", { code: "INVALID_REQUEST", message: "Not available." });
 
-  if (ctx.path !== "/two-factor/verify-totp") return;
-  const userId = await twoFactorUserId(ctx);
+  const userId = await secondFactorUserId(ctx);
   if (!userId) return; // Better Auth answers INVALID_TWO_FACTOR_COOKIE
+  const lock = await secondFactorLock(userId);
+  if (lock.over) throw tooMany(lock.retryAfter, SECOND_FACTOR_LOCKED);
+
+  if (ctx.path !== "/two-factor/verify-totp") return;
   const secret = await loadTotpSecret(userId);
   if (!secret) return;
   const step = await matchTotpStep(secret, bodyString(ctx, "code"));
-  if (step === null) return; // wrong code: Better Auth counts and refuses it
+  if (step === null) return; // wrong code: Better Auth refuses it and the after-hook counts it
   if (!(await claimTotpStep(userId, step))) {
-    await ownerLimits.twoFactorIp().consume(ip);
+    await Promise.all([ownerLimits.twoFactorIp().consume(ip), countSecondFactorFailure(userId)]);
     throw APIError.from("UNAUTHORIZED", TWO_FACTOR_ERROR_CODES.INVALID_CODE);
   }
 }
 
 async function afterTwoFactor(ctx: HookCtx) {
   const returned = returnedOf(ctx);
-  if (isAPIError(returned)) await ownerLimits.twoFactorIp().consume(clientIp(headersOf(ctx)));
+  if (!isAPIError(returned)) return;
+  await ownerLimits.twoFactorIp().consume(clientIp(headersOf(ctx)));
+  const code = (returned.body as { code?: unknown } | undefined)?.code;
+  if (typeof code !== "string" || !WRONG_CODE.has(code)) return;
+  const userId = await secondFactorUserId(ctx);
+  if (userId) await countSecondFactorFailure(userId);
 }
 
 /* ----------------------------------------------------------------------------------------------- */

@@ -7,7 +7,7 @@ import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
 import { sessions, twoFactors, users } from "@/server/db/schema";
 import { makeOwnerAccount, makeUserAccount, PASSWORD, totpCode, uniqueEmail } from "../support/fixtures";
-import { Client, SESSION_COOKIE } from "../support/http";
+import { Client, freshIp, SESSION_COOKIE } from "../support/http";
 import { expectNoLeaks } from "../support/leaks";
 import { waitForMail } from "../support/mailbox";
 import { WEB_DIR } from "../support/pg-admin";
@@ -161,6 +161,37 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
     const blocked = await client.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE });
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("10 wrong second-factor codes in an hour, from any network, lock sign-in TOTP and step-up and email the owner", async () => {
+    const owner = await makeOwnerAccount();
+    const started = Date.now();
+    const { client, second } = await ownerSignIn(owner.email, owner.password, owner.totpSecret);
+    expect(second.status).toBe(200);
+    const live = new Set(await Promise.all([-1, 0, 1, 2].map((offset) => totpCode(owner.totpSecret, offset))));
+    let wrong = 100000;
+    while (live.has(String(wrong))) wrong++;
+    const code = String(wrong);
+
+    // 5 wrong step-up codes and 5 wrong sign-in codes, each from another network: no per-IP limit trips.
+    for (let i = 0; i < 5; i++) expect((await client.post("/api/owner/step-up", { code }, { ip: freshIp() })).status).toBe(400);
+    const round = new Client();
+    expect((await round.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE })).status).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await round.post("/api/auth/two-factor/verify-totp", { code }, { ip: freshIp() })).status).toBe(401);
+    const mail = await waitForMail(owner.email, "account_locked", { after: started });
+    expect(mail.text).toContain("wrong authenticator codes");
+
+    // Now the right code is refused too, at step-up and at sign-in, for an hour.
+    const stepUp = await client.post("/api/owner/step-up", { code: await totpCode(owner.totpSecret, 1) }, { ip: freshIp() });
+    expect(stepUp.status).toBe(429);
+    expect(stepUp.body).toMatchObject({ error: "Too many wrong codes. This account is locked for a while." });
+    expect(Number(stepUp.headers.get("retry-after"))).toBeGreaterThan(3000);
+    const again = new Client();
+    expect((await again.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE })).status).toBe(200);
+    const signIn = await again.post("/api/auth/two-factor/verify-totp", { code: await totpCode(owner.totpSecret, 1) }, { ip: freshIp() });
+    expect(signIn.status).toBe(429);
+    expect(signIn.body).toMatchObject({ message: "Too many wrong codes. This account is locked for a while." });
+    expect(again.cookies.has(SESSION_COOKIE)).toBe(false);
   });
 
   it("nothing secret reached the logs or job rows", async () => {

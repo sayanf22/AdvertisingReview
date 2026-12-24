@@ -99,6 +99,11 @@ export const LIMITS = {
     lockSeconds: HOUR,
     /** TOTP and backup-code checks (sign-in second step and step-up) per IP. */
     twoFactorPerIp: { points: 5, duration: 15 * MINUTE },
+    /**
+     * Wrong second-factor codes per account from any network (sign-in TOTP, backup codes and step-up
+     * together); then codes are refused for lockSeconds and the account is emailed.
+     */
+    twoFactorPerAccount: { points: 10, duration: HOUR },
     /** A step-up authenticator code is valid for sensitive actions for this long. */
     stepUpSeconds: 10 * MINUTE,
   },

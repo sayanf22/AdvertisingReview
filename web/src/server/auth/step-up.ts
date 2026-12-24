@@ -5,8 +5,12 @@ import { config } from "../config";
 import { safeEqual } from "../crypto";
 import { withSystem } from "../db/context";
 import { ownerStepUps, totpLastStep, twoFactors } from "../db/schema";
+import { sendEmailLater } from "../email/queue";
 import { fail } from "../http/response";
 import { LIMITS } from "../limits";
+import { limiter } from "../ratelimit";
+import { findAccountById } from "./accounts";
+import { isStaffRole } from "./session-policy";
 
 /**
  * Owner TOTP helpers and step-up (D21).
@@ -76,6 +80,34 @@ export async function verifyOwnerTotp(userId: string, code: string): Promise<boo
   const step = await matchTotpStep(secret, code);
   if (step === null) return false;
   return claimTotpStep(userId, step);
+}
+
+/** The answer while an account's second factor is locked (sign-in and step-up). */
+export const SECOND_FACTOR_LOCKED = "Too many wrong codes. This account is locked for a while.";
+
+/**
+ * Wrong second-factor codes per account, from any network: sign-in TOTP, backup codes and step-up
+ * share one counter (the per-IP limit alone is weak against address rotation).
+ */
+const secondFactorAccount = () => limiter("owner_2fa_account", LIMITS.ownerLogin.twoFactorPerAccount);
+
+/** Is this account's second factor locked? (Does not count.) */
+export function secondFactorLock(userId: string) {
+  return secondFactorAccount().isOver(userId);
+}
+
+/**
+ * Counts one wrong code for this account. The last one the rule allows locks the second factor for
+ * LIMITS.ownerLogin.lockSeconds and emails the account: the password was right, so it may be known.
+ */
+export async function countSecondFactorFailure(userId: string) {
+  const counted = await secondFactorAccount().consume(userId);
+  if (counted.consumed !== LIMITS.ownerLogin.twoFactorPerAccount.points) return;
+  await secondFactorAccount().block(userId, LIMITS.ownerLogin.lockSeconds);
+  const account = await findAccountById(userId);
+  if (account && isStaffRole(account.role)) {
+    sendEmailLater("account_locked", account.email, { minutes: Math.round(LIMITS.ownerLogin.lockSeconds / 60), factor: "code" });
+  }
 }
 
 export async function recordStepUp(sessionId: string, userId: string) {

@@ -15,8 +15,8 @@ export type EmailData = {
   /** Card sign-up with an email that already has an account (plan section 4, step 3). */
   email_in_use: Record<string, never>;
   welcome: { name?: string };
-  /** 5 wrong passwords in 15 minutes. */
-  account_locked: { minutes: number };
+  /** 5 wrong passwords in 15 minutes; factor "code": 10 wrong owner authenticator codes in an hour. */
+  account_locked: { minutes: number; factor?: "code" };
   owner_new_signup: { count?: number };
   owner_card_held: { cardId: string; reason: string };
   owner_circuit: { circuit: string };
@@ -102,7 +102,14 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
       ]);
     }
     case "account_locked": {
-      const { minutes } = d as EmailData["account_locked"];
+      const { minutes, factor } = d as EmailData["account_locked"];
+      if (factor === "code") {
+        return compose(`Sign-in paused on your ${brand.name} account`, [
+          hello(),
+          `Your password was entered correctly, then several wrong authenticator codes, so codes are refused for ${minutes} minutes.`,
+          "If this wasn't you, someone knows your password. Sign out everywhere on the Security page of the owner console once you are back in.",
+        ]);
+      }
       return compose(`Sign-in paused on your ${brand.name} account`, [
         hello(),
         `There were several wrong passwords for your account, so sign-in is paused for ${minutes} minutes.`,

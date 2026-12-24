@@ -18,6 +18,7 @@ function productionEnv(overrides: Record<string, string | undefined> = {}) {
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAAreal-site-key",
     EMAIL_TRANSPORT: "resend",
     RESEND_API_KEY: "re_test_key",
+    RESEND_WEBHOOK_SECRET: `whsec_${Buffer.alloc(24, 9).toString("base64")}`,
     EMAIL_CAPTURE_DIR: undefined,
     TURNSTILE_SITEVERIFY_URL: undefined,
     HIBP_API_URL: undefined,
@@ -101,6 +102,8 @@ describe("config", () => {
       "EMAIL_TRANSPORT",
     );
     expect(problems(productionEnv({ RESEND_API_KEY: undefined }))).toContain("RESEND_API_KEY");
+    expect(problems(productionEnv({ RESEND_WEBHOOK_SECRET: undefined }))).toContain("RESEND_WEBHOOK_SECRET: is required in production");
+    expect(problems(productionEnv({ RESEND_WEBHOOK_SECRET: "not-a-signing-secret" }))).toContain("RESEND_WEBHOOK_SECRET");
     expect(problems(productionEnv({ TURNSTILE_SITEVERIFY_URL: "http://127.0.0.1:3199/siteverify" }))).toContain(
       "TURNSTILE_SITEVERIFY_URL",
     );

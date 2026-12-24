@@ -21,6 +21,8 @@ export type EmailData = {
   owner_card_held: { cardId: string; reason: string };
   owner_circuit: { circuit: string };
   owner_new_device: { time: string; device: string; ipHint: string };
+  /** Resend quota used up; sent once sending works again (the pause itself shows in the console). */
+  owner_email_paused: { scope: "daily" | "monthly"; until: string };
 };
 
 export type EmailKind = keyof EmailData;
@@ -35,6 +37,7 @@ export const EMAIL_KINDS = [
   "owner_card_held",
   "owner_circuit",
   "owner_new_device",
+  "owner_email_paused",
 ] as const satisfies readonly EmailKind[];
 
 export type RenderedEmail = { subject: string; text: string; html: string };
@@ -139,6 +142,15 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
         `Your owner account signed in from a device we haven't seen in 90 days.`,
         `Time: ${time}\nDevice: ${device}\nNetwork: ${ipHint}`,
         "If this wasn't you, sign out everywhere from the Security page and change your password.",
+      ]);
+    }
+    case "owner_email_paused": {
+      const { scope, until } = d as EmailData["owner_email_paused"];
+      return compose("Emails were paused: Resend sending limit reached", [
+        `The Resend ${scope} sending limit was reached, so emails (approval codes, reset links, alerts) waited instead of being dropped. They were due to go out again from ${until}.`,
+        scope === "daily"
+          ? "The free plan allows 100 emails a day. If this happens often, upgrade the Resend plan."
+          : "The monthly limit was reached. Upgrade the Resend plan or turn on pay-as-you-go; until then emails try again every few hours.",
       ]);
     }
     default:

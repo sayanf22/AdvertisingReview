@@ -1,6 +1,7 @@
 import type { PgBoss } from "pg-boss";
 import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jobs";
 import { ensureQueue } from "@/server/boss";
+import { purgeWebhookEvents } from "@/server/email/webhook";
 import { log } from "@/server/log";
 import { collectMedia } from "@/server/media/gc";
 
@@ -22,7 +23,8 @@ type Job = { name: string; cron: string; run: () => Promise<Record<string, unkno
 const jobs: Job[] = [
   { name: ANALYTICS_ROLLUP, cron: "45 18 * * *", run: () => rollupAnalytics() }, // 00:15 IST
   { name: SALTS_ROTATE, cron: "50 19 * * *", run: () => rotateSalts() }, // 01:20 IST
-  { name: EVENTS_PURGE, cron: "40 21 * * *", run: () => purgeEvents() }, // 03:10 IST, after the roll-up
+  // 03:10 IST, after the roll-up; also forgets Resend webhook delivery ids older than 30 days
+  { name: EVENTS_PURGE, cron: "40 21 * * *", run: async () => ({ ...(await purgeEvents()), webhookEvents: await purgeWebhookEvents() }) },
   { name: MEDIA_GC, cron: "17 22 * * *", run: () => collectMedia() }, // 03:47 IST
 ];
 

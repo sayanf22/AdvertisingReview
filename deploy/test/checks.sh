@@ -72,6 +72,7 @@ prepare-env)
   set_env TURNSTILE_SECRET 0x4AAAAAAAContainerCheckOnlySecret
   set_env NEXT_PUBLIC_TURNSTILE_SITE_KEY 0x4AAAAAAAContainerCheckOnlySite
   set_env RESEND_API_KEY re_container_check_only
+  set_env RESEND_WEBHOOK_SECRET whsec_Y29udGFpbmVyLWNoZWNrLW9ubHktd2ViaG9vay1rZXk=
   set_env ALERT_EMAIL owner@example.test
   set_env UPTIME_QR_ID "$UNKNOWN_ID"
   set_env RESEND_API_URL http://127.0.0.1:3299/emails

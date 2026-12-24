@@ -595,6 +595,54 @@ export const rateLimitsApp = pgTable(
   (t) => [index("rate_limits_app_expire_idx").on(t.expire)],
 );
 
+/**
+ * Addresses Resend reported as undeliverable (hard bounce) or that marked our email as spam, from the
+ * signed Resend webhook (src/app/api/webhooks/resend/route.ts). The email worker skips them, and the
+ * owner console shows "Email bounced" on the account.
+ */
+export const emailSuppressions = pgTable(
+  "email_suppressions",
+  {
+    email: citext("email").primaryKey(),
+    reason: text("reason").notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    check("email_suppressions_reason_check", sql`${t.reason} in ('bounce', 'complaint', 'manual')`),
+    check("email_suppressions_email_check", sql`length(${t.email}) <= 254`),
+  ],
+);
+
+/** Webhook deliveries already processed, by svix-id (Resend retries keep the id). Pruned after 30 days. */
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    receivedAt: tz("received_at").notNull().defaultNow(),
+  },
+  (t) => [index("webhook_events_received_idx").on(t.receivedAt), check("webhook_events_id_check", sql`length(${t.id}) <= 255`)],
+);
+
+/**
+ * Resend sending quota reached (429 daily_quota_exceeded / monthly_quota_exceeded). While a row's
+ * paused_until is ahead, the email worker defers every email to that time instead of calling Resend.
+ */
+export const emailQuota = pgTable(
+  "email_quota",
+  {
+    scope: text("scope").primaryKey(),
+    pausedUntil: tz("paused_until").notNull(),
+    pausedAt: tz("paused_at").notNull().defaultNow(),
+    alertedAt: tz("alerted_at"),
+  },
+  (t) => [check("email_quota_scope_check", sql`${t.scope} in ('daily', 'monthly')`)],
+);
+
 /** Global failure circuits (sign-in, card code, sign-up): Turnstile forced for everyone until a time. */
 export const securityState = pgTable("security_state", {
   key: text("key").primaryKey(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, KeyRound, LoaderCircle, Mail, Search, ShieldCheck, UserRound } from "lucide-react";
+import { Check, KeyRound, LoaderCircle, Mail, MailWarning, Search, ShieldCheck, UserRound } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/admin-store";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatId } from "@/lib/codes";
-import { approveClaim, holdClaim, rejectClaim, resendByOwner, useDebounced, type OwnerUserRow } from "@/lib/owner-api";
+import { approveClaim, cancelApproval, holdClaim, rejectClaim, resendByOwner, useDebounced, type OwnerUserRow } from "@/lib/owner-api";
 import type { AccountStatus } from "@/lib/types";
 import { PageHead } from "./admin-shell";
 import { isStepUpCancelled, useStepUp } from "./step-up";
@@ -31,9 +31,9 @@ function since(seconds: number) {
 
 /**
  * Sign-ups from cards and account control (GET /api/owner/users). There is no "create user": every
- * account starts from the card code on a sold card. Approve and resend need a fresh authenticator
- * code (step-up); the approval code goes only into the email, never to this screen. Every action is
- * written to the audit log on the server.
+ * account starts from the card code on a sold card. Approve, resend and cancel approval need a fresh
+ * authenticator code (step-up); the approval code goes only into the email, never to this screen.
+ * Every action is written to the audit log on the server.
  */
 export function UsersManager() {
   const withStepUp = useStepUp();
@@ -42,6 +42,7 @@ export function UsersManager() {
   const needle = useDebounced(q);
   const { accounts, counts, setStatus, reload } = useAccounts({ status: tab, q: needle });
   const [sent, setSent] = useState<{ email: string; again?: boolean } | null>(null);
+  const [cancelling, setCancelling] = useState<OwnerUserRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -61,6 +62,10 @@ export function UsersManager() {
 
   const approve = (a: OwnerUserRow) => act(a.id, () => approveClaim(a.id), () => setSent({ email: a.email }));
   const resend = (a: OwnerUserRow) => act(a.id, () => resendByOwner(a.id), () => setSent({ email: a.email, again: true }));
+  const cancel = (a: OwnerUserRow) => {
+    setCancelling(null);
+    void act(a.id, () => cancelApproval(a.id));
+  };
 
   return (
     <>
@@ -137,6 +142,14 @@ export function UsersManager() {
                           <KeyRound className="size-3.5" /> Approval code emailed, not entered yet
                         </span>
                       )}
+                      {a.emailProblem && (
+                        <span
+                          className="inline-flex items-center gap-1.5 rounded-full bg-ink px-2.5 py-1 text-xs font-semibold text-paper"
+                          title="Emails to this address are no longer sent. If the address was mistyped, cancel the approval so the buyer can sign up again."
+                        >
+                          <MailWarning className="size-3.5" /> {a.emailProblem === "complaint" ? "Email marked as spam" : "Email bounced"}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -162,6 +175,17 @@ export function UsersManager() {
                           <Mail className="size-4" /> Resend code
                         </Button>
                       )}
+                      {!a.activatedAt && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={working}
+                          onClick={() => setCancelling(a)}
+                          title="Delete this account (wrong email, or password forgotten before the first sign-in) and put the card back on sale"
+                        >
+                          Cancel approval
+                        </Button>
+                      )}
                       <Button size="sm" variant="secondary" disabled={working} onClick={() => void act(a.id, () => setStatus(a.id, "suspended"))}>
                         Suspend
                       </Button>
@@ -181,7 +205,46 @@ export function UsersManager() {
       {accounts.length === 0 && <p className="rounded-3xl bg-paper py-14 text-center text-sm font-semibold text-slate">{tab === "pending" ? "No sign-ups waiting." : "Nobody here."}</p>}
 
       <AnimatePresence>{sent && <SentDialog sent={sent} onClose={() => setSent(null)} />}</AnimatePresence>
+      <AnimatePresence>{cancelling && <CancelDialog account={cancelling} onConfirm={() => cancel(cancelling)} onClose={() => setCancelling(null)} />}</AnimatePresence>
     </>
+  );
+}
+
+function CancelDialog({ account, onConfirm, onClose }: { account: OwnerUserRow; onConfirm: () => void; onClose: () => void }) {
+  const last = !!account.card && account.card.signupsUsed >= account.card.signupLimit;
+  return (
+    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-end bg-ink/50 backdrop-blur-sm sm:place-items-center sm:p-4" onClick={onClose}>
+      <m.div
+        initial={{ y: 40, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 30, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 280, damping: 28 }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cancel-title"
+        className="w-full rounded-t-[2rem] bg-paper p-6 sm:max-w-md sm:rounded-[2rem] sm:p-8"
+      >
+        <h2 id="cancel-title" className="text-2xl font-extrabold tracking-tight">
+          Cancel this approval?
+        </h2>
+        <p className="mt-3 truncate text-sm font-bold">{account.email}</p>
+        <p className="mt-2 text-sm text-graphite">
+          The account is deleted and the emailed code stops working. Use this when the email was mistyped or the password was forgotten before the first sign-in.
+        </p>
+        <p className="mt-2 text-sm text-graphite">
+          {last
+            ? "This was the card's last allowed sign-up, so the card goes On hold. Release it in Codes after checking with the buyer."
+            : "The card goes back to Sold, so its buyer can sign up again with the card code."}
+        </p>
+        <div className="mt-6 grid gap-2 sm:grid-cols-2">
+          <Button variant="secondary" onClick={onClose}>
+            Keep it
+          </Button>
+          <Button onClick={onConfirm}>Cancel approval</Button>
+        </div>
+      </m.div>
+    </m.div>
   );
 }
 

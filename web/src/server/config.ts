@@ -41,6 +41,11 @@ const schema = z
     EMAIL_TRANSPORT: z.enum(["resend", "capture"]),
     EMAIL_FROM: z.string().min(3).max(200),
     RESEND_API_KEY: z.string().min(1).optional(),
+    /** Signing secret of the Resend webhook (bounces, complaints): "whsec_" + base64. */
+    RESEND_WEBHOOK_SECRET: z
+      .string()
+      .regex(/^whsec_[A-Za-z0-9+/]{24,}={0,2}$/, "must be the webhook signing secret from Resend (whsec_...)")
+      .optional(),
     EMAIL_CAPTURE_DIR: z.string().min(1).optional(),
     DEEPSEEK_API_KEY: z.string().min(1).optional(),
     MEDIA_DIR: z.string().min(1),
@@ -75,6 +80,7 @@ const schema = z
     // Production: no test seams, no placeholders, no dummy keys (D4).
     if (app.protocol !== "https:") fail("APP_URL", "must use https in production");
     if (c.EMAIL_TRANSPORT !== "resend") fail("EMAIL_TRANSPORT", "must be resend in production");
+    if (!c.RESEND_WEBHOOK_SECRET) fail("RESEND_WEBHOOK_SECRET", "is required in production (bounces and complaints, RUNBOOK step 6)");
     if (DUMMY_TURNSTILE.test(c.TURNSTILE_SECRET)) fail("TURNSTILE_SECRET", "Cloudflare test secrets are refused in production");
     if (DUMMY_TURNSTILE.test(c.NEXT_PUBLIC_TURNSTILE_SITE_KEY)) {
       fail("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "Cloudflare test site keys are refused in production");
@@ -87,6 +93,7 @@ const schema = z
       CARD_PEPPER: c.CARD_PEPPER,
       APP_SECRET: c.APP_SECRET,
       PRINT_FILE_KEY: Buffer.from(c.PRINT_FILE_KEY, "base64").toString("latin1"),
+      RESEND_WEBHOOK_SECRET: Buffer.from((c.RESEND_WEBHOOK_SECRET ?? "").slice("whsec_".length), "base64").toString("latin1"),
     };
     for (const [name, value] of Object.entries(named)) {
       if (value.toLowerCase().includes(PLACEHOLDER)) fail(name, "is the .env.example placeholder; generate a real secret");

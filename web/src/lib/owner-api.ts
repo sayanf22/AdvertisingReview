@@ -53,6 +53,8 @@ export type OwnerUserRow = {
   signup: { claimId: string; status: string; createdAt: string; cardCodeChecked: true; device: string; secondsSinceSale: number | null } | null;
   awaitingCode: boolean;
   approvalCode: { sentAt: string; expiresAt: string; tries: number } | null;
+  /** Resend reported the address as bounced or as marking our email spam; emails to it are skipped. */
+  emailProblem: "bounce" | "complaint" | "manual" | null;
 };
 
 export type UserList = { users: OwnerUserRow[]; total: number; counts: Record<AccountStatus, number> };
@@ -78,6 +80,8 @@ export type Overview = {
   pendingSignups: number;
   pending: { id: string; email: string; name: string; businessName: string | null; createdAt: string }[];
   recentBatches: BatchSummary[];
+  /** Resend quota used up: emails wait until `until` (null while sending works). */
+  emailPause: { scope: "daily" | "monthly"; until: string; waiting: number } | null;
 };
 
 export type Business = {
@@ -168,6 +172,9 @@ export const approveClaim = (userId: string) => post<{ ok: true; slug: string }>
 export const resendByOwner = (userId: string) => post<{ ok: true; waitFor: number }>(`/api/owner/users/${encodeURIComponent(userId)}/resend-code`);
 /** Deletes the sign-up; the card goes back to Sold (or On hold after the 3rd). */
 export const rejectClaim = (userId: string) => post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/reject`);
+/** Deletes an approved account that never entered its code; the card goes back to Sold (or On hold). Step-up. */
+export const cancelApproval = (userId: string) =>
+  post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/cancel-approval`);
 /** Rejects as suspected fraud and puts the card On hold. */
 export const holdClaim = (userId: string) => post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/hold`);
 export const suspendUser = (userId: string) => post<{ ok: true }>(`/api/owner/users/${encodeURIComponent(userId)}/suspend`);

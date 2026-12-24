@@ -29,6 +29,13 @@
       "when": 1798097206105,
       "tag": "0003_function_privileges",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798124062788,
+      "tag": "0004_email_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -135,8 +135,29 @@ export const LIMITS = {
   },
   eventsPerIpHour: { points: 300, duration: HOUR },
 
-  /** Emails: Resend free plan allows 10 requests/s and 100 emails/day; the worker sends at most 5/s. */
-  email: { sendsPerSecond: 5 },
+  /**
+   * Emails. Resend allows 10 API requests per second per team (all keys together); the worker sends
+   * at most 5/s, one at a time, so other users of the team key keep headroom.
+   * Quota 429s (daily_quota_exceeded, monthly_quota_exceeded) pause sending instead of spending retries:
+   * the daily quota resets at 00:00 UTC; the monthly one at the billing date, which the API doesn't give,
+   * so one email probes again every monthlyProbeSeconds.
+   */
+  email: {
+    sendsPerSecond: 5,
+    /** Margin after 00:00 UTC before the first email tries again. */
+    dailyResetMarginSeconds: 2 * MINUTE,
+    monthlyProbeSeconds: 6 * HOUR,
+  },
+
+  /** POST /api/webhooks/resend (signed by Resend through Svix). */
+  resendWebhook: {
+    perIpMinute: { points: 120, duration: MINUTE },
+    maxBytes: 64 * 1024,
+    /** Signed timestamp must be within this many seconds of the server clock (replays). */
+    toleranceSeconds: 5 * MINUTE,
+    /** Processed delivery ids kept for de-duplication. */
+    keepEventsDays: 30,
+  },
 
   /**
    * Better Auth's own limiter (rate_limits table): a coarse second layer per IP and path in front of

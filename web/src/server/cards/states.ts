@@ -18,8 +18,9 @@ const MOVES: Readonly<Record<CardStatus, readonly CardStatus[]>> = {
   sold: ["claim_pending", "held"],
   // owner rejects (sign-up deleted); owner holds or 3rd rejection; owner approves
   claim_pending: ["sold", "held", "approved"],
-  // user enters the approval code (src/server/auth/card-auth-plugin.ts)
-  approved: ["active"],
+  // user enters the approval code (src/server/auth/card-auth-plugin.ts); owner cancels an approval whose
+  // code was never entered (account deleted): back to sale, or On hold after the card's last sign-up
+  approved: ["active", "sold", "held"],
   // owner suspends the account; owner replaces a damaged card
   active: ["suspended", "retired"],
   // owner reactivates

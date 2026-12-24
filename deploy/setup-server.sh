@@ -320,9 +320,9 @@ fi
 
 # --- 12. summary -------------------------------------------------------------------------------
 log "12/12 done"
-load_env "$DTT_ENV_FILE" TURNSTILE_SECRET NEXT_PUBLIC_TURNSTILE_SITE_KEY RESEND_API_KEY ALERT_EMAIL
+load_env "$DTT_ENV_FILE" TURNSTILE_SECRET NEXT_PUBLIC_TURNSTILE_SITE_KEY RESEND_API_KEY RESEND_WEBHOOK_SECRET ALERT_EMAIL BACKUP_RCLONE_REMOTE
 empty=()
-for v in TURNSTILE_SECRET NEXT_PUBLIC_TURNSTILE_SITE_KEY RESEND_API_KEY ALERT_EMAIL; do [[ -n ${!v:-} ]] || empty+=("$v"); done
+for v in TURNSTILE_SECRET NEXT_PUBLIC_TURNSTILE_SITE_KEY RESEND_API_KEY RESEND_WEBHOOK_SECRET ALERT_EMAIL BACKUP_RCLONE_REMOTE; do [[ -n ${!v:-} ]] || empty+=("$v"); done
 if ((${#empty[@]})); then log "still empty in $DTT_ENV_FILE: ${empty[*]} (sudo nano $DTT_ENV_FILE)"; fi
 for w in "${WARNINGS[@]}"; do log "WARNING: $w"; done
 log "next: sudo REPO_URL=<git url> designtotap-release main   (see deploy/RUNBOOK.md)"

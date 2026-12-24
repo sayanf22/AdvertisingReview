@@ -9,7 +9,7 @@ import { assertMove } from "../cards/states";
 import { hmac, randomDigits } from "../crypto";
 import { withOwner, type Tx } from "../db/context";
 import { isUniqueViolation } from "../db/errors";
-import { accounts, approvalCodes, batches, claims, pendingVerifications, profiles, qrCodes, sessions, users } from "../db/schema";
+import { accounts, approvalCodes, batches, claims, emailSuppressions, pendingVerifications, profiles, qrCodes, sessions, users } from "../db/schema";
 import { sendEmailLater } from "../email/queue";
 import { LIMITS } from "../limits";
 import { limiter } from "../ratelimit";
@@ -34,6 +34,7 @@ const TEXT = {
   notApproved: "Only an approved account that hasn't entered its code yet can get a new code.",
   notActive: "Only an approved account can be suspended.",
   notSuspended: "Only a suspended account can be reactivated.",
+  notWaiting: "Only an approved account that hasn't entered its code yet can be cancelled.",
   waitResend: "Please wait a moment before asking again.",
   resendDay: "This account has had 5 new codes today. Try again tomorrow.",
 } as const;
@@ -82,6 +83,8 @@ export type OwnerUserRow = {
   /** "Approval code emailed, not entered yet". */
   awaitingCode: boolean;
   approvalCode: { sentAt: Date; expiresAt: Date; tries: number } | null;
+  /** Resend reported this address bounced or complained (webhook); emails to it are skipped. */
+  emailProblem: "bounce" | "complaint" | "manual" | null;
 };
 
 const likeEscape = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -110,11 +113,16 @@ export async function listUsers(opts: { status?: UserStatus; q?: string; limit: 
 async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): Promise<OwnerUserRow[]> {
   const ids = rows.map((u) => u.id);
   if (ids.length === 0) return [];
-  const [claimRows, codeRows, profileRows] = await Promise.all([
+  const [claimRows, codeRows, profileRows, suppressed] = await Promise.all([
     tx.select().from(claims).where(inArray(claims.userId, ids)).orderBy(desc(claims.createdAt)),
     tx.select().from(approvalCodes).where(inArray(approvalCodes.userId, ids)),
     tx.select({ userId: profiles.userId, slug: profiles.slug }).from(profiles).where(inArray(profiles.userId, ids)),
+    tx
+      .select({ email: emailSuppressions.email, reason: emailSuppressions.reason })
+      .from(emailSuppressions)
+      .where(inArray(emailSuppressions.email, rows.map((u) => u.email.toLowerCase()))),
   ]);
+  const problemOf = new Map(suppressed.map((s) => [s.email.toLowerCase(), s.reason as OwnerUserRow["emailProblem"]]));
   const claimOf = new Map<string, (typeof claimRows)[number]>();
   for (const c of claimRows) if (!claimOf.has(c.userId)) claimOf.set(c.userId, c);
 
@@ -175,6 +183,7 @@ async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): Promise
         : null,
       awaitingCode,
       approvalCode: awaitingCode && code ? { sentAt: code.sentAt, expiresAt: code.expiresAt, tries: code.tries } : null,
+      emailProblem: problemOf.get(u.email.toLowerCase()) ?? null,
     };
   });
 }
@@ -302,6 +311,53 @@ export function rejectUser(actor: Actor, userId: string): Promise<CardResult> {
     // Cascades to the claim, the credential, sessions and any approval code.
     await tx.delete(users).where(eq(users.id, user.id));
     await audit(tx, { actorId: actor.ownerId, action: "user.reject", target: `user:${user.id}`, ip: actor.ip, meta: { qr: card.publicId, card: status } });
+    return { kind: "ok", card: { publicId: card.publicId, status } };
+  });
+}
+
+/**
+ * Cancel approval (step-up): for an approved account whose approval code was never entered, e.g. a
+ * mistyped email (the code goes to the wrong inbox) or a password forgotten before the first sign-in
+ * (reset links work only for activated accounts). The account is deleted like a rejected sign-up
+ * (claim, credential, sessions, approval code and pending verification cascade; the empty page row is
+ * deleted first), so the emailed code stops working and the email is free again. The card goes back to
+ * Sold for its buyer, or On hold when this was its last allowed sign-up.
+ */
+export function cancelApproval(actor: Actor, userId: string): Promise<CardResult> {
+  return withOwner(async (tx): Promise<CardResult> => {
+    const user = await lockUser(tx, userId);
+    if (!user) return { kind: "not_found" };
+    if (user.status !== "approved" || user.activatedAt) return { kind: "state", error: TEXT.notWaiting };
+    await tx.select({ id: approvalCodes.id }).from(approvalCodes).where(eq(approvalCodes.userId, user.id)).for("update");
+    const [claim] = await tx
+      .select()
+      .from(claims)
+      .where(and(eq(claims.userId, user.id), eq(claims.status, "approved")))
+      .for("update");
+    const card = claim ? await lockCardById(tx, claim.qrId) : null;
+    if (!claim || !card || card.status !== "approved" || card.claimId !== claim.id || card.accountId) {
+      return { kind: "state", error: TEXT.cardChanged };
+    }
+    let status: "sold" | "held";
+    if (signupLimitReached(card)) {
+      await holdCard(tx, card, HOLD_REASONS.lastApprovalCancelled, { actorId: actor.ownerId, ip: actor.ip });
+      await tx.update(qrCodes).set({ claimId: null }).where(eq(qrCodes.id, card.id));
+      status = "held";
+    } else {
+      assertMove(card.status, "sold");
+      await tx.update(qrCodes).set({ status: "sold", claimId: null }).where(eq(qrCodes.id, card.id));
+      status = "sold";
+    }
+    // Approval created the page row; nothing can be on it before the first sign-in.
+    await tx.delete(profiles).where(eq(profiles.userId, user.id));
+    await tx.delete(users).where(eq(users.id, user.id));
+    await audit(tx, {
+      actorId: actor.ownerId,
+      action: "user.cancel_approval",
+      target: `user:${user.id}`,
+      ip: actor.ip,
+      meta: { qr: card.publicId, card: status },
+    });
     return { kind: "ok", card: { publicId: card.publicId, status } };
   });
 }

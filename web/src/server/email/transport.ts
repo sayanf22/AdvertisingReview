@@ -31,6 +31,13 @@ export class TransientEmailError extends Error {
 export class PermanentEmailError extends Error {
   name = "PermanentEmailError";
 }
+/** Resend's daily or monthly sending quota is used up: wait for the reset, don't spend retries. */
+export class QuotaEmailError extends Error {
+  name = "QuotaEmailError";
+  constructor(readonly scope: "daily" | "monthly") {
+    super(`resend ${scope}_quota_exceeded (429)`);
+  }
+}
 
 export const CAPTURE_FILE = "emails.jsonl";
 
@@ -61,6 +68,10 @@ class ResendTransport implements EmailTransport {
       throw new TransientEmailError("resend request failed");
     }
     if (result.error) {
+      // Quota errors are 429s too, but retrying within minutes only spends retries until the email is
+      // dropped (https://resend.com/docs/api-reference/errors).
+      if (result.error.name === "daily_quota_exceeded") throw new QuotaEmailError("daily");
+      if (result.error.name === "monthly_quota_exceeded") throw new QuotaEmailError("monthly");
       const status = result.error.statusCode;
       // Only the error name and status: Resend messages can quote the recipient.
       const detail = `resend ${result.error.name} (${status ?? "no status"})`;

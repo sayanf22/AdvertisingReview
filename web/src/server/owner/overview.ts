@@ -3,6 +3,7 @@ import type { Profile } from "@/lib/types";
 import { listBatches } from "../cards/batches";
 import { withOwner } from "../db/context";
 import { auditLog, profiles, qrCodes, users } from "../db/schema";
+import { emailPauseInfo } from "../email/quota";
 import { CARD_STATUSES } from "./codes";
 
 /** Read-only owner screens: Overview, Businesses, the audit log. */
@@ -29,7 +30,13 @@ export async function overview() {
     listBatches(RECENT),
   ]);
   const total = Object.values(data.counts).reduce((a, b) => a + b, 0);
-  return { cards: { total, byStatus: data.counts }, pendingSignups: data.pendingSignups, pending: data.pending, recentBatches: batches };
+  return {
+    cards: { total, byStatus: data.counts },
+    pendingSignups: data.pendingSignups,
+    pending: data.pending,
+    recentBatches: batches,
+    emailPause: await emailPauseInfo(),
+  };
 }
 
 const likeEscape = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

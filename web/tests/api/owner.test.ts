@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { formatCardCode, formatId } from "@/lib/codes";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
-import { accounts, approvalCodes, auditLog, profiles, users } from "@/server/db/schema";
+import { accounts, approvalCodes, auditLog, profiles, qrCodes, users } from "@/server/db/schema";
 import {
   cardRow,
   download,
@@ -67,7 +67,7 @@ describe("owner: access", () => {
     ["POST", `/api/owner/batches/${uuid}/reissue-codes`],
     ["GET", `/api/owner/batches/${uuid}/export`],
     ["GET", "/api/owner/users"],
-    ...["approve", "resend-code", "reject", "hold", "suspend", "reactivate"].map((a): [string, string] => ["POST", `/api/owner/users/${uuid}/${a}`]),
+    ...["approve", "resend-code", "cancel-approval", "reject", "hold", "suspend", "reactivate"].map((a): [string, string] => ["POST", `/api/owner/users/${uuid}/${a}`]),
     ["GET", "/api/owner/codes"],
     ["POST", "/api/owner/codes/0123456789AB/release"],
     ["POST", "/api/owner/codes/0123456789AB/replace"],
@@ -254,6 +254,67 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect(fourth.body).toEqual({ error: "This card can't be set up right now. Please contact the shop." });
     const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `qr:${card.publicId}`)));
     expect(audits.map((a) => a.action)).toContain("card.hold");
+  });
+
+  it("cancel approval (step-up): an approved account that never entered its code is deleted and its card goes back on sale", async () => {
+    const card = await makeCard("sold");
+    secrets.push(card.code);
+    // The buyer mistyped the email: the approval code goes to that inbox.
+    const signup = await signUp(card);
+    const started = Date.now();
+    expect((await session.client.post(`/api/owner/users/${signup.id}/approve`)).status).toBe(200);
+    const mail = await waitForMail(signup.email, "approval_code", { after: started, timeoutMs: 60_000 });
+    const code = /code: (\d{6})/.exec(mail.text)![1]!;
+    secrets.push(code, signup.email);
+    const password = signupBody(signup.email).password;
+    const buyer = new Client();
+    expect((await buyer.post("/api/auth/sign-in/account", { email: signup.email, password })).body).toMatchObject({ state: "needs-code" });
+
+    // Without a fresh step-up: refused, nothing changes.
+    const fresh = await signedInOwner();
+    const refused = await fresh.client.post(`/api/owner/users/${signup.id}/cancel-approval`);
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "step_up_required" });
+    expect((await cardRow(card.publicId)).status).toBe("approved");
+
+    const res = await session.client.post(`/api/owner/users/${signup.id}/cancel-approval`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, card: { publicId: card.publicId, status: "sold" } });
+    expect(await withSystem((tx) => tx.select().from(users).where(eq(users.id, signup.id)))).toHaveLength(0);
+    expect(await withSystem((tx) => tx.select().from(profiles).where(eq(profiles.userId, signup.id)))).toHaveLength(0);
+    expect(await withSystem((tx) => tx.select().from(approvalCodes).where(eq(approvalCodes.userId, signup.id)))).toHaveLength(0);
+    expect(await cardRow(card.publicId)).toMatchObject({ status: "sold", claimId: null, accountId: null, signupsUsed: 1 });
+    const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `user:${signup.id}`)));
+    expect(audits.find((a) => a.action === "user.cancel_approval")?.meta).toEqual({ qr: card.publicId, card: "sold" });
+
+    // The emailed code is dead, and the password no longer signs in.
+    expect((await buyer.post("/api/auth/verify-approval", { code })).status).toBe(401);
+    expect((await new Client().post("/api/auth/sign-in/account", { email: signup.email, password })).status).toBe(401);
+    // The buyer signs up again from the card; the email is free again.
+    await signUp(card, signup.email);
+    expect(await cardRow(card.publicId)).toMatchObject({ status: "claim_pending", signupsUsed: 2 });
+
+    // Only for an approved account still waiting for its code.
+    const active = await makeUserAccount("active");
+    const pending = await makeUserAccount("pending");
+    for (const id of [active.id, pending.id]) {
+      const no = await session.client.post(`/api/owner/users/${id}/cancel-approval`);
+      expect(no.status).toBe(409);
+      expect(no.body).toEqual({ error: "Only an approved account that hasn't entered its code yet can be cancelled." });
+    }
+    expect((await cardRow(active.publicId)).status).toBe("active");
+  });
+
+  it("cancelling the approval of a card's last allowed sign-up puts the card On hold", async () => {
+    const user = await makeUserAccount("approved");
+    secrets.push(user.approvalCode!);
+    await withSystem((tx) => tx.update(qrCodes).set({ signupsUsed: 3 }).where(eq(qrCodes.id, user.cardId)));
+    const res = await session.client.post(`/api/owner/users/${user.id}/cancel-approval`);
+    expect(res.body).toEqual({ ok: true, card: { publicId: user.publicId, status: "held" } });
+    expect(await cardRow(user.publicId)).toMatchObject({ status: "held", claimId: null, accountId: null });
+    const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `qr:${user.publicId}`)));
+    expect(audits.map((a) => a.action)).toContain("card.hold");
+    expect(await withSystem((tx) => tx.select().from(users).where(eq(users.id, user.id)))).toHaveLength(0);
   });
 
   it("hold (fraud): card On hold, user rejected and unable to sign in; release resets the card for its buyer", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Boxes, Building2, Clock, QrCode } from "lucide-react";
+import { ArrowRight, Boxes, Building2, Clock, MailWarning, QrCode } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
 import { createBatch, getOverview, useLoad } from "@/lib/owner-api";
@@ -44,6 +44,20 @@ export function Overview() {
         <p className="mb-4 rounded-2xl bg-paper px-4 py-3 text-sm font-semibold" role="alert">
           {error}
         </p>
+      )}
+
+      {data?.emailPause && (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl bg-paper px-4 py-3" role="alert">
+          <MailWarning className="mt-0.5 size-5 shrink-0" />
+          <div className="text-sm">
+            <p className="font-bold">Emails are paused: the Resend {data.emailPause.scope} sending limit is reached.</p>
+            <p className="mt-1 text-slate">
+              {data.emailPause.waiting} {data.emailPause.waiting === 1 ? "email is" : "emails are"} waiting (approval codes, reset links, alerts) and will
+              go out from {new Date(data.emailPause.until).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} (India
+              time). Nothing is dropped. Upgrade the Resend plan to send sooner.
+            </p>
+          </div>
+        </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">

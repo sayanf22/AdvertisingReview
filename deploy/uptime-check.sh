@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Uptime check (plan section 5): every minute (designtotap-uptime.timer) open a known QR link through
 # Nginx and TLS, exactly like a phone would. After 2 failures in a row, email ALERT_EMAIL once; the
-# next alert can only come after the site has answered again.
+# next alert can only come after the site has answered again. It also warns once per certificate
+# when the TLS certificate has fewer than 14 days left.
 #
 # Runs as the designtotap user with the variables of /etc/designtotap/env (systemd EnvironmentFile).
 # Requests carry the user agent DesignToTapUptime, which the app never counts as a scan.
@@ -25,6 +26,40 @@ if [[ -n ${UPTIME_QR_ID:-} ]]; then
 else
   path="/api/auth/ok"
 fi
+
+# --- TLS certificate expiry --------------------------------------------------------------------
+# Let's Encrypt stopped sending expiry emails on 4 June 2025, so a renewal that keeps failing would
+# only show once phones refuse the site and every printed QR stops opening. This reads the certificate
+# Nginx actually serves; with fewer than CERT_WARN_DAYS days left (default 14, certbot renews at 30)
+# it emails ALERT_EMAIL once per certificate. It never changes the result of the uptime check.
+cert_state="$state_dir/cert"
+cert_warn_days=${CERT_WARN_DAYS:-14}
+[[ $cert_warn_days =~ ^[0-9]{1,3}$ ]] || cert_warn_days=14
+check_certificate() {
+  local end end_epoch left subject text
+  end=$(timeout 10 openssl s_client -connect 127.0.0.1:443 -servername "$host" </dev/null 2>/dev/null |
+    openssl x509 -noout -enddate 2>/dev/null) || return 0
+  end=${end#notAfter=}
+  end_epoch=$(date -u -d "$end" +%s 2>/dev/null) || return 0
+  left=$(((end_epoch - $(date -u +%s)) / 86400))
+  if ((left >= cert_warn_days)); then
+    rm -f "$cert_state"
+    return 0
+  fi
+  if [[ -r $cert_state && $(<"$cert_state") == "$end_epoch" ]]; then return 0; fi
+  log "TLS certificate for $host expires in $left day(s) ($end)"
+  subject="TLS certificate for $host expires in $left day(s)"
+  text="The certificate Nginx serves for https://$host/ expires on $end, in $left day(s).
+certbot renews it 30 days before it expires, so renewals have been failing.
+
+What to do: sudo certbot renew, then sudo systemctl reload nginx
+Details: sudo certbot certificates; sudo journalctl -u certbot --since -7days --no-pager
+When it expires, phones refuse the site and no printed QR opens its page.
+You get this email once per certificate."
+  if IDEMPOTENCY_KEY="cert-$host-$end_epoch" send_alert "$subject" "$text"; then printf '%s\n' "$end_epoch" >"$cert_state"; fi
+  return 0
+}
+check_certificate
 
 fails=0
 alerted=0

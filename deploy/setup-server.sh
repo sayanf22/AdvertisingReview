@@ -6,7 +6,8 @@
 # Variables:
 #   DOMAIN             the site's domain (printed into every QR code)                    required
 #   TLS_MODE           letsencrypt (default) | selfsigned (container check, no public DNS)
-#   LETSENCRYPT_EMAIL  expiry notices from Let's Encrypt                                 required for letsencrypt
+#   LETSENCRYPT_EMAIL  account contact for Let's Encrypt (it sends no expiry emails since  required for letsencrypt
+#                      June 2025; uptime-check.sh warns 14 days before the certificate expires)
 #   ADMIN_USER         your sudo user with an SSH key. SSH password and root login are switched off
 #                      only when this user exists, is in the sudo group and has an authorized key.
 #   ALLOW_UFW_FAILURE  1 = report a UFW failure instead of stopping (containers have no firewall)
@@ -92,7 +93,9 @@ apt-get update -q >/dev/null
 apt_install nodejs postgresql-19 postgresql-client-19
 node_major=$(node -p 'process.versions.node.split(".")[0]')
 [[ $node_major == 26 ]] || die "Node.js 26 expected, found $(node -v)"
-log "node $(node -v), npm $(npm -v), $(psql --version)"
+require_patched_runtime
+# shellcheck disable=SC2016 # ${Version} is a dpkg-query field, not a shell variable
+log "node $(node -v), npm $(npm -v), $(psql --version), nginx $(dpkg-query -W -f='${Version}' nginx)"
 
 pgconf=/etc/postgresql/19/main/conf.d
 install -d -m 755 -o postgres -g postgres "$pgconf"

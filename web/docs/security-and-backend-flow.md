@@ -125,6 +125,10 @@ permanent QR-to-account binding enforced by a database trigger.
     7–15 digits with an optional `+`, spaces, dashes or brackets, checked by the profile schema). They are public
     to anyone with the page address, so vehicle pages are `noindex`. The owner's sign-in email is never on the page.
     There is no switch to hide the number (open question). The starter page has no separate call button any more.
+  - **Guessed addresses.** Slugs come from business names, so a script could try names or plates to collect numbers.
+    `/p/{slug}`, `/go/{slug}/{linkId}` and `POST /api/alerts/{slug}` count addresses without a live page per network
+    (`LIMITS.pages`, `src/server/scan/unknown-slugs.ts`); after 60 in 10 minutes all three answer as for an unknown
+    page, real pages included, until the window ends.
   - **Alerts by email.** One-tap alerts go to `POST /api/alerts/{slug}`: 3 per car per network per 10 minutes,
     Turnstile from the 2nd alert, 30 per car per day; only an IP HMAC is stored. Each alert is emailed to the owner's
     sign-in address (`src/server/alerts/delivery.ts`, email kind `vehicle_alert`) on the same encrypted queue and
@@ -210,9 +214,18 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
 
 ## 7. Platform
 
-- HTTPS only (Let's Encrypt, auto-renewed by `certbot.timer`), TLS 1.2/1.3, HTTP/2, HSTS. Headers: nonce-based CSP
-  with `'strict-dynamic'` (set in `src/proxy.ts`), HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
-  `Referrer-Policy` (`no-referrer` on `/reset-password`), `Permissions-Policy`, COOP (`next.config.ts`).
+- HTTPS only (Let's Encrypt, auto-renewed by `certbot.timer`), TLS 1.2/1.3, HTTP/2, HSTS, TLS 1.3 0-RTT off
+  (`ssl_early_data off`). Headers: nonce-based CSP with `'strict-dynamic'`, `base-uri 'none'` and
+  `object-src 'none'` (set in `src/proxy.ts`), HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy` (`no-referrer` on `/reset-password`), `Permissions-Policy`, COOP (`next.config.ts`). API answers
+  get `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` (OWASP ASVS 5.0 3.4.3 and 3.4.6).
+- The Next.js image optimizer is off (`images.unoptimized`): `/_next/image` answers 404, so the image decoders behind
+  it (December 2026 DoS advisories, October 2026 SVG RCE) can't be reached. Uploads are re-encoded once by sharp (section 5).
+- Runtime floors (`deploy/lib.sh`): setup and releases stop on Node.js older than 26.15.1 (CVE-2026-143945) or an
+  Ubuntu nginx package older than 1.24.0-2ubuntu7.21 (USN-9159-1, USN-9182-1). `web/.npmrc`: no dependency install
+  scripts, and `npm install` takes only versions at least 7 days old (OWASP Top 10:2025 A03).
+- The uptime check also emails `ALERT_EMAIL` once per certificate when the served TLS certificate has fewer than 14
+  days left (Let's Encrypt sends no expiry emails since June 2025).
 - VPS (`deploy/setup-server.sh`): UFW (22 rate-limited, 80, 443), SSH keys only, root login off, fail2ban for SSH,
   unattended security upgrades, PostgreSQL on localhost only, Next.js on 127.0.0.1:3000 only, services as a non-root
   user with systemd sandboxing.

@@ -16,7 +16,8 @@ import { TURNSTILE_REQUIRED } from "@/server/turnstile";
  *                                            queue error; the page then suggests calling the driver)
  *   400 {code: "turnstile_required", error}  send again with a fresh Turnstile token
  *   400 {error}                              no such message
- *   404                                      no live Gaadi Hatao page at this address
+ *   404                                      no live Gaadi Hatao page at this address (counted toward the
+ *                                            network's unknown-address limit), or the network is over it
  *   429 {error, retryAfter}                  3 per car per network per 10 min, or 30 per car per day
  */
 

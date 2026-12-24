@@ -28,7 +28,8 @@ function contentSecurityPolicy(nonce: string) {
     "frame-src https://challenges.cloudflare.com",
     "frame-ancestors 'none'",
     "form-action 'self'",
-    "base-uri 'self'",
+    // No page uses <base>; 'none' is the OWASP ASVS 5.0 (3.4.3) minimum.
+    "base-uri 'none'",
     "object-src 'none'",
     ...(https && !dev ? ["upgrade-insecure-requests"] : []),
   ].join("; ");

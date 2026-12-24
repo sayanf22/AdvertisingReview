@@ -2,6 +2,7 @@ import { linkHref } from "@/lib/link-href";
 import { clientIp } from "@/server/http/ip";
 import { log } from "@/server/log";
 import { isBot, isPrefetch } from "@/server/scan/bots";
+import { noteUnknownSlug, pageLookupsBlocked } from "@/server/scan/unknown-slugs";
 import { countClick } from "@/server/tracking/count";
 import { livePage } from "@/server/tracking/live-page";
 
@@ -12,7 +13,8 @@ import { livePage } from "@/server/tracking/live-page";
  * a page, hence the slug. Counted like scans: GET only, no prefetch or bots, one per visitor per 30 s.
  *
  *   302 Location: the button's https/http URL    (no-store)
- *   404 for unknown pages or links, pages that are no longer active, and tel:/mailto:/empty buttons
+ *   404 for unknown pages or links, pages that are no longer active, and tel:/mailto:/empty buttons,
+ *       and for every page while the network is over the unknown-address limit (an unknown page counts)
  */
 
 export const dynamic = "force-dynamic";
@@ -29,9 +31,15 @@ async function handle(req: Request, ctx: Ctx) {
   const { slug, linkId } = await ctx.params;
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(linkId)) return missing();
   try {
+    const ip = clientIp(req);
+    if (await pageLookupsBlocked(ip)) return missing();
     const page = await livePage(slug);
-    const link = page?.profile.links.find((l) => l.id === linkId);
-    if (!page || !link) return missing();
+    if (!page) {
+      await noteUnknownSlug(ip);
+      return missing();
+    }
+    const link = page.profile.links.find((l) => l.id === linkId);
+    if (!link) return missing();
     const href = linkHref(link);
     if (!/^https?:\/\//i.test(href)) return missing();
     let target: string;
@@ -42,7 +50,7 @@ async function handle(req: Request, ctx: Ctx) {
     }
     const ua = req.headers.get("user-agent") ?? "";
     if (req.method === "GET" && !isPrefetch(req.headers) && !isBot(ua)) {
-      await countClick(page, link, false, clientIp(req), ua).catch((error) => log.error("click count failed", { error }));
+      await countClick(page, link, false, ip, ua).catch((error) => log.error("click count failed", { error }));
     }
     return new Response(null, { status: 302, headers: { ...headers, Location: target } });
   } catch (error) {

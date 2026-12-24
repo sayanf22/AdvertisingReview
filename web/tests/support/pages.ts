@@ -5,7 +5,7 @@ import { withSystem } from "@/server/db/context";
 import { profiles } from "@/server/db/schema";
 import type { Profile, ProfileKind } from "@/lib/types";
 import { makeUserAccount, type FixtureUser } from "./fixtures";
-import { Client } from "./http";
+import { Client, freshIp } from "./http";
 
 /**
  * Phase D helpers: an activated user with the profile row the owner's approval creates (slug, no type,
@@ -53,9 +53,13 @@ export async function publishedPage(kind: ProfileKind = "business", patch: Parti
   return { ...page, draft };
 }
 
-/** GET /p/{slug} as a visitor: status and HTML (from the stack's server unless `base` is given). */
-export async function visit(slug: string, base = inject("stack").baseUrl) {
-  const res = await fetch(`${base}/p/${slug}`, { headers: { "user-agent": BROWSER_UA }, redirect: "manual" });
+/**
+ * GET /p/{slug} as a visitor: status and HTML (from the stack's server unless `base` is given). Each
+ * visit comes from a fresh network unless `ip` is given, so one test's unknown addresses never reach
+ * the per-network unknown-address limit of another.
+ */
+export async function visit(slug: string, base = inject("stack").baseUrl, ip = freshIp()) {
+  const res = await fetch(`${base}/p/${slug}`, { headers: { "user-agent": BROWSER_UA, "x-real-ip": ip }, redirect: "manual" });
   return { status: res.status, html: await res.text(), headers: res.headers };
 }
 

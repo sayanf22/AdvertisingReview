@@ -44,6 +44,7 @@ test("page HTML has no demo hints, and every page has a nonce CSP", async ({ req
     expect(csp).toContain("'strict-dynamic'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("base-uri 'none'");
     expect(csp).not.toContain("'unsafe-eval'");
     // Every script tag Next.js renders carries this request's nonce.
     const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);

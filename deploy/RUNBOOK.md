@@ -121,7 +121,8 @@ It takes about 5 minutes and is safe to run again (it keeps existing secrets, pa
 
 - installs security updates automatically (unattended-upgrades), UFW (SSH rate-limited, 80, 443), fail2ban for SSH,
   and sets SSH to keys only, no root login;
-- installs Node.js 26 (NodeSource), PostgreSQL 19 (PGDG, localhost only), Nginx with brotli, certbot, age and rclone;
+- installs Node.js 26 (NodeSource), PostgreSQL 19 (PGDG, localhost only), Nginx with brotli, certbot, age and rclone,
+  and stops if Node.js or Nginx is older than the patched versions in `deploy/lib.sh`;
 - creates the `designtotap` user and the folders: code in `/srv/designtotap`, media in `/var/lib/designtotap/media`,
   backups in `/var/lib/designtotap/backups`, settings in `/etc/designtotap`;
 - writes `/etc/designtotap/env` and `/etc/designtotap/migrate.env` with **generated** secrets and database
@@ -420,6 +421,9 @@ systemctl list-timers 'designtotap-*' --no-pager
 - `designtotap-uptime.timer` opens `https://designtotap.in/q/<UPTIME_QR_ID>` through Nginx every minute. After two
   failures in a row it sends **one** email to `ALERT_EMAIL`; the next email comes only after the site has answered
   again.
+- The same check reads the certificate Nginx serves. With fewer than 14 days left (certbot renews at 30, so renewals
+  have been failing for two weeks) it emails `ALERT_EMAIL` once for that certificate. Let's Encrypt itself stopped
+  sending expiry emails in June 2025. When it comes: `sudo certbot renew`, then `sudo systemctl reload nginx`.
 - The app emails the owner: new sign-ups, a card locked or put on hold, a global failure circuit tripping (many wrong
   codes or passwords at once), an owner sign-in from a new device. Backup and restore-test failures email
   `ALERT_EMAIL`.
@@ -459,8 +463,10 @@ sudo designtotap-rollback 20261222T101500Z-1a2b3c4d5e6f   # a specific one (ls /
 |---|---|
 | automatically | Ubuntu security updates and PostgreSQL minor releases (unattended-upgrades), certificate renewal (`certbot.timer`), backups, restore test |
 | every month | `sudo apt update && sudo apt full-upgrade` (this also updates Node.js 26), then `sudo systemctl restart designtotap-web designtotap-worker`; reboot if `/var/run/reboot-required` exists (`sudo reboot`, outside shop hours) |
+| on every Node.js security release (subscribe to the `nodejs-sec` list) | within a day: `sudo apt update && sudo apt install --only-upgrade nodejs`, then `sudo systemctl restart designtotap-web designtotap-worker`. Raise `DTT_MIN_NODE` in `deploy/lib.sh`: setup and releases refuse an older Node.js |
+| after an nginx update | `sudo nginx -t && sudo systemctl restart nginx` (a reload keeps running the old binary); raise `DTT_MIN_NGINX_DEB` in `deploy/lib.sh` to the fixed package revision |
 | every month | `sudo certbot renew --dry-run`; look at `systemctl list-timers 'designtotap-*'`; check the off-server bucket has new files |
-| on every Next.js or Better Auth security release | update `next` / `better-auth` in `web/package.json` on a branch, run the tests, merge, `sudo designtotap-release main` |
+| on every Next.js or Better Auth security release | update `next` / `better-auth` in `web/package.json` on a branch, run the tests, merge, `sudo designtotap-release main`. `web/.npmrc` lets `npm install` take only versions at least 7 days old and runs no install scripts; for a fix newer than that, install the exact version: `npm install next@16.x.y --min-release-age=0` |
 | every month | `cd web && npm audit --omit=dev` on your laptop |
 | **60 days before the domain expires** | make sure auto-renew is on and the card on file is valid (a lapsed domain breaks every printed QR). Put a calendar reminder now. |
 | when Resend warns about limits | upgrade the plan (section 6) |

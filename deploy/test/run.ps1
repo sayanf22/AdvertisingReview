@@ -9,9 +9,10 @@
      temporary clone (the worktree is not touched)
   3. container from deploy/test/Dockerfile, setup-server.sh with TLS_MODE=selfsigned (run twice: idempotent)
   4. release.sh release-a, owner created with --non-interactive
-  5. assertions (deploy/test/checks.sh): units, listeners, HTTPS + HSTS + CSP, /q 302, Nginx 429,
-     SIGKILL -> systemd restart + exactly one uptime alert (local Resend stub), encrypted backup,
-     restore test, release-b then rollback to release-a, no secrets in logs
+  5. assertions (deploy/test/checks.sh): units, listeners, patched Node.js and Nginx, npm settings,
+     HTTPS + HSTS + CSP, image optimizer off, /q 302, Nginx 429,
+     SIGKILL -> systemd restart + exactly one uptime alert (local Resend stub), one certificate expiry
+     alert, encrypted backup, restore test, release-b then rollback to release-a, no secrets in logs
   6. OWASP ZAP baseline against https://designtotap.test/ inside the container's network namespace
   7. npm audit --omit=dev on web/
   Output: deploy/test/out/ (git-ignored): logs, results.txt, ZAP reports, npm-audit.json.
@@ -166,6 +167,7 @@ if ($code -ne 0) { throw 'first release failed; see deploy/test/out/release-a.lo
 Invoke-Check 'current' @($ShaA)
 Invoke-Check 'units'
 Invoke-Check 'listen'
+Invoke-Check 'patched'
 
 $chars = [char[]]'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 $OwnerPassword = -join (1..24 | ForEach-Object { $chars | Get-Random })
@@ -186,6 +188,7 @@ Invoke-Check 'https'
 Invoke-Check 'scan'
 Invoke-Check 'nginx-limit'
 Invoke-Check 'kill-restart'
+Invoke-Check 'cert-expiry'
 Invoke-Check 'backup'
 Invoke-Check 'restore'
 

@@ -1,8 +1,11 @@
 import { sql } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
+import { headers } from "next/headers";
 import { cache } from "react";
 import type { Profile } from "@/lib/types";
 import { withPublic } from "../db/context";
+import { clientIp } from "../http/ip";
+import { noteUnknownSlug, pageLookupsBlocked } from "../scan/unknown-slugs";
 
 /**
  * Data for the live page /p/{slug} (plan section 11.1, plan.md D3). Only `profiles.published` is ever
@@ -100,4 +103,17 @@ export const publicPage = cache(async (slug: string): Promise<PublicPage> => {
   const profileId = await profileIdFor(slug);
   if (!profileId) return { state: "none" };
   return pageFor(profileId, slug);
+});
+
+/**
+ * The live page as this request's network may see it, also deduplicated per request. An address
+ * without a page is counted for the network, and a network over the unknown-address limit gets "none"
+ * for every slug (src/server/scan/unknown-slugs.ts).
+ */
+export const visitorPage = cache(async (slug: string): Promise<PublicPage> => {
+  const ip = clientIp(new Headers(await headers()));
+  if (await pageLookupsBlocked(ip)) return { state: "none" };
+  const page = await publicPage(slug);
+  if (page.state === "none") await noteUnknownSlug(ip);
+  return page;
 });

@@ -4,6 +4,7 @@ import { alertEvents } from "../db/schema";
 import { LIMITS } from "../limits";
 import { log } from "../log";
 import { limiter } from "../ratelimit";
+import { noteUnknownSlug, pageLookupsBlocked } from "../scan/unknown-slugs";
 import { verifyTurnstile } from "../turnstile";
 import { livePage } from "../tracking/live-page";
 import { alertDelivery } from "./delivery";
@@ -35,8 +36,13 @@ export type AlertResult =
   | { kind: "limited"; retryAfter: number; error: string };
 
 export async function sendAlert(slug: string, input: { message: number; turnstileToken?: string }, ip: string): Promise<AlertResult> {
+  // Unknown addresses count toward the network's limit, so the 404/400 answers can't be used to find cars.
+  if (await pageLookupsBlocked(ip)) return { kind: "not_found" };
   const page = await livePage(slug);
-  if (!page || page.profile.kind !== "vehicle") return { kind: "not_found" };
+  if (!page || page.profile.kind !== "vehicle") {
+    await noteUnknownSlug(ip);
+    return { kind: "not_found" };
+  }
   const message = page.profile.vehicle?.messages[input.message];
   if (!message?.trim()) return { kind: "bad_message" };
 

@@ -25,6 +25,14 @@ DTT_DB=designtotap
 DTT_NEXT_PORT=3000
 DTT_UNITS=(designtotap-web.service designtotap-worker.service)
 
+# Oldest runtime versions with every known security fix (raise them with each security release).
+# Node.js 26.15.1: critical JSON.parse memory corruption, CVE-2026-143945 (nodejs.org, 17 Dec 2026),
+# on top of the 9 Dec 2026 release (26.15.0, HTTP/2 and TLS fixes).
+# nginx 1.24.0-2ubuntu7.21: USN-9159-1 and USN-9182-1 (19-20 Nov 2026), incl. the HTTP/2 RCEs
+# CVE-2026-123007 and CVE-2026-123633. Ubuntu keeps "1.24.0" and raises only the package revision.
+DTT_MIN_NODE=26.15.1
+DTT_MIN_NGINX_DEB=1.24.0-2ubuntu7.21
+
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 warn() { log "WARNING: $*" >&2; }
 die() {
@@ -115,6 +123,18 @@ run_app() {
       unset DTT_ENV_NAMES DTT_RUN_DIR
       exec "$@"
     ' "$DTT_LIB/lib.sh" "$@" 3<"$src"
+}
+
+# require_patched_runtime: stop unless Node.js and the Nginx package are at least the versions above.
+require_patched_runtime() {
+  local node nginx
+  node=$(node -p 'process.versions.node' 2>/dev/null || echo 0)
+  dpkg --compare-versions "$node" ge "$DTT_MIN_NODE" ||
+    die "Node.js $node is older than $DTT_MIN_NODE (security fixes): sudo apt update && sudo apt install --only-upgrade nodejs"
+  # shellcheck disable=SC2016 # ${Version} is a dpkg-query field, not a shell variable
+  nginx=$(dpkg-query -W -f='${Version}' nginx 2>/dev/null || echo 0)
+  dpkg --compare-versions "$nginx" ge "$DTT_MIN_NGINX_DEB" ||
+    die "nginx $nginx is older than $DTT_MIN_NGINX_DEB (security fixes): sudo apt update && sudo apt install --only-upgrade nginx nginx-common, then sudo systemctl restart nginx"
 }
 
 # wait_healthy SECONDS: Next.js answers on 127.0.0.1:3000 and both units are active.

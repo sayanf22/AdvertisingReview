@@ -317,6 +317,51 @@ describe("Gaadi Hatao page: owner details and Call driver", () => {
   });
 });
 
+describe("unknown page addresses (slugs can be guessed, Gaadi Hatao pages show the owner's number)", () => {
+  it("after 60 unknown addresses from one network in 10 minutes, /p, /go and alerts answer as unknown there, real pages too", async () => {
+    const car = await pageUser();
+    await withSystem((tx) => tx.update(users).set({ phone: "+919812345678" }).where(eq(users.id, car.user.id)));
+    await onboard(car, "vehicle");
+    expect((await publish(car)).status).toBe(200);
+    const shop = await publishedPage("business", { links: LINKS });
+
+    const ip = freshIp();
+    const v = new Client(ip);
+    const go = (slug: string, client: Client) => fetch(`${client.base}/go/${slug}/l1`, { redirect: "manual", headers: { "x-real-ip": client.ip, "user-agent": BROWSER_UA } });
+    const alert = (slug: string, client: Client) => client.post(`/api/alerts/${slug}`, { message: 0 });
+
+    // Real pages answer as usual and don't count.
+    const before = await visit(car.slug, undefined, ip);
+    expect(before.status).toBe(200);
+    expect(before.html).toContain("+919812345678");
+    expect((await go(shop.slug, v)).status).toBe(302);
+
+    // Unknown addresses on the three entry points count together.
+    const limit = LIMITS.pages.unknownSlugsPerIp.points;
+    for (let i = 0; i < limit; i++) {
+      const slug = `no-such-car-${i}-${randomBytes(3).toString("hex")}`;
+      const status = i % 3 === 0 ? (await visit(slug, undefined, ip)).status : i % 3 === 1 ? (await go(slug, v)).status : (await alert(slug, v)).status;
+      expect(status, `${i}: ${slug}`).toBe(404);
+    }
+
+    // Now every address is unknown for this network: the owner's name and number are not sent.
+    const blocked = await visit(car.slug, undefined, ip);
+    expect(blocked.status).toBe(404);
+    expect(blocked.html).toMatch(/This page isn(&#x27;|')t available\./);
+    expect(blocked.html).not.toContain("+919812345678");
+    expect(blocked.html).not.toContain(car.user.name);
+    expect((await go(shop.slug, v)).status).toBe(404);
+    expect((await alert(car.slug, v)).status).toBe(404);
+    expect(await withSystem((tx) => tx.select().from(alertEvents).where(eq(alertEvents.userId, car.user.id)))).toHaveLength(0);
+
+    // Other networks are not affected.
+    const other = new Client();
+    expect((await visit(car.slug)).status).toBe(200);
+    expect((await go(shop.slug, other)).status).toBe(302);
+    expect((await alert(car.slug, other)).status).toBe(200);
+  });
+});
+
 describe("GET /api/me/analytics", () => {
   it("returns the Analytics shape with scripted counts for the user's own page only", async () => {
     const page = await publishedPage("business", { links: LINKS });

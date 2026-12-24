@@ -26,6 +26,8 @@ exec 9>/run/designtotap-release.lock
 flock -n 9 || die "another release or rollback is running"
 
 [[ -r $DTT_ENV_FILE && -r $DTT_MIGRATE_ENV_FILE ]] || die "run setup-server.sh first ($DTT_ENV_FILE, $DTT_MIGRATE_ENV_FILE)"
+# Node.js is updated by hand (RUNBOOK.md, Maintenance): never release onto a runtime with a known hole.
+require_patched_runtime
 # Only names that steer this script are loaded here; the app's values stay in the env file.
 load_env "$DTT_ENV_FILE" APP_HOSTNAME
 host=${APP_HOSTNAME:?APP_HOSTNAME is empty in $DTT_ENV_FILE}

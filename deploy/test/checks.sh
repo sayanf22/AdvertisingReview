@@ -130,6 +130,11 @@ https)
   csp=$(grep -i '^content-security-policy:' <<<"$headers" || true)
   [[ $csp == *"'nonce-"* && $csp == *"frame-ancestors 'none'"* && $csp == *"upgrade-insecure-requests"* ]] && pass "CSP with nonce, frame-ancestors 'none', upgrade-insecure-requests" || fail "CSP missing or incomplete"
   [[ $csp != *"unsafe-eval"* ]] && pass "CSP has no 'unsafe-eval'" || fail "CSP allows unsafe-eval"
+  [[ $csp == *"base-uri 'none'"* ]] && pass "CSP has base-uri 'none'" || fail "CSP without base-uri 'none'"
+  api_csp=$(https /api/auth/ok -o /dev/null -D - | tr -d '\r' | grep -i '^content-security-policy:' || true)
+  [[ $api_csp == *"default-src 'none'"* && $api_csp == *"frame-ancestors 'none'"* ]] && pass "API answers carry CSP default-src 'none'" || fail "API CSP: $api_csp"
+  code=$(https '/_next/image?url=%2Ffavicon.ico&w=64&q=75' -o /dev/null -w '%{http_code}')
+  [[ $code == 404 ]] && pass "image optimizer off (/_next/image answers 404)" || fail "/_next/image answered $code"
   grep -qi '^server: nginx$' <<<"$headers" && pass "Server header without version" || fail "Server header shows a version"
   grep -qi '^x-powered-by' <<<"$headers" && fail "X-Powered-By present" || pass "no X-Powered-By"
   code=$(curl -s -o /dev/null -w '%{http_code}' --resolve "$HOST:80:127.0.0.1" "http://$HOST/login")
@@ -203,6 +208,51 @@ kill-restart)
   last=$(tail -n 1 "$STUB_OUT")
   [[ $last == *'"subject":"Designtotap is down (designtotap.test)"'* && $last == *'"auth":"present"'* && $last == *'owner@example.test'* ]] && pass "alert went to ALERT_EMAIL with the API key" || fail "alert content: $last"
   [[ $(cat /var/lib/designtotap-uptime/state) == "0 0 -" ]] && pass "uptime state reset after recovery" || fail "uptime state not reset"
+  systemctl start designtotap-uptime.timer
+  done_step
+  ;;
+
+patched)
+  # Runtime versions with the December 2026 fixes, TLS 0-RTT off, and npm's supply-chain settings
+  # (web/.npmrc) as the server's npm reads them in the current release.
+  node_v=$(node -p 'process.versions.node')
+  dpkg --compare-versions "$node_v" ge "$DTT_MIN_NODE" && pass "Node.js $node_v (at least $DTT_MIN_NODE)" || fail "Node.js $node_v is older than $DTT_MIN_NODE"
+  # shellcheck disable=SC2016 # ${Version} is a dpkg-query field, not a shell variable
+  nginx_v=$(dpkg-query -W -f='${Version}' nginx)
+  dpkg --compare-versions "$nginx_v" ge "$DTT_MIN_NGINX_DEB" && pass "nginx package $nginx_v (at least $DTT_MIN_NGINX_DEB)" || fail "nginx package $nginx_v is older than $DTT_MIN_NGINX_DEB"
+  conf=$(nginx -T 2>/dev/null || true)
+  grep -qE '^[[:space:]]*ssl_early_data[[:space:]]+on' <<<"$conf" && fail "ssl_early_data on in the active Nginx config" || pass "ssl_early_data not on in the active Nginx config"
+  grep -qE '^[[:space:]]*ssl_early_data[[:space:]]+off;' <<<"$conf" && pass "ssl_early_data off written in the site config" || fail "ssl_early_data off missing"
+  pid=$(cat /run/nginx.pid)
+  [[ $(readlink "/proc/$pid/exe") != *"(deleted)"* ]] && pass "running Nginx uses the installed binary" || fail "Nginx runs a replaced binary (restart it)"
+  scripts=$(run_app - - "$DTT_CURRENT/web" npm config get ignore-scripts)
+  age=$(run_app - - "$DTT_CURRENT/web" npm config get min-release-age)
+  info "npm $(npm -v): ignore-scripts=$scripts, min-release-age=$age"
+  [[ $scripts == true ]] && pass "npm in the release runs no dependency install scripts" || fail "ignore-scripts is $scripts"
+  [[ $age == 7 ]] && pass "npm in the release only picks versions at least 7 days old" || fail "min-release-age is $age"
+  done_step
+  ;;
+
+cert-expiry)
+  # The container's certificate is self-signed for 30 days. With CERT_WARN_DAYS=40 it counts as about to
+  # expire: one email over two checks. With the default (14 days) nothing is sent and the marker goes.
+  systemctl stop designtotap-uptime.timer
+  marker=/var/lib/designtotap-uptime/cert
+  rm -f "$marker"
+  before=$(wc -l <"$STUB_OUT")
+  systemctl set-environment CERT_WARN_DAYS=40
+  systemctl start designtotap-uptime.service || true
+  systemctl start designtotap-uptime.service || true
+  systemctl unset-environment CERT_WARN_DAYS
+  after=$(wc -l <"$STUB_OUT")
+  sent=$((after - before))
+  [[ $sent == 1 ]] && pass "one certificate expiry email over 2 checks (under 40 days left)" || fail "$sent certificate expiry emails"
+  last=$(tail -n 1 "$STUB_OUT")
+  [[ $last == *'"subject":"TLS certificate for designtotap.test expires in '* && $last == *'owner@example.test'* ]] && pass "expiry email went to ALERT_EMAIL" || fail "expiry email: $last"
+  [[ -s $marker ]] && pass "the alert is remembered for this certificate" || fail "no certificate marker"
+  systemctl start designtotap-uptime.service || true
+  [[ ! -e $marker ]] && pass "marker cleared with the default 14 days" || fail "marker kept with the default 14 days"
+  [[ $(wc -l <"$STUB_OUT") == "$after" ]] && pass "no expiry email with the default 14 days" || fail "expiry email sent with the default 14 days"
   systemctl start designtotap-uptime.timer
   done_step
   ;;

@@ -182,4 +182,19 @@ describe("least privilege", () => {
   it("dtt_app cannot create temporary tables (no TEMP on the database)", async () => {
     await expectPgError(withSystem((tx) => tx.execute(sql`create temp table shadow (id int)`)), { code: "42501" });
   });
+
+  it("a new function from dtt_migrator is not executable by PUBLIC or dtt_app until granted", async () => {
+    const client = await rawClient(inject("db").migratorUrl);
+    try {
+      await client.query("begin");
+      await client.query("create function public.probe_new_function() returns int language sql security definer as 'select 1'");
+      const { rows } = await client.query(
+        "select has_function_privilege('public', 'public.probe_new_function()', 'execute') as public_exec, has_function_privilege('dtt_app', 'public.probe_new_function()', 'execute') as app_exec",
+      );
+      expect(rows[0]).toEqual({ public_exec: false, app_exec: false });
+    } finally {
+      await client.query("rollback");
+      await client.end();
+    }
+  });
 });

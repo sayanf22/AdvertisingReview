@@ -28,10 +28,11 @@ DTT_UNITS=(designtotap-web.service designtotap-worker.service)
 # Oldest runtime versions with every known security fix (raise them with each security release).
 # Node.js 26.15.1: critical JSON.parse memory corruption, CVE-2026-143945 (nodejs.org, 17 Dec 2026),
 # on top of the 9 Dec 2026 release (26.15.0, HTTP/2 and TLS fixes).
-# nginx 1.24.0-2ubuntu7.21: USN-9159-1 and USN-9182-1 (19-20 Nov 2026), incl. the HTTP/2 RCEs
-# CVE-2026-123007 and CVE-2026-123633. Ubuntu keeps "1.24.0" and raises only the package revision.
+# nginx 1.24.0-2ubuntu7.23: USN-9159-1 and USN-9182-1 (19-20 Nov 2026, incl. the HTTP/2 RCEs
+# CVE-2026-123007 and CVE-2026-123633) and USN-9796-1 (11 Dec 2026, six more, incl. CVE-2026-132779 and
+# CVE-2026-141132). Ubuntu keeps "1.24.0" and raises only the package revision.
 DTT_MIN_NODE=26.15.1
-DTT_MIN_NGINX_DEB=1.24.0-2ubuntu7.21
+DTT_MIN_NGINX_DEB=1.24.0-2ubuntu7.23
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 warn() { log "WARNING: $*" >&2; }

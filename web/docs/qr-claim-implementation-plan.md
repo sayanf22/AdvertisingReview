@@ -646,8 +646,8 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
   (`images.unoptimized`, `/_next/image` answers 404): no page uses it, and the December 2026 DoS advisories and the
   October 2026 SVG RCE all went through it.
 - **Minimum versions** (as built, `deploy/lib.sh`): setup and every release stop on Node.js older than **26.15.1**
-  (critical `JSON.parse` fix, CVE-2026-143945) or an Ubuntu `nginx` package older than **1.24.0-2ubuntu7.21**
-  (USN-9159-1, USN-9182-1, HTTP/2 RCEs). Raise them with each security release.
+  (critical `JSON.parse` fix, CVE-2026-143945) or an Ubuntu `nginx` package older than **1.24.0-2ubuntu7.23**
+  (USN-9159-1, USN-9182-1 with the HTTP/2 RCEs, USN-9796-1). Raise them with each security release.
 - **npm** (as built, `web/.npmrc`): no dependency install scripts (`ignore-scripts=true`), and `npm install` /
   `npm update` take only versions at least 7 days old (`min-release-age=7`, npm 11.19+). A newer security fix is
   installed by exact version.
@@ -708,7 +708,7 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
 | Resend quota 429 (as built) | email kept and sent after the reset; no retry spent; owner alerted once |
 | Gaadi Hatao alert (as built) | emailed to the owner's sign-in address; bounced address, 51st alert email of the UTC day (also when a window opened the evening before), or an alert email older than 1 hour: not sent, visitor told to call; scan shows the owner's name, number and a `tel:` Call driver link, page `noindex`, sign-in email not on the page; a non-phone number in the draft refused |
 | 60 unknown page addresses from one network on `/p`, `/go` and alerts (as built) | the 61st request and real pages answer 404 there (no owner name or number sent); other networks unaffected |
-| `/_next/image`, API answer headers, release on an old runtime (as built) | 404; CSP `default-src 'none'`; setup and release stop below Node.js 26.15.1 or nginx 1.24.0-2ubuntu7.21 |
+| `/_next/image`, API answer headers, release on an old runtime (as built) | 404; CSP `default-src 'none'`; setup and release stop below Node.js 26.15.1 or nginx 1.24.0-2ubuntu7.23 |
 | Sign-up with an email that already has an account vs a new email | identical response; card unchanged in the first case |
 | Sign in while waiting for approval | "Waiting for approval", no session for the dashboard |
 | Use the approval code without the right password first | impossible (no endpoint accepts it without the pending-verification session) |

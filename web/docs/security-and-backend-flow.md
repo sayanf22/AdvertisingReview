@@ -222,7 +222,7 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
 - The Next.js image optimizer is off (`images.unoptimized`): `/_next/image` answers 404, so the image decoders behind
   it (December 2026 DoS advisories, October 2026 SVG RCE) can't be reached. Uploads are re-encoded once by sharp (section 5).
 - Runtime floors (`deploy/lib.sh`): setup and releases stop on Node.js older than 26.15.1 (CVE-2026-143945) or an
-  Ubuntu nginx package older than 1.24.0-2ubuntu7.21 (USN-9159-1, USN-9182-1). `web/.npmrc`: no dependency install
+  Ubuntu nginx package older than 1.24.0-2ubuntu7.23 (USN-9159-1, USN-9182-1, USN-9796-1). `web/.npmrc`: no dependency install
   scripts, and `npm install` takes only versions at least 7 days old (OWASP Top 10:2025 A03).
 - The uptime check also emails `ALERT_EMAIL` once per certificate when the served TLS certificate has fewer than 14
   days left (Let's Encrypt sends no expiry emails since June 2025).

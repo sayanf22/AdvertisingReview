@@ -236,13 +236,18 @@ patched)
 cert-expiry)
   # The container's certificate is self-signed for 30 days. With CERT_WARN_DAYS=40 it counts as about to
   # expire: one email over two checks. With the default (14 days) nothing is sent and the marker goes.
+  # reset-failed clears systemd's start rate limit (5 starts in 10 s), which kill-restart has just used up.
+  run_uptime() {
+    systemctl reset-failed designtotap-uptime.service 2>/dev/null || true
+    systemctl start designtotap-uptime.service || fail "uptime check run failed ($(systemctl show -p Result --value designtotap-uptime.service))"
+  }
   systemctl stop designtotap-uptime.timer
   marker=/var/lib/designtotap-uptime/cert
   rm -f "$marker"
   before=$(wc -l <"$STUB_OUT")
   systemctl set-environment CERT_WARN_DAYS=40
-  systemctl start designtotap-uptime.service || true
-  systemctl start designtotap-uptime.service || true
+  run_uptime
+  run_uptime
   systemctl unset-environment CERT_WARN_DAYS
   after=$(wc -l <"$STUB_OUT")
   sent=$((after - before))
@@ -250,7 +255,7 @@ cert-expiry)
   last=$(tail -n 1 "$STUB_OUT")
   [[ $last == *'"subject":"TLS certificate for designtotap.test expires in '* && $last == *'owner@example.test'* ]] && pass "expiry email went to ALERT_EMAIL" || fail "expiry email: $last"
   [[ -s $marker ]] && pass "the alert is remembered for this certificate" || fail "no certificate marker"
-  systemctl start designtotap-uptime.service || true
+  run_uptime
   [[ ! -e $marker ]] && pass "marker cleared with the default 14 days" || fail "marker kept with the default 14 days"
   [[ $(wc -l <"$STUB_OUT") == "$after" ]] && pass "no expiry email with the default 14 days" || fail "expiry email sent with the default 14 days"
   systemctl start designtotap-uptime.timer

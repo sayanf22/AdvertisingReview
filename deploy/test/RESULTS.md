@@ -1,9 +1,8 @@
 # Deployment check results
 
-Date: 24 December 2026 (UTC), re-run after the second convergence round (owner second-factor limit per account,
-IPv6 clients keyed on their /64 in the app and in Nginx, unknown ids counted once, cancel approval, Resend bounce
-webhook and quota pause with migration 0004, required R2 off-server copy in the runbook). Host: Windows 11 + Docker
-Desktop 29.8.1. Commit under test (`release-a`): `5011930` (the finished app of phases A–E plus the deploy files);
+Date: 24 December 2026 (UTC), re-run after the December 2026 security review (runtime floors for Node.js and the
+Nginx package, `ssl_early_data off`, the image optimizer off, `base-uri 'none'` and an API CSP, the certificate
+expiry alert, `web/.npmrc`). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test (`release-a`): `6092796`;
 `release-b` is an empty child commit made in a temporary clone for the release/rollback test. The deploy scripts
 under test are the ones in this folder's parent (`deploy/`).
 
@@ -13,9 +12,10 @@ Command:
 powershell -File deploy/test/run.ps1          # exit code 0
 ```
 
-Result: **116 passed, 0 failed** (9.9 min; the earlier run on `d266e97`, before the cancel-approval and Resend
-changes, also passed 116 of 116 in 11.6 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
-step, `zap-report.{html,json,md}`, `npm-audit.json`.
+Result: **131 passed, 0 failed** (8.7 min). The run before it, on `0e65cb3`, passed 128 and failed the 3
+certificate-expiry checks: `kill-restart` had used up systemd's start limit for the uptime unit, so the check now
+clears it first (`6092796`). The earlier run on `5011930` passed 116 of 116. Raw output: `deploy/test/out/`
+(git-ignored): `results.txt`, one log per step, `zap-report.{html,json,md}`, `npm-audit.json`.
 
 ## What runs
 
@@ -39,17 +39,20 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 | Check | Result |
 |---|---|
 | shellcheck clean, LF endings | pass |
-| `setup-server.sh` first run (112 s) and second run (17 s, idempotent) | pass |
+| `setup-server.sh` first run (193 s) and second run (17 s, idempotent) | pass |
 | SSH: `permitrootlogin no`, `passwordauthentication no` (admin user with key present); fail2ban active with the `sshd` jail; unattended upgrades configured | pass |
-| Node.js v26.15.1 (NodeSource), PostgreSQL 19.0 (PGDG `19.0-2.pgdg24.04+1`) installed | pass |
-| `release.sh release-a` (61 s): build, `environment ok` (with the now required `RESEND_WEBHOOK_SECRET`), `5 new migration(s) applied`, `release … is live` | pass |
+| Node.js v26.15.1 (NodeSource), PostgreSQL 19.0 (PGDG `19.0-2.pgdg24.04+1`), nginx `1.24.0-2ubuntu7.23` installed; setup and release check the floors in `deploy/lib.sh` (Node.js 26.15.1, nginx 1.24.0-2ubuntu7.23) | pass |
+| `ssl_early_data off` in the active Nginx config; the running Nginx master uses the installed binary (not a replaced one) | pass |
+| npm 11.21.3 in the release reads `web/.npmrc`: `ignore-scripts=true`, `min-release-age=7`; `npm ci` installed the lockfile as is (it holds `better-auth` 1.7.31, published 6 days before) | pass |
+| `release.sh release-a` (65 s): build, `environment ok` (with the now required `RESEND_WEBHOOK_SECRET`), `5 new migration(s) applied`, `release … is live` | pass |
 | `current` symlink → the release of `release-a`, `REVISION` matches, healthy | pass |
 | Units active: `designtotap-web`, `designtotap-worker`, `nginx`, `postgresql`, backup / restore-test / uptime timers | pass |
 | Web and worker run as `designtotap` (not root) | pass |
 | Next.js listens on 127.0.0.1:3000 only; PostgreSQL on localhost only; Nginx on 443 | pass |
 | `/etc/designtotap/env`, `migrate.env`, `backup-key.txt` are `600 root` | pass |
 | Owner created non-interactively, two-factor on (the authenticator link and backup codes are not written to any log) | pass |
-| `https://designtotap.test/` → 200, HSTS `max-age=63072000`, CSP with nonce, `frame-ancestors 'none'`, `upgrade-insecure-requests`, no `'unsafe-eval'` | pass |
+| `https://designtotap.test/` → 200, HSTS `max-age=63072000`, CSP with nonce, `frame-ancestors 'none'`, `upgrade-insecure-requests`, `base-uri 'none'`, no `'unsafe-eval'` | pass |
+| `/api/auth/ok` carries `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'…`; `/_next/image?url=/favicon.ico&w=64&q=75` → 404 (image optimizer off) | pass |
 | `Server: nginx` without version, no `X-Powered-By` | pass |
 | `http://` → 301 to `https://` | pass |
 | TLS 1.1 refused by the server (client allowed it); TLS 1.2 and 1.3 accepted; HTTP/2 negotiated; brotli on | pass |
@@ -57,7 +60,8 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 | `/q/<unknown id>` → 302 to `https://designtotap.test/setup/<id>`, `no-store`; `X-Forwarded-Host` / `X-Forwarded-For` ignored | pass |
 | Nginx scan limit (zones keyed on `$dtt_client`: IPv4 address or IPv6 /64): 200 rapid `/q/` requests from one IP → 35 × 302, 165 × 429 (120/min, burst 30), Nginx's own 429 body with `Retry-After: 60`; another IP unaffected | pass |
 | `systemctl kill -s SIGKILL designtotap-web` → restarted by systemd (`NRestarts` 0 → 1); the uptime check failed 3 times meanwhile and sent **exactly one** alert to `ALERT_EMAIL` through the Resend API stub (with the API key in the header); state reset after recovery | pass |
-| `designtotap-backup.service` → `designtotap-<time>.tar.age` (284 KB), starts with `age-encryption.org/v1`, `600 root`, not readable as plain tar | pass |
+| Certificate expiry alert: with `CERT_WARN_DAYS=40` the 30-day self-signed certificate counts as expiring → **one** email to `ALERT_EMAIL` over 2 checks, remembered per certificate; with the default 14 days no email and the marker is cleared | pass |
+| `designtotap-backup.service` → `designtotap-<time>.tar.age` (292 KB), starts with `age-encryption.org/v1`, `600 root`, not readable as plain tar | pass |
 | `designtotap-restore-test.service` → `restore test passed: 5 migrations, …`; scratch database dropped | pass |
 | `release.sh release-b` (backup before migrating, then live) → `rollback.sh` → back on `release-a`, healthy | pass |
 | No generated secret, database password or owner password in the journal, the Nginx logs, or the setup/release/owner logs; access log has no query strings | pass |

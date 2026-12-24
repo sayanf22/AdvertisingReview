@@ -14,6 +14,12 @@ const SECRET_KEY = /code|token|password|secret|cookie|authorization/i;
 const EMAIL = /([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
 const MAX_DEPTH = 6;
 const MAX_STRING = 2000;
+/**
+ * Only this much of a string is masked. The email pattern is quadratic on long runs without an `@`, so a
+ * long request-derived string must be cut before masking. The 254-character margin (the longest email)
+ * keeps an address that crosses MAX_STRING masked.
+ */
+const MASK_WINDOW = MAX_STRING + 254;
 
 export const REDACTED = "[redacted]";
 
@@ -23,8 +29,9 @@ export function maskEmails(text: string): string {
 }
 
 function cleanString(text: string) {
-  const masked = maskEmails(text);
-  return masked.length > MAX_STRING ? `${masked.slice(0, MAX_STRING)}…` : masked;
+  const cut = text.length > MASK_WINDOW;
+  const masked = maskEmails(cut ? text.slice(0, MASK_WINDOW) : text);
+  return cut || masked.length > MAX_STRING ? `${masked.slice(0, MAX_STRING)}…` : masked;
 }
 
 /** Deep copy with secret-looking keys replaced and emails masked. Safe on cycles, Buffers and Errors. */

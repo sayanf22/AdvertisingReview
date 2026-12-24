@@ -1,9 +1,11 @@
 # Deployment check results
 
-Date: 24 December 2026 (UTC), re-run after the cross-feature fixes (migration 0003 for function privileges, bounded
-email masking in the logger, test client addresses). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test
-(`release-a`): `7f04316` (the finished app of phases A–E plus the deploy files); `release-b` is an empty child commit made in a temporary clone for the
-release/rollback test. The deploy scripts under test are the ones in this folder's parent (`deploy/`).
+Date: 24 December 2026 (UTC), re-run after the second convergence round (owner second-factor limit per account,
+IPv6 clients keyed on their /64 in the app and in Nginx, unknown ids counted once, cancel approval, Resend bounce
+webhook and quota pause with migration 0004, required R2 off-server copy in the runbook). Host: Windows 11 + Docker
+Desktop 29.8.1. Commit under test (`release-a`): `5011930` (the finished app of phases A–E plus the deploy files);
+`release-b` is an empty child commit made in a temporary clone for the release/rollback test. The deploy scripts
+under test are the ones in this folder's parent (`deploy/`).
 
 Command:
 
@@ -11,7 +13,8 @@ Command:
 powershell -File deploy/test/run.ps1          # exit code 0
 ```
 
-Result: **116 passed, 0 failed** (4.6 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
+Result: **116 passed, 0 failed** (9.9 min; the earlier run on `d266e97`, before the cancel-approval and Resend
+changes, also passed 116 of 116 in 11.6 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
 step, `zap-report.{html,json,md}`, `npm-audit.json`.
 
 ## What runs
@@ -36,10 +39,10 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 | Check | Result |
 |---|---|
 | shellcheck clean, LF endings | pass |
-| `setup-server.sh` first run (76 s) and second run (15 s, idempotent) | pass |
+| `setup-server.sh` first run (112 s) and second run (17 s, idempotent) | pass |
 | SSH: `permitrootlogin no`, `passwordauthentication no` (admin user with key present); fail2ban active with the `sshd` jail; unattended upgrades configured | pass |
 | Node.js v26.15.1 (NodeSource), PostgreSQL 19.0 (PGDG `19.0-2.pgdg24.04+1`) installed | pass |
-| `release.sh release-a` (52 s): build, `environment ok`, `4 new migration(s) applied`, `release … is live` | pass |
+| `release.sh release-a` (61 s): build, `environment ok` (with the now required `RESEND_WEBHOOK_SECRET`), `5 new migration(s) applied`, `release … is live` | pass |
 | `current` symlink → the release of `release-a`, `REVISION` matches, healthy | pass |
 | Units active: `designtotap-web`, `designtotap-worker`, `nginx`, `postgresql`, backup / restore-test / uptime timers | pass |
 | Web and worker run as `designtotap` (not root) | pass |
@@ -52,10 +55,10 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 | TLS 1.1 refused by the server (client allowed it); TLS 1.2 and 1.3 accepted; HTTP/2 negotiated; brotli on | pass |
 | TLS handshake refused for an unknown host name (`ssl_reject_handshake`) | pass |
 | `/q/<unknown id>` → 302 to `https://designtotap.test/setup/<id>`, `no-store`; `X-Forwarded-Host` / `X-Forwarded-For` ignored | pass |
-| Nginx scan limit: 200 rapid `/q/` requests from one IP → 34 × 302, 166 × 429 (120/min, burst 30), Nginx's own 429 body with `Retry-After: 60`; another IP unaffected | pass |
+| Nginx scan limit (zones keyed on `$dtt_client`: IPv4 address or IPv6 /64): 200 rapid `/q/` requests from one IP → 35 × 302, 165 × 429 (120/min, burst 30), Nginx's own 429 body with `Retry-After: 60`; another IP unaffected | pass |
 | `systemctl kill -s SIGKILL designtotap-web` → restarted by systemd (`NRestarts` 0 → 1); the uptime check failed 3 times meanwhile and sent **exactly one** alert to `ALERT_EMAIL` through the Resend API stub (with the API key in the header); state reset after recovery | pass |
 | `designtotap-backup.service` → `designtotap-<time>.tar.age` (284 KB), starts with `age-encryption.org/v1`, `600 root`, not readable as plain tar | pass |
-| `designtotap-restore-test.service` → `restore test passed: 4 migrations, …`; scratch database dropped | pass |
+| `designtotap-restore-test.service` → `restore test passed: 5 migrations, …`; scratch database dropped | pass |
 | `release.sh release-b` (backup before migrating, then live) → `rollback.sh` → back on `release-a`, healthy | pass |
 | No generated secret, database password or owner password in the journal, the Nginx logs, or the setup/release/owner logs; access log has no query strings | pass |
 | `systemd-analyze security`: web and worker "3.0 OK" | info |
@@ -92,7 +95,8 @@ docker run --rm -v "$env:TEMP\dtt-cfbuild:/w" -w /w/web -e NEXT_TELEMETRY_DISABL
 ```
 
 Result: **builds** (`Worker saved in .open-next/worker.js`, `OpenNext build complete.`, exit 0) on Node v26.15.1.
-Re-checked on `7f04316` (a `git archive` copy of `web/` and `wrangler.jsonc`): same result and warnings.
+Re-checked on `7f04316` and again on `5011930` (a `git archive` copy of `web/` and `wrangler.jsonc`): same result and
+warnings.
 Warnings: "Node.js middleware support is experimental in cloudflare" (the proxy) and 28 "Native addon … is not
 supported" lines for `@node-rs/argon2`.
 
@@ -119,7 +123,8 @@ at runtime (plan open point). Production is the VPS.
 | Real Turnstile widget and siteverify | no Turnstile keys; no check solved a challenge here (the API test suite uses Cloudflare's test secret against a stub) | RUNBOOK 7, 18 rows 5, 8 |
 | UFW | `ufw --force enable` reported `Status: active`, but in a privileged container it changes the container's network namespace only; the real kernel firewall of the VPS is not tested | RUNBOOK 18 row 20 |
 | SSH from outside, fail2ban bans | sshd config is checked (`sshd -T`); no external SSH client connected | RUNBOOK 4, 18 row 20 |
-| Off-server backup copy (rclone) | no bucket; `BACKUP_RCLONE_REMOTE` was empty (the backup logs a warning) | RUNBOOK 13, 18 row 15 |
+| Off-server backup copy to Cloudflare R2 (rclone, bucket lock) | no bucket; `BACKUP_RCLONE_REMOTE` was empty (the backup logs a warning). Required before go-live | RUNBOOK 13, 18 row 15 |
+| Real Resend webhook deliveries and quota 429s | no Resend account; the signature check, idempotency, suppression and quota pause are covered by `tests/unit/email-delivery.test.ts`, `tests/db/email-worker.test.ts` and `tests/api/webhook.test.ts` | RUNBOOK 6, 18 row 22 |
 | Reboot persistence | the container was not rebooted; units are `enabled` | RUNBOOK 16 |
 | External ZAP scan with the real domain | ZAP ran inside the container's network | RUNBOOK 18 row 16 |
 | `next build` needs Google Fonts | `next/font` downloads Poppins at build time; one run failed on a network blip, so `release.sh` now retries the build once | — |

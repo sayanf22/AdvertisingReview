@@ -101,7 +101,9 @@ let ipCounter = randomInt(1, 1 << 20);
 /** A fresh client address (the stack trusts X-Real-IP), so contexts don't share per-network limits. */
 export function freshIp() {
   ipCounter++;
-  return `10.${200 + ((ipCounter >> 16) & 31)}.${(ipCounter >> 8) & 255}.${(ipCounter & 255) || 1}`;
+  // Skip a last octet of 0 instead of mapping it to 1, which handed the next context the same address.
+  if ((ipCounter & 255) === 0) ipCounter++;
+  return `10.${200 + ((ipCounter >> 16) & 31)}.${(ipCounter >> 8) & 255}.${ipCounter & 255}`;
 }
 
 /**

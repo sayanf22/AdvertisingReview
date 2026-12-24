@@ -13,7 +13,9 @@ let ipCounter = randomInt(1, 1 << 22);
 /** A fresh private address per call, so tests don't share per-IP limits. */
 export function freshIp(): string {
   ipCounter++;
-  return `10.${(ipCounter >> 16) & 255}.${(ipCounter >> 8) & 255}.${(ipCounter & 255) || 1}`;
+  // Skip a last octet of 0 instead of mapping it to 1, which handed the next caller the same address.
+  if ((ipCounter & 255) === 0) ipCounter++;
+  return `10.${(ipCounter >> 16) & 255}.${(ipCounter >> 8) & 255}.${ipCounter & 255}`;
 }
 
 export class Client {

@@ -49,7 +49,7 @@ At your DNS provider (hPanel → **Domains → DNS / Nameservers** if the domain
 | Type | Name | Value | TTL |
 |---|---|---|---|
 | A | `@` | the VPS IPv4 | 3600 |
-| AAAA | `@` | the VPS IPv6 (or leave out IPv6 completely) | 3600 |
+| AAAA | `@` | the VPS IPv6 (or leave out IPv6 completely; IPv6 visitors are rate-limited per /64, like the app) | 3600 |
 
 Remove any other A/AAAA records for `@` (parking pages).
 

@@ -377,7 +377,9 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
   `robots.txt`. The path is not a secret we rely on; all checks are server-side.
 - Optional and recommended: Nginx `allow`/`deny` so the console only answers from the shop's and owner's IP addresses.
 - Login: Turnstile, then password, then TOTP/passkey. 5 failures per 15 min per IP; 10 per hour per account locks the
-  account for 1 hour and emails the owner.
+  account for 1 hour and emails the owner. Wrong authenticator codes are counted per account as well, from any network
+  and for sign-in and step-up together: 10 in an hour refuse codes for 1 hour and email the owner (the password was
+  right, so it may be known). Passkey sign-in still works during that hour.
 - Every login, approval, rejection, export, sale, replacement and role change is written to an **append-only audit
   log** (insert-only table, no update or delete grants).
 - New-device login sends the owner an email with time, IP and device.
@@ -460,6 +462,8 @@ config file.
 | reset password | token | 5 tries | token dead |
 | owner login | IP | 5 / 15 min | 429 |
 | | account | 10 / hour | locked 1 hour, owner emailed |
+| owner authenticator code (sign-in TOTP, backup code, step-up) | IP | 5 wrong / 15 min | 429 |
+| | account | 10 wrong / hour, all of them together | codes refused 1 hour, owner emailed |
 | profile save | user | 60 / min | 429 |
 | image upload | user | 20 / hour, 50 MB total | 429 |
 | AI builder | user | 10 / day | message |
@@ -469,6 +473,14 @@ config file.
 
 Behind Nginx, the client IP comes from `X-Real-IP` set by Nginx only; the app ignores any `X-Forwarded-For` it did not
 set.
+
+"IP" means one IPv4 address, or one IPv6 **/64**: a home or phone connection gets a whole /64, so keying on the full
+IPv6 address would let it rotate past every per-IP limit. Nginx (a `map` to a /64 key) and the app
+(`src/server/http/ip.ts`) both key IPv6 clients this way, and the IP hashes for unique visitors and the audit log use
+the same key.
+
+An unknown QR ID is counted once per scan: `/q` and `/t` count it and hand `/setup/{id}` a short signed marker cookie,
+so the page does not count the same scan again. `/setup` opened directly counts it itself.
 
 ---
 

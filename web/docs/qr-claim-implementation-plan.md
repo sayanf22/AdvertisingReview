@@ -35,7 +35,7 @@ Where the build differs from the text below, the build wins. The differences, wi
 | Shared-link views (10, security doc 6c) | `?s=qr` query | the `/q` / `/t` redirect sets a 60-second `dtt_src` cookie; the page beacon counts a *Shared link* view only without it. https buttons go through **`/go/{slug}/{linkId}`** | link ids are unique per page only; no query string in shared URLs |
 | Batches (7) | up to 5,000 codes | up to **5,000**; cards start `generated` and become `in_stock` when the print file is downloaded; the print file is **one ZIP** (vector PDF + CSV), AES-256-GCM sealed, downloadable once within 24 h after step-up; re-issue covers `generated` and `in_stock` cards | an expired, never-downloaded print file can still be recovered |
 | Email (13) | Nodemailer + client SMTP | **Resend** HTTP API (brief); every email is an encrypted pg-boss job, sent by the worker | approval codes and reset links must exist only in the email |
-| Gaadi Hatao (6b of the security doc) | relayed alerts | alerts are **counted, not delivered** (`AlertDelivery = none`); call/WhatsApp buttons use the numbers the owner entered | provider is an open question (18.7) |
+| Gaadi Hatao (8 row 23, 9; 6b of the security doc) | relayed alerts; owner's number never sent to the browser | alerts are **emailed** to the owner's sign-in address through Resend (`AlertDelivery` = email, at most 50 alert emails a day across all cars, dropped when older than 1 hour); the page shows the **owner's name and number with a Call driver button** (`noindex`), prefilled from the sign-up | client decision, 24 Dec 2026; Resend's free plan allows 100 emails a day for everything |
 
 Versions checked with `npm view` on 22 Dec 2026 and pinned: `next` 16.5.3, `react` 19.3.1, `better-auth` and
 `@better-auth/passkey` 1.7.31, `drizzle-orm` 0.45.4, `pg` 8.23.1, `zod` 4.6.7, `@node-rs/argon2` 2.2.2,
@@ -436,7 +436,8 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 | 20 | Attacker | Floods the server (DoS) | Nginx `limit_req`/`limit_conn`, cached public pages, small redirect handlers. The Cloudflare proxy is not supported by the shipped Nginx config (DNS records stay "DNS only"); see section 13. |
 | 21 | Attacker | Uploads a malicious image | Type sniffing, 2 MB cap, re-encode with `sharp` (strips metadata), random names, served with `nosniff`. |
 | 22 | Attacker | SSRF through the AI builder | Fetch on the server only, HTTPS only, block private IP ranges after DNS resolution, size and time limits. |
-| 23 | Harasser | Spams a car owner via Gaadi Hatao | 3 alerts per QR per IP per 10 min, 30 per QR per day, Turnstile after the first; owner's number never sent to the browser. |
+| 23 | Harasser | Spams a car owner via Gaadi Hatao | 3 alerts per QR per IP per 10 min, 30 per QR per day, Turnstile after the first; visitors only pick one of the owner's preset messages, so no free text reaches the owner's inbox. As built (client decision, 24 Dec 2026): the owner's name and number are shown on the page with *Call driver*, so calls and messages to that number are outside these limits; vehicle pages are `noindex`. |
+| 23a | Harasser or bot | Uses up the shared Resend quota with alerts so approval codes and reset links stop | At most 50 alert emails a day across all cars (half the free plan's 100); over that the alert is counted but not emailed and the visitor is told to call. Alert emails older than 1 hour are dropped, not sent after a quota pause. |
 | 24 | Attacker | Open redirect via `/q` | Redirect target built only from the database (`/p/{slug}`). |
 | 25 | Owner mistake | Approves a fraud sign-up | Review shows risk signals (sale time, sign-up count on the card, device, IP country); *Replace card* can recover; audit log. |
 
@@ -478,6 +479,7 @@ config file.
 | AI builder | user | 10 / day | message |
 | Gaadi Hatao alert | QR + IP | 3 / 10 min | 429 |
 | | QR | 30 / day | owner told alerts are paused |
+| | all cars (alert emails) | 50 / day (as built) | alert counted, not emailed; visitor told to call the driver |
 | `POST /api/events` | IP | 300 / hour | dropped |
 
 Behind Nginx, the client IP comes from `X-Real-IP` set by Nginx only; the app ignores any `X-Forwarded-For` it did not
@@ -614,7 +616,7 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | GET | `/api/me/analytics?days=7\|30\|90` | user | own stats only |
 | GET, HEAD | `/go/{slug}/{linkId}` | anyone | counted 302 to the published https link |
 | POST | `/api/events` | anyone | page-view beacon (shared links) and approximate tel:/mailto: clicks; always 204 |
-| POST | `/api/alerts/{slug}` | anyone, Turnstile from the 2nd alert | Gaadi Hatao alert (counted, not delivered: section 0) |
+| POST | `/api/alerts/{slug}` | anyone, Turnstile from the 2nd alert | Gaadi Hatao alert, emailed to the car owner; `{ok: true, delivered}` (section 0) |
 | POST | `/api/owner/step-up` | owner | TOTP → 10-minute step-up for this session |
 | GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit`, `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never card codes or approval codes |
 | POST | `/api/owner/batches` | owner | new batch (1–5,000 cards), generated by the worker |
@@ -667,7 +669,8 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
   spending the 8 retries: every email (approval codes included) waits until the reset (daily: 00:00 UTC; monthly:
   tried again every 6 hours), the console Overview shows "Emails are paused" with the number waiting, and the owner
   gets one email once sending works again. Addresses Resend reports as hard-bounced or complaining (signed webhook)
-  are skipped and shown as "Email bounced" / "Email marked as spam" on the account.
+  are skipped and shown as "Email bounced" / "Email marked as spam" on the account. Gaadi Hatao alert emails share
+  the same quota: at most 50 a day across all cars, and the only kind dropped instead of sent late (older than 1 hour).
 - Backups (as built): the off-server copy to a Cloudflare R2 bucket (bucket-scoped token, 30-day bucket lock, 90-day
   lifecycle rule) is a required go-live item (`deploy/RUNBOOK.md` step 13, checklist row 15). Media stays on the VPS
   disk and is inside every backup file.
@@ -689,6 +692,7 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
 | Cancel approval of an approved, not-activated account (as built) | needs step-up; account deleted, emailed code dead, card `sold` (or `held` after its last sign-up); refused for activated and pending accounts |
 | Resend webhook with a bad signature, an old timestamp, or a repeated delivery id (as built) | refused, refused, applied once |
 | Resend quota 429 (as built) | email kept and sent after the reset; no retry spent; owner alerted once |
+| Gaadi Hatao alert (as built) | emailed to the owner's sign-in address; bounced address, 51st alert email of the day, or an alert email older than 1 hour: not sent, visitor told to call; scan shows the owner's name, number and a `tel:` Call driver link, page `noindex`, sign-in email not on the page; a non-phone number in the draft refused |
 | Sign-up with an email that already has an account vs a new email | identical response; card unchanged in the first case |
 | Sign in while waiting for approval | "Waiting for approval", no session for the dashboard |
 | Use the approval code without the right password first | impossible (no endpoint accepts it without the pending-verification session) |
@@ -752,7 +756,7 @@ and the production build contains no demo logins, demo password, demo TOTP or on
   `withUser`/`withOwner`/`withSystem`/`withPublic` transactions (RLS), the section 9 limits in `src/server/limits.ts`
   (PostgreSQL store), server-side Turnstile, Better Auth with the `cardAuth` plugin, session guard and owner step-up,
   card states with row locks, the batch job and one-time print file, scan counting, profiles with draft/published,
-  uploads, SSRF-safe AI pre-fill, analytics roll-ups, Gaadi Hatao alert limits.
+  uploads, SSRF-safe AI pre-fill, analytics roll-ups, Gaadi Hatao alert limits and alert emails.
 - **Database** (`web/drizzle/`): the section 11 tables, the section 5 binding trigger, immutable public ids, an
   insert-only audit log, RLS on user data, `SECURITY DEFINER` functions for public reads, two roles (`dtt_migrator`,
   `dtt_app`).
@@ -787,15 +791,17 @@ and the production build contains no demo logins, demo password, demo TOTP or on
 4. Owner-created logins were removed (every account starts from a card). Does the client still need them?
 5. NFC: standard NTAG213/215 (locked) or NTAG 424 DNA (anti-clone, higher cost)?
 6. Should the console be limited to the shop's IP address?
-7. SMS or WhatsApp provider for Gaadi Hatao relays (needs an account and has running costs).
+7. ~~SMS or WhatsApp provider for Gaadi Hatao relays~~ Decided 24 Dec 2026: alerts go by email through Resend,
+   and the page shows the owner's number with *Call driver* (section 0).
 
 Open points from the backend build (current behaviour kept until decided):
 
 8. **Cloudflare Workers demo**: `wrangler.jsonc` and `web/wrangler.jsonc` are kept, and a push to `main` still
    triggers Workers Builds. The Worker cannot run the backend (no PostgreSQL, native modules); see
    `deploy/test/RESULTS.md`. Decide whether to switch it off once the VPS is live.
-9. **Gaadi Hatao delivery and masked calls**: alerts are counted, not delivered; the call/WhatsApp buttons show the
-   number the owner entered (question 7).
+9. **Gaadi Hatao owner details**: alerts are emailed and the page shows the owner's name and number (question 7).
+   Open: whether the car owner can hide the number or other details on the page. Today every filled-in detail is
+   shown and there is no hide switch.
 10. **Owner backup codes**: the CLI prints 10 backup codes, but the console sign-in offers TOTP and passkey only. If
     the authenticator is lost, a new owner is created from the server command line.
 11. Limits (question 3) live in `web/src/server/limits.ts`; the console IP allowlist (question 6) is a commented block

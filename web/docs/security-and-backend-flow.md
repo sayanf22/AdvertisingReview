@@ -14,7 +14,7 @@ lists where the build differs from the original plan.
 | Owner (super admin) | The site owner only, created from the server command line | Generate card batches (one-time print file with card codes), sell cards, approve/reject/hold sign-ups, suspend accounts, release and replace cards, see all codes and businesses, read the audit log |
 | Staff (optional) | Shop counter | Mark cards Sold, see today's own sales. No staff accounts can be created yet (open question) |
 | Shopkeeper (user) | An activated account | Edit only their own page, see only their own QR and analytics |
-| Visitor | Anyone scanning | View published pages, send Gaadi Hatao alerts |
+| Visitor | Anyone scanning | View published pages, send Gaadi Hatao alerts (emailed to the car owner), call a Gaadi Hatao owner |
 
 Every server handler checks the session, the role **and** ownership (the user id always comes from the session,
 never from the request), and PostgreSQL RLS enforces it again. Hiding a link or a route in the UI is never the
@@ -117,9 +117,25 @@ permanent QR-to-account binding enforced by a database trigger.
 - Changing the type later (Account page, `POST /api/me/reset-kind` with `confirm: true`) clears the draft; the live
   page stays until the next publish.
 - **Menu** is view-only: categories and items (name, price ≤ 10 chars, description ≤ 80, veg flag). No ordering or payments.
-- **Gaadi Hatao (vehicle)**: one-tap alerts go to `POST /api/alerts/{slug}`: 3 per car per network per 10 minutes,
-  Turnstile from the 2nd alert, 30 per car per day; only an IP HMAC is stored. Alerts are **counted, not delivered**
-  until a relay provider is chosen (open question); the call/WhatsApp buttons use the numbers the owner entered.
+- **Gaadi Hatao (vehicle)**, changed 24 December 2026 at the client's request (this replaces the earlier rule that
+  the owner's number is never sent to the browser):
+  - **Owner details on the page.** A scan opens a page with the number plate, car model, the owner's name and phone
+    number, and a **Call driver** button (`tel:` link). Name and number start as the account's sign-up name and
+    phone at onboarding and are edited in the Header section (`vehicle.owner`, `vehicle.phone`; the number must be
+    7–15 digits with an optional `+`, spaces, dashes or brackets, checked by the profile schema). They are public
+    to anyone with the page address, so vehicle pages are `noindex`. The owner's sign-in email is never on the page.
+    There is no switch to hide the number (open question). The starter page has no separate call button any more.
+  - **Alerts by email.** One-tap alerts go to `POST /api/alerts/{slug}`: 3 per car per network per 10 minutes,
+    Turnstile from the 2nd alert, 30 per car per day; only an IP HMAC is stored. Each alert is emailed to the owner's
+    sign-in address (`src/server/alerts/delivery.ts`, email kind `vehicle_alert`) on the same encrypted queue and
+    Resend worker as approval codes and reset links (section 7). Visitors only pick a message index, so the email
+    carries the owner's own preset text, the plate and the time.
+  - **Shared Resend quota.** The free plan allows 100 emails a day in total, so alert emails are capped at
+    **50 a day across all cars** (`LIMITS.gaadiHatao.emailsPerDay`), which keeps the other half for approval codes,
+    reset links and owner emails. No alert email is queued for an address on the bounce/complaint list or while the
+    quota is paused for more than an hour, and the worker drops an alert email older than 1 hour instead of sending
+    it late. In those cases the answer is `{ok: true, delivered: false}`, the alert is still counted for the owner's
+    analytics, and the page tells the visitor it didn't go and to call the driver.
 
 ## 6b-1. QR Menu content (menu photos or dishes)
 
@@ -196,6 +212,8 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
   a scratch database. Uptime check every minute with one email per outage.
 - Email (Resend): the worker sends one at a time, at most 5 a second (Resend's limit is 10 requests a second per
   team). A quota 429 pauses sending until the reset instead of dropping emails; the console Overview shows the pause.
+  Gaadi Hatao alert emails share the daily quota and are capped at 50 a day (section 6b); they are the only emails
+  dropped when late (older than 1 hour).
   `POST /api/webhooks/resend` accepts only Svix-signed deliveries (`RESEND_WEBHOOK_SECRET`, raw body, 5-minute
   timestamp window, 64 KB, 120/min per IP, each delivery id once); hard bounces and complaints put the address on a
   suppression list that the worker skips.

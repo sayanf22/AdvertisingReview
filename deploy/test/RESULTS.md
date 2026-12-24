@@ -1,7 +1,8 @@
 # Deployment check results
 
-Date: 24 December 2026 (UTC), re-run after the review fixes (runbook setup command, Cloudflare proxy note, audit log step). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test (`release-a`):
-`6aa69f6` (the finished app of phases A–E plus the deploy files); `release-b` is an empty child commit made in a temporary clone for the
+Date: 24 December 2026 (UTC), re-run after the cross-feature fixes (migration 0003 for function privileges, bounded
+email masking in the logger, test client addresses). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test
+(`release-a`): `7f04316` (the finished app of phases A–E plus the deploy files); `release-b` is an empty child commit made in a temporary clone for the
 release/rollback test. The deploy scripts under test are the ones in this folder's parent (`deploy/`).
 
 Command:
@@ -10,7 +11,7 @@ Command:
 powershell -File deploy/test/run.ps1          # exit code 0
 ```
 
-Result: **116 passed, 0 failed** (5.5 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
+Result: **116 passed, 0 failed** (4.6 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
 step, `zap-report.{html,json,md}`, `npm-audit.json`.
 
 ## What runs
@@ -35,10 +36,10 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 | Check | Result |
 |---|---|
 | shellcheck clean, LF endings | pass |
-| `setup-server.sh` first run (105 s) and second run (16 s, idempotent) | pass |
+| `setup-server.sh` first run (76 s) and second run (15 s, idempotent) | pass |
 | SSH: `permitrootlogin no`, `passwordauthentication no` (admin user with key present); fail2ban active with the `sshd` jail; unattended upgrades configured | pass |
 | Node.js v26.15.1 (NodeSource), PostgreSQL 19.0 (PGDG `19.0-2.pgdg24.04+1`) installed | pass |
-| `release.sh release-a` (60 s): build, `environment ok`, `3 new migration(s) applied`, `release … is live` | pass |
+| `release.sh release-a` (52 s): build, `environment ok`, `4 new migration(s) applied`, `release … is live` | pass |
 | `current` symlink → the release of `release-a`, `REVISION` matches, healthy | pass |
 | Units active: `designtotap-web`, `designtotap-worker`, `nginx`, `postgresql`, backup / restore-test / uptime timers | pass |
 | Web and worker run as `designtotap` (not root) | pass |
@@ -54,7 +55,7 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 | Nginx scan limit: 200 rapid `/q/` requests from one IP → 34 × 302, 166 × 429 (120/min, burst 30), Nginx's own 429 body with `Retry-After: 60`; another IP unaffected | pass |
 | `systemctl kill -s SIGKILL designtotap-web` → restarted by systemd (`NRestarts` 0 → 1); the uptime check failed 3 times meanwhile and sent **exactly one** alert to `ALERT_EMAIL` through the Resend API stub (with the API key in the header); state reset after recovery | pass |
 | `designtotap-backup.service` → `designtotap-<time>.tar.age` (284 KB), starts with `age-encryption.org/v1`, `600 root`, not readable as plain tar | pass |
-| `designtotap-restore-test.service` → `restore test passed: 3 migrations, …`; scratch database dropped | pass |
+| `designtotap-restore-test.service` → `restore test passed: 4 migrations, …`; scratch database dropped | pass |
 | `release.sh release-b` (backup before migrating, then live) → `rollback.sh` → back on `release-a`, healthy | pass |
 | No generated secret, database password or owner password in the journal, the Nginx logs, or the setup/release/owner logs; access log has no query strings | pass |
 | `systemd-analyze security`: web and worker "3.0 OK" | info |

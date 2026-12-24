@@ -1,8 +1,9 @@
 import { linkHref } from "@/lib/link-href";
+import { readCookie } from "@/server/http/cookies";
 import { clientIp } from "@/server/http/ip";
 import { log } from "@/server/log";
 import { isBot, isPrefetch } from "@/server/scan/bots";
-import { noteUnknownSlug, pageLookupsBlocked } from "@/server/scan/unknown-slugs";
+import { noteUnknownSlug, PAGE_COOKIE, pageLookupsBlocked } from "@/server/scan/unknown-slugs";
 import { countClick } from "@/server/tracking/count";
 import { livePage } from "@/server/tracking/live-page";
 
@@ -14,7 +15,8 @@ import { livePage } from "@/server/tracking/live-page";
  *
  *   302 Location: the button's https/http URL    (no-store)
  *   404 for unknown pages or links, pages that are no longer active, and tel:/mailto:/empty buttons,
- *       and for every page while the network is over the unknown-address limit (an unknown page counts)
+ *       and for every page while the network is over the unknown-address limit (an unknown page
+ *       counts), unless the visit has this page's marker from a card scan or the page's robot check
  */
 
 export const dynamic = "force-dynamic";
@@ -32,7 +34,7 @@ async function handle(req: Request, ctx: Ctx) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(linkId)) return missing();
   try {
     const ip = clientIp(req);
-    if (await pageLookupsBlocked(ip)) return missing();
+    if (await pageLookupsBlocked(ip, slug, readCookie(req, PAGE_COOKIE))) return missing();
     const page = await livePage(slug);
     if (!page) {
       await noteUnknownSlug(ip);

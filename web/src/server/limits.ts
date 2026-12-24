@@ -145,8 +145,9 @@ export const LIMITS = {
   },
   /**
    * Page addresses without a live page, per network, counted by /p/{slug}, /go/{slug}/{linkId} and
-   * POST /api/alerts/{slug} together (src/server/scan/unknown-slugs.ts). Past the limit every page
-   * address answers as unknown for that network until the window ends.
+   * POST /api/alerts/{slug} together (src/server/scan/unknown-slugs.ts). Past the limit, until the
+   * window ends, that network needs a page marker: card scans set one, /p asks shared links for a
+   * robot check; without one every page address answers as unknown.
    */
   pages: { unknownSlugsPerIp: { points: 60, duration: 10 * MINUTE } },
   eventsPerIpHour: { points: 300, duration: HOUR },

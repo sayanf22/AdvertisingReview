@@ -417,7 +417,7 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 | 2 | Passer-by | Photographs a card's front, waits until it is sold, then signs up first | Needs the card code under the scratch-off panel on the back, which they never saw. Staff don't sell cards with a scratched panel. |
 | 3 | Attacker online | Guesses card codes | 40-bit codes checked per card: 5 wrong → 30-minute lock, 10 wrong in total → card On hold and owner emailed; per-IP and global limits; Turnstile; one generic error. |
 | 4 | Attacker online | Guesses QR IDs to find valid ones | 60-bit IDs, identical "not valid" response, unknown-ID lookups limited per IP, then Turnstile. |
-| 4a | Scraper | Guesses page addresses (`/p/{slug}`, slugs come from business names) to collect Gaadi Hatao owners' names and numbers | As built (Dec 2026 security review): `/p/{slug}`, `/go/{slug}/…` and `POST /api/alerts/{slug}` count addresses without a live page per network; after 60 in 10 minutes all three answer as for an unknown page, real pages included, until the window ends. Vehicle pages are `noindex`. |
+| 4a | Scraper | Guesses page addresses (`/p/{slug}`, slugs come from business names) to collect Gaadi Hatao owners' names and numbers | As built (Dec 2026 security review): `/p/{slug}`, `/go/{slug}/…` and `POST /api/alerts/{slug}` count addresses without a live page per network. After 60 in 10 minutes, until the window ends, that network needs a **page marker** for each address: `/p` shows a Turnstile check for every slug, real or not, and `/go` and alerts answer 404. Card scans are exempt: `/q`, `/t` and `/setup/{id}/open` set the marker (HMAC of slug, network and expiry, 1 hour, cookies scoped to `/p/{slug}`, `/go/{slug}` and `/api/alerts/{slug}`) on their redirect to the page, so every scan still opens its page, links and alerts. A passed check (`POST /api/pages/verify`) sets the marker for that one slug only. Vehicle pages are `noindex`. |
 | 5 | Two people | Race to sign up on the same card | Row lock + state check in one transaction; only one sign-up per card can wait. |
 | 6 | Bot or passer-by | Sends many sign-up requests | No open sign-up anywhere. Each card needs its code, allows 3 sign-ups in total (then On hold) and 1 waiting at a time; per-IP limits and Turnstile; every sign-up still needs owner approval and the emailed code. |
 | 6a | Attacker | Signs up with someone else's email (pre-account hijacking) | The approval code works only after the right password, so the inbox owner can't be tricked into activating it, and the attacker can't activate it without the inbox. Password reset only works on activated accounts. |
@@ -456,7 +456,7 @@ config file.
 |---|---|---|---|
 | `GET /q/:id`, `/t/:id` | IP | 120 / min (Nginx) | 429 |
 | unknown QR IDs | IP | 20 / 10 min | Turnstile page, then 429 |
-| unknown page addresses (`/p`, `/go`, alerts together, as built) | IP | 60 / 10 min | every page address answers 404 for that network until the window ends |
+| unknown page addresses (`/p`, `/go`, alerts together, as built) | IP | 60 / 10 min | until the window ends: `/p` shows a Turnstile check for every address, `/go` and alerts answer 404; card scans are exempt (page marker) and a passed check opens one address |
 | `POST /api/claim/code` | card | 5 wrong in a row | card locked 30 min |
 | | card | 10 wrong total | card `held`, owner emailed |
 | | IP | 10 / hour, 30 / day | 429 |
@@ -496,6 +496,14 @@ the same key.
 
 An unknown QR ID is counted once per scan: `/q` and `/t` count it and hand `/setup/{id}` a short signed marker cookie,
 so the page does not count the same scan again. `/setup` opened directly counts it itself.
+
+A scan of a card with a published page is never stopped by the unknown page address limit. `/q` and `/t` redirect to
+`/p/{slug}` with a signed **page marker** (HMAC of the slug, the network key and an expiry, 1 hour) in three cookies
+scoped to `/p/{slug}`, `/go/{slug}` and `/api/alerts/{slug}`; `/p`, `/go` and alerts skip the limit when the marker is
+valid for their slug. `/setup/{id}` sends a card that went live while it was open through `/setup/{id}/open` (a page
+can't set cookies), which adds the marker and counts no scan. A marker needs a valid 60-bit card id, so it reveals no
+new address. A shared link on a network over the limit gets the Turnstile check on `/p`; passing it sets the marker for
+that one address and leaves the counter as it is.
 
 ---
 
@@ -599,9 +607,11 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET, HEAD | `/q/{id}`, `/t/{id}` | anyone | 302 to `/p/{slug}` (active + published) or to `/setup/{id}` (everything else, unknown ids too); counts scans and taps; 429 after 60 unknown ids per IP in 10 min |
-| GET | `/setup/{id}` | anyone | server-rendered state screen (section 4 step 1); the card-code form only for a Sold card |
+| GET, HEAD | `/q/{id}`, `/t/{id}` | anyone | 302 to `/p/{slug}` with the page marker (active + published) or to `/setup/{id}` (everything else, unknown ids too); counts scans and taps; 429 after 60 unknown ids per IP in 10 min |
+| GET | `/setup/{id}` | anyone | server-rendered state screen (section 4 step 1); the card-code form only for a Sold card; an active, published card goes on to `/setup/{id}/open` |
+| GET, HEAD | `/setup/{id}/open` | anyone | the same answers as `/q/{id}` (302 to `/p/{slug}` with the page marker, or to `/setup/{id}`), unknown ids counted the same way; counts no scan |
 | POST | `/api/scan/verify` | anyone + Turnstile | clears the unknown-id soft limit for this IP |
+| POST | `/api/pages/verify` | anyone + Turnstile | `{slug}`: sets the page marker for that slug and this IP (the `/p` check after 60 unknown page addresses); the same `{ok: true}` for every slug; the counter stays |
 | POST | `/api/claim/code` | anyone + Turnstile | card code on a sold card → `dtt_claim` ticket cookie (30 min, HttpOnly, SameSite=Strict) |
 | POST | `/api/claim/signup` | claim ticket + Turnstile | email, password, name, business, phone → `{ok:true}` padded to ≥ 1.2 s, same answer for every email |
 | POST | `/api/auth/sign-in/account` | anyone | **user** sign-in: `{ok}` + session, or `{state: pending \| blocked \| needs-code}` after the right password only; Turnstile after 3 failures |
@@ -618,9 +628,9 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | POST | `/api/me/media` | user | image upload (2 MB, sniffed, re-encoded WebP); `GET /media/{uuid}.webp` serves it |
 | POST | `/api/me/ai-prefill` | user | SSRF-safe website read + DeepSeek when a key is set, else the built-in pre-fill; 10 a day |
 | GET | `/api/me/analytics?days=7\|30\|90` | user | own stats only |
-| GET, HEAD | `/go/{slug}/{linkId}` | anyone | counted 302 to the published https link; 404 for every page after 60 unknown page addresses per IP in 10 min (with `/p` and alerts) |
+| GET, HEAD | `/go/{slug}/{linkId}` | anyone | counted 302 to the published https link; after 60 unknown page addresses per IP in 10 min (with `/p` and alerts), 404 unless the visit has the page's marker (card scan or passed check) |
 | POST | `/api/events` | anyone | page-view beacon (shared links) and approximate tel:/mailto: clicks; always 204 |
-| POST | `/api/alerts/{slug}` | anyone, Turnstile from the 2nd alert | Gaadi Hatao alert, emailed to the car owner; `{ok: true, delivered}` (section 0); unknown addresses count toward the same 60 per IP in 10 min |
+| POST | `/api/alerts/{slug}` | anyone, Turnstile from the 2nd alert | Gaadi Hatao alert, emailed to the car owner; `{ok: true, delivered}` (section 0); unknown addresses count toward the same 60 per IP in 10 min; over it, 404 unless the visit has the page's marker |
 | POST | `/api/owner/step-up` | owner | TOTP → 10-minute step-up for this session |
 | GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit`, `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never card codes or approval codes |
 | POST | `/api/owner/batches` | owner | new batch (1–5,000 cards), generated by the worker |
@@ -707,7 +717,7 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
 | Resend webhook with a bad signature, an old timestamp, or a repeated delivery id (as built) | refused, refused, applied once |
 | Resend quota 429 (as built) | email kept and sent after the reset; no retry spent; owner alerted once |
 | Gaadi Hatao alert (as built) | emailed to the owner's sign-in address; bounced address, 51st alert email of the UTC day (also when a window opened the evening before), or an alert email older than 1 hour: not sent, visitor told to call; scan shows the owner's name, number and a `tel:` Call driver link, page `noindex`, sign-in email not on the page; a non-phone number in the draft refused |
-| 60 unknown page addresses from one network on `/p`, `/go` and alerts (as built) | the 61st request and real pages answer 404 there (no owner name or number sent); other networks unaffected |
+| 60 unknown page addresses from one network on `/p`, `/go` and alerts (as built) | there, `/p` shows the Turnstile check for every address, real or not (no owner name or number sent), `/go` and alerts answer 404, a forged marker changes nothing; a QR scan or NFC tap of a published card from that network still opens its page, its `/go` links and its alerts, and `/setup/{id}` of a published card hands over to `/setup/{id}/open` (marker, no scan counted); a passed check opens that one address only; other networks unaffected |
 | `/_next/image`, API answer headers, release on an old runtime (as built) | 404; CSP `default-src 'none'`; setup and release stop below Node.js 26.15.1 or nginx 1.24.0-2ubuntu7.23 |
 | Sign-up with an email that already has an account vs a new email | identical response; card unchanged in the first case |
 | Sign in while waiting for approval | "Waiting for approval", no session for the dashboard |

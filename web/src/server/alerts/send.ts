@@ -35,9 +35,15 @@ export type AlertResult =
   | { kind: "turnstile" }
   | { kind: "limited"; retryAfter: number; error: string };
 
-export async function sendAlert(slug: string, input: { message: number; turnstileToken?: string }, ip: string): Promise<AlertResult> {
+/** `pageMarker`: the request's page marker cookie (a card scan or the page's robot check set it). */
+export async function sendAlert(
+  slug: string,
+  input: { message: number; turnstileToken?: string },
+  ip: string,
+  pageMarker?: string | null,
+): Promise<AlertResult> {
   // Unknown addresses count toward the network's limit, so the 404/400 answers can't be used to find cars.
-  if (await pageLookupsBlocked(ip)) return { kind: "not_found" };
+  if (await pageLookupsBlocked(ip, slug, pageMarker)) return { kind: "not_found" };
   const page = await livePage(slug);
   if (!page || page.profile.kind !== "vehicle") {
     await noteUnknownSlug(ip);

@@ -56,10 +56,11 @@ export async function publishedPage(kind: ProfileKind = "business", patch: Parti
 /**
  * GET /p/{slug} as a visitor: status and HTML (from the stack's server unless `base` is given). Each
  * visit comes from a fresh network unless `ip` is given, so one test's unknown addresses never reach
- * the per-network unknown-address limit of another.
+ * the per-network unknown-address limit of another. `cookie` is sent as the Cookie header.
  */
-export async function visit(slug: string, base = inject("stack").baseUrl, ip = freshIp()) {
-  const res = await fetch(`${base}/p/${slug}`, { headers: { "user-agent": BROWSER_UA, "x-real-ip": ip }, redirect: "manual" });
+export async function visit(slug: string, base = inject("stack").baseUrl, ip = freshIp(), cookie?: string) {
+  const headers: Record<string, string> = { "user-agent": BROWSER_UA, "x-real-ip": ip, ...(cookie ? { cookie } : {}) };
+  const res = await fetch(`${base}/p/${slug}`, { headers, redirect: "manual" });
   return { status: res.status, html: await res.text(), headers: res.headers };
 }
 

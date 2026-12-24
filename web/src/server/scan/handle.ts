@@ -9,12 +9,13 @@ import { log } from "../log";
 import { isBot, isPrefetch } from "./bots";
 import { cacheDestination, cachedDestination, type Destination } from "./cache";
 import { countedMarker, noteUnknownId } from "./unknown-ids";
+import { pageMarkers } from "./unknown-slugs";
 import { dailySalt, deviceClass, visitorHash } from "./visitor";
 
 /**
  * GET/HEAD /q/{id} (QR scan) and /t/{id} (NFC tap) (plan sections 3.2, 4 step 1, 5, 10; D19, D20).
  *
- *   active card + published page → 302 /p/{slug}
+ *   active card + published page → 302 /p/{slug}, with the page marker (./unknown-slugs.ts)
  *   everything else (unknown id, in stock, sold, being set up, held, suspended, retired, active but
  *   not published) → 302 /setup/{id}, the same answer for all of them
  *   not an id at all → 404
@@ -36,13 +37,13 @@ const SOURCE_SECONDS = 60;
 
 const NO_STORE = "no-store";
 
-function redirect(path: string, setCookie?: string): Response {
+function redirect(path: string, setCookies: string[] = []): Response {
   const headers = new Headers({
     Location: new URL(path, new URL(config().APP_URL).origin).toString(),
     "Cache-Control": NO_STORE,
     "X-Robots-Tag": "noindex, nofollow",
   });
-  if (setCookie) headers.append("Set-Cookie", setCookie);
+  for (const cookie of setCookies) headers.append("Set-Cookie", cookie);
   return new Response(null, { status: 302, headers });
 }
 
@@ -91,25 +92,35 @@ async function countScan(req: Request, dest: Destination, medium: Medium) {
   );
 }
 
-export async function scanResponse(req: Request, rawId: string, medium: Medium): Promise<Response> {
+/**
+ * `count: false` is for /setup/{id}/open, where /setup sends a card that went live after /q or /t sent
+ * the visitor there (or /setup opened directly): the same answers, but no scan is counted again.
+ */
+export async function scanResponse(req: Request, rawId: string, medium: Medium, opts: { count?: boolean } = {}): Promise<Response> {
   const publicId = parsePublicId(rawId);
   if (!publicId) return plain(404, "This code isn't valid.");
+  const count = opts.count ?? true;
   try {
     const ip = clientIp(req);
     // Every redirect to /setup carries the same marker, so unknown and known ids still get identical
     // answers. /setup uses it to skip counting an unknown id this handler already counted.
-    const toSetup = () => redirect(`/setup/${publicId}`, countedMarker(publicId, ip));
+    const toSetup = () => redirect(`/setup/${publicId}`, [countedMarker(publicId, ip)]);
     const dest = await destinationFor(publicId);
     if (dest) {
-      try {
-        await countScan(req, dest, medium);
-      } catch (error) {
-        // A lost count must never break the scan.
-        log.error("scan count failed", { medium, error });
+      if (count) {
+        try {
+          await countScan(req, dest, medium);
+        } catch (error) {
+          // A lost count must never break the scan.
+          log.error("scan count failed", { medium, error });
+        }
       }
       if (dest.published) {
-        const source = serializeCookie(SOURCE_COOKIE, medium, { maxAge: SOURCE_SECONDS, path: "/api/events", sameSite: "Lax" });
-        return redirect(`/p/${dest.slug}`, source);
+        // The page marker lets this scan open its page, links and alerts even when the network is over
+        // the unknown page address limit (src/server/scan/unknown-slugs.ts).
+        const cookies = pageMarkers(dest.slug, ip);
+        if (count) cookies.unshift(serializeCookie(SOURCE_COOKIE, medium, { maxAge: SOURCE_SECONDS, path: "/api/events", sameSite: "Lax" }));
+        return redirect(`/p/${dest.slug}`, cookies);
       }
       return toSetup();
     }

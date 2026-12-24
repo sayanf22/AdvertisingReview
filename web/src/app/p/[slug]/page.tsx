@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { FlowShell } from "@/components/flow/flow-shell";
+import { ScanCheck } from "@/components/flow/scan-check";
 import { PageNoLongerActive, PublicProfile } from "@/components/templates/public-profile";
 import { visitorPage } from "@/server/next/public-page";
 
@@ -12,7 +14,8 @@ import { visitorPage } from "@/server/next/public-page";
  *   published, account and card active → the page (Gaadi Hatao pages: noindex)
  *   suspended account or card          → "This page is no longer active."
  *   no published page / unknown slug   → 404 "This page isn't available." (./not-found.tsx)
- *   network over the unknown-address limit (60 in 10 min) → the same 404 for every slug
+ *   network over the unknown-address limit (60 in 10 min) → the robot check for every slug, unless
+ *     the visit came from a card scan (page marker); passing it opens this one page
  */
 
 const NOINDEX = { index: false, follow: false } as const;
@@ -28,7 +31,15 @@ export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Prom
 
 export default async function ProfilePage({ params }: PageProps<"/p/[slug]">) {
   await connection();
-  const page = await visitorPage((await params).slug);
+  const { slug } = await params;
+  const page = await visitorPage(slug);
+  if (page.state === "check") {
+    return (
+      <FlowShell>
+        <ScanCheck slug={slug} />
+      </FlowShell>
+    );
+  }
   if (page.state === "none") notFound();
   if (page.state === "inactive") return <PageNoLongerActive />;
   return <PublicProfile profile={page.profile} />;

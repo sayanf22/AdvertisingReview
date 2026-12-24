@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import type { Profile } from "@/lib/types";
 import { withPublic } from "../db/context";
 import { clientIp } from "../http/ip";
-import { noteUnknownSlug, pageLookupsBlocked } from "../scan/unknown-slugs";
+import { noteUnknownSlug, PAGE_COOKIE, pageLookupsBlocked } from "../scan/unknown-slugs";
 
 /**
  * Data for the live page /p/{slug} (plan section 11.1, plan.md D3). Only `profiles.published` is ever
@@ -107,12 +107,13 @@ export const publicPage = cache(async (slug: string): Promise<PublicPage> => {
 
 /**
  * The live page as this request's network may see it, also deduplicated per request. An address
- * without a page is counted for the network, and a network over the unknown-address limit gets "none"
- * for every slug (src/server/scan/unknown-slugs.ts).
+ * without a page is counted for the network. A network over the unknown-address limit gets "check"
+ * (the robot check) for every slug, unless this visit has the page marker a card scan or a passed
+ * check set for this slug (src/server/scan/unknown-slugs.ts).
  */
-export const visitorPage = cache(async (slug: string): Promise<PublicPage> => {
+export const visitorPage = cache(async (slug: string): Promise<PublicPage | { state: "check" }> => {
   const ip = clientIp(new Headers(await headers()));
-  if (await pageLookupsBlocked(ip)) return { state: "none" };
+  if (await pageLookupsBlocked(ip, slug, (await cookies()).get(PAGE_COOKIE)?.value)) return { state: "check" };
   const page = await publicPage(slug);
   if (page.state === "none") await noteUnknownSlug(ip);
   return page;

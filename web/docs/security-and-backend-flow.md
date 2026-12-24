@@ -127,8 +127,12 @@ permanent QR-to-account binding enforced by a database trigger.
     There is no switch to hide the number (open question). The starter page has no separate call button any more.
   - **Guessed addresses.** Slugs come from business names, so a script could try names or plates to collect numbers.
     `/p/{slug}`, `/go/{slug}/{linkId}` and `POST /api/alerts/{slug}` count addresses without a live page per network
-    (`LIMITS.pages`, `src/server/scan/unknown-slugs.ts`); after 60 in 10 minutes all three answer as for an unknown
-    page, real pages included, until the window ends.
+    (`LIMITS.pages`, `src/server/scan/unknown-slugs.ts`). After 60 in 10 minutes, until the window ends, that
+    network needs a page marker for each address: `/p` shows a Turnstile check for every slug, real or not, and `/go`
+    and alerts answer 404. **Card scans are exempt**: `/q`, `/t` and `/setup/{id}/open` set the marker (HMAC of the
+    slug, the network and an expiry, 1 hour, cookies scoped to `/p/{slug}`, `/go/{slug}` and `/api/alerts/{slug}`)
+    on their redirect, so a QR scan or NFC tap opens the page, its buttons and its alerts on any network. A passed
+    check (`POST /api/pages/verify`) sets the marker for that one slug and leaves the counter as it is.
   - **Alerts by email.** One-tap alerts go to `POST /api/alerts/{slug}`: 3 per car per network per 10 minutes,
     Turnstile from the 2nd alert, 30 per car per day; only an IP HMAC is stored. Each alert is emailed to the owner's
     sign-in address (`src/server/alerts/delivery.ts`, email kind `vehicle_alert`) on the same encrypted queue and
@@ -205,6 +209,7 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
 | `components/editor/ai-builder.tsx` | `POST /api/me/ai-prefill` |
 | `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}` |
+| `/p/{slug}` page | server component on `public_profile_by_slug`; `POST /api/pages/verify` for the robot check |
 | `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|reissue-codes\|export, codes, codes/{publicId}/release\|replace, businesses, audit, sales/recent, step-up}`, `POST /api/staff/sell` |
 | `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |
 | `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |

@@ -54,8 +54,9 @@ export default async function SetupPage({ params }: PageProps<"/setup/[id]">) {
     case "held":
       return notice("held");
     case "active":
-      // The slug comes from the database (never from the request), so this is not an open redirect.
-      if (state.published && state.slug) redirect(`/p/${state.slug}`);
+      // Through ./open/route.ts, which redirects to /p/{slug} (from the database, never from the
+      // request) with the page marker this page can't set.
+      if (state.published && state.slug) redirect(`/setup/${publicId}/open`);
       return notice("soon", state.business_name ?? undefined);
     case "retired":
       return notice("retired");

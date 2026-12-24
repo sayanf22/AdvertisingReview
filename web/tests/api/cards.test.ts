@@ -271,7 +271,10 @@ describe("cards: /q and /t scans", () => {
     expect(res.status).toBe(302);
     expect(res.location).toBe(`${appUrl()}/p/${profile.slug}`);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(res.headers.get("set-cookie")).toBe("dtt_src=qr; Path=/api/events; Max-Age=60; SameSite=Lax; HttpOnly");
+    const [source, ...marks] = res.headers.getSetCookie();
+    expect(source).toBe("dtt_src=qr; Path=/api/events; Max-Age=60; SameSite=Lax; HttpOnly");
+    // The page marker that lets this scan past the unknown page address limit (tracking.test.ts).
+    expect(marks.map((c) => /^dtt_pg=[^;]+; Path=([^;]+);/.exec(c)?.[1])).toEqual([`/p/${profile.slug}`, `/go/${profile.slug}`, `/api/alerts/${profile.slug}`]);
     // Typed forms resolve to the same card; NFC parameters are ignored.
     expect((await scan(`/q/${formatId(user.publicId).toLowerCase()}`)).location).toBe(`${appUrl()}/p/${profile.slug}`);
     const tap = await scan(`/t/${user.publicId}?picc_data=00&cmac=11`);

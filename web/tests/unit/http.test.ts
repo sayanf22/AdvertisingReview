@@ -105,6 +105,35 @@ describe("clientIp", () => {
   });
 });
 
+describe("page marker (src/server/scan/unknown-slugs.ts)", () => {
+  const value = (line: string) => /^dtt_pg=([^;]+);/.exec(line)![1]!;
+
+  it("is valid for its slug and network until it expires, and for nothing else", async () => {
+    const { hasPageMarker, pageMarkers } = await import("@/server/scan/unknown-slugs");
+    const now = Date.now();
+    const lines = pageMarkers("mehra-sweets", "203.0.113.9", now);
+    expect(lines.map((l) => /Path=([^;]+)/.exec(l)?.[1])).toEqual(["/p/mehra-sweets", "/go/mehra-sweets", "/api/alerts/mehra-sweets"]);
+    for (const line of lines) expect(line).toMatch(/^dtt_pg=\d+-[A-Za-z0-9_-]{43}; Path=[^;]+; Max-Age=3600; SameSite=Lax; HttpOnly$/);
+    const marker = value(lines[0]!);
+    expect(hasPageMarker(marker, "mehra-sweets", "203.0.113.9", now)).toBe(true);
+    expect(hasPageMarker(marker, "mehra-sweets", "203.0.113.9", now + 3599_000)).toBe(true);
+    expect(hasPageMarker(marker, "mehra-sweets", "203.0.113.9", now + 3601_000)).toBe(false);
+    expect(hasPageMarker(marker, "mehra-sweets-2", "203.0.113.9", now)).toBe(false);
+    expect(hasPageMarker(marker, "mehra-sweets", "203.0.113.10", now)).toBe(false);
+    expect(hasPageMarker(marker, "mehra-sweets", "2001:db8::/64", now)).toBe(false);
+    // A longer expiry with the old signature, a forged signature, or nothing at all.
+    const [, expires, mac] = /^(\d+)-(.+)$/.exec(marker)!;
+    expect(hasPageMarker(`${Number(expires) + 86400}-${mac}`, "mehra-sweets", "203.0.113.9", now)).toBe(false);
+    expect(hasPageMarker(`${expires}-${"A".repeat(43)}`, "mehra-sweets", "203.0.113.9", now)).toBe(false);
+    for (const bad of [null, undefined, "", "x", `${expires}-${mac}x`]) expect(hasPageMarker(bad, "mehra-sweets", "203.0.113.9", now)).toBe(false);
+  });
+
+  it("refuses a slug that could change the cookie's attributes", async () => {
+    const { pageMarkers } = await import("@/server/scan/unknown-slugs");
+    for (const slug of ["a; Domain=evil.example", "A", "a/b", "", "x".repeat(61)]) expect(() => pageMarkers(slug, "203.0.113.9")).toThrow();
+  });
+});
+
 describe("responses", () => {
   it("tooMany sets 429, Retry-After and a plain message", async () => {
     const { tooMany } = await import("@/server/http/response");

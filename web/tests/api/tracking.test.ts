@@ -9,7 +9,8 @@ import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
 import { alertEvents, dailySalts, dailyStats, emailSuppressions, linkEvents, scanEvents, users } from "@/server/db/schema";
 import { LIMITS } from "@/server/limits";
-import { scan } from "../support/cards";
+import { PAGE_COOKIE } from "@/server/scan/unknown-slugs";
+import { makeCard, scan } from "../support/cards";
 import { Client, freshIp } from "../support/http";
 import { expectNoMail, waitForMail } from "../support/mailbox";
 import { BROWSER_UA, onboard, pageUser, publish, publishedPage, saveDraft, visit, WHATSAPP_UA } from "../support/pages";
@@ -318,47 +319,157 @@ describe("Gaadi Hatao page: owner details and Call driver", () => {
 });
 
 describe("unknown page addresses (slugs can be guessed, Gaadi Hatao pages show the owner's number)", () => {
-  it("after 60 unknown addresses from one network in 10 minutes, /p, /go and alerts answer as unknown there, real pages too", async () => {
+  const PHONE = "+919812345678";
+  const go = (slug: string, client: Client, cookie?: string) =>
+    fetch(`${client.base}/go/${slug}/l1`, { redirect: "manual", headers: { "x-real-ip": client.ip, "user-agent": BROWSER_UA, ...(cookie ? { cookie } : {}) } });
+  const alert = (slug: string, client: Client) => client.post(`/api/alerts/${slug}`, { message: 0 });
+  const alertsFor = (userId: string) => withSystem((tx) => tx.select().from(alertEvents).where(eq(alertEvents.userId, userId)));
+  const scans = async (userId: string) => (await views(userId, "qr")) + (await views(userId, "nfc"));
+
+  async function carPage() {
     const car = await pageUser();
-    await withSystem((tx) => tx.update(users).set({ phone: "+919812345678" }).where(eq(users.id, car.user.id)));
+    await withSystem((tx) => tx.update(users).set({ phone: PHONE }).where(eq(users.id, car.user.id)));
     await onboard(car, "vehicle");
     expect((await publish(car)).status).toBe(200);
-    const shop = await publishedPage("business", { links: LINKS });
+    return car;
+  }
 
-    const ip = freshIp();
+  /** 60 unknown addresses from `ip`, spread over /p, /go and alerts, which count together. */
+  async function tripLimit(ip: string) {
     const v = new Client(ip);
-    const go = (slug: string, client: Client) => fetch(`${client.base}/go/${slug}/l1`, { redirect: "manual", headers: { "x-real-ip": client.ip, "user-agent": BROWSER_UA } });
-    const alert = (slug: string, client: Client) => client.post(`/api/alerts/${slug}`, { message: 0 });
-
-    // Real pages answer as usual and don't count.
-    const before = await visit(car.slug, undefined, ip);
-    expect(before.status).toBe(200);
-    expect(before.html).toContain("+919812345678");
-    expect((await go(shop.slug, v)).status).toBe(302);
-
-    // Unknown addresses on the three entry points count together.
-    const limit = LIMITS.pages.unknownSlugsPerIp.points;
-    for (let i = 0; i < limit; i++) {
+    for (let i = 0; i < LIMITS.pages.unknownSlugsPerIp.points; i++) {
       const slug = `no-such-car-${i}-${randomBytes(3).toString("hex")}`;
       const status = i % 3 === 0 ? (await visit(slug, undefined, ip)).status : i % 3 === 1 ? (await go(slug, v)).status : (await alert(slug, v)).status;
       expect(status, `${i}: ${slug}`).toBe(404);
     }
+  }
 
-    // Now every address is unknown for this network: the owner's name and number are not sent.
-    const blocked = await visit(car.slug, undefined, ip);
-    expect(blocked.status).toBe(404);
-    expect(blocked.html).toMatch(/This page isn(&#x27;|')t available\./);
-    expect(blocked.html).not.toContain("+919812345678");
-    expect(blocked.html).not.toContain(car.user.name);
+  /** The page markers a response sets: the Set-Cookie lines, their paths, and a Cookie header sending one back. */
+  function markers(headers: Headers) {
+    const lines = headers.getSetCookie().filter((c) => c.startsWith(`${PAGE_COOKIE}=`));
+    return { lines, paths: lines.map((l) => /Path=([^;]+)/.exec(l)?.[1]), cookie: lines[0]?.split(";")[0] ?? "" };
+  }
+  const pathsFor = (slug: string) => [`/p/${slug}`, `/go/${slug}`, `/api/alerts/${slug}`];
+
+  it("after 60 unknown addresses from one network in 10 minutes, shared links there need the robot check: /p shows it, /go and alerts answer as unknown", async () => {
+    const car = await carPage();
+    const shop = await publishedPage("business", { links: LINKS });
+    const ip = freshIp();
+    const v = new Client(ip);
+
+    // Real pages answer as usual and don't count.
+    const before = await visit(car.slug, undefined, ip);
+    expect(before.status).toBe(200);
+    expect(before.html).toContain(PHONE);
+    expect((await go(shop.slug, v)).status).toBe(302);
+
+    await tripLimit(ip);
+
+    // Every address now gets the same robot check, real or not: the owner's name and number are not sent.
+    for (const slug of [car.slug, `no-such-car-${randomBytes(3).toString("hex")}`]) {
+      const blocked = await visit(slug, undefined, ip);
+      expect(blocked.status, slug).toBe(200);
+      expect(blocked.html, slug).toContain("Quick check");
+      expect(blocked.html, slug).toContain("Many page addresses were opened from this network.");
+      expect(blocked.html, slug).not.toContain(PHONE);
+      expect(blocked.html, slug).not.toContain(car.user.name);
+    }
     expect((await go(shop.slug, v)).status).toBe(404);
     expect((await alert(car.slug, v)).status).toBe(404);
-    expect(await withSystem((tx) => tx.select().from(alertEvents).where(eq(alertEvents.userId, car.user.id)))).toHaveLength(0);
+    expect(await alertsFor(car.user.id)).toHaveLength(0);
+    // A forged marker doesn't help.
+    const forged = `${PAGE_COOKIE}=${Math.floor(Date.now() / 1000) + 600}-${"A".repeat(43)}`;
+    expect((await visit(car.slug, undefined, ip, forged)).html).toContain("Quick check");
+    expect((await go(shop.slug, v, forged)).status).toBe(404);
+
+    // Passing the check opens that one address for this browser: the page and its alerts.
+    const browser = new Client(ip);
+    expect((await browser.post("/api/pages/verify", { slug: car.slug, turnstileToken: "fail-x" })).status).toBe(400);
+    expect((await browser.post("/api/pages/verify", { slug: "Not/A/Slug", turnstileToken: "ok" })).status).toBe(400);
+    expect((await browser.post("/api/pages/verify", { slug: car.slug, turnstileToken: "ok" }, { origin: "https://evil.example" })).status).toBe(403);
+    const passed = await browser.post("/api/pages/verify", { slug: car.slug, turnstileToken: "ok" });
+    expect(passed.status).toBe(200);
+    expect(passed.body).toEqual({ ok: true });
+    const mark = markers(passed.headers);
+    expect(mark.paths).toEqual(pathsFor(car.slug));
+    const page = await visit(car.slug, undefined, ip, mark.cookie);
+    expect(page.status).toBe(200);
+    expect(page.html).toContain(PHONE);
+    expect((await alert(car.slug, browser)).status).toBe(200);
+    expect(await alertsFor(car.user.id)).toHaveLength(1);
+    // The same answer for an address without a page, which then still answers 404 and still counts.
+    const ghost = `no-such-car-${randomBytes(3).toString("hex")}`;
+    const ghostPass = await new Client(ip).post("/api/pages/verify", { slug: ghost, turnstileToken: "ok" });
+    expect(ghostPass.status).toBe(200);
+    expect(ghostPass.body).toEqual({ ok: true });
+    expect((await visit(ghost, undefined, ip, markers(ghostPass.headers).cookie)).status).toBe(404);
+    // A marker opens only its own address.
+    expect((await visit(shop.slug, undefined, ip, mark.cookie)).html).toContain("Quick check");
+    expect((await go(shop.slug, v, mark.cookie)).status).toBe(404);
 
     // Other networks are not affected.
     const other = new Client();
     expect((await visit(car.slug)).status).toBe(200);
     expect((await go(shop.slug, other)).status).toBe(302);
     expect((await alert(car.slug, other)).status).toBe(200);
+  });
+
+  it("a card scan opens its page, its links and its alerts on a network over the limit", async () => {
+    const car = await carPage();
+    const shop = await publishedPage("business", { links: LINKS });
+    const ip = freshIp();
+    await tripLimit(ip);
+    expect((await visit(car.slug, undefined, ip)).html).toContain("Quick check");
+
+    // QR scan of the car: /q answers 302 /p/{slug} with the page marker for that page.
+    const scanned = await scan(`/q/${car.user.publicId}`, { ip });
+    expect(scanned.status).toBe(302);
+    expect(new URL(scanned.location!).pathname).toBe(`/p/${car.slug}`);
+    const mark = markers(scanned.headers);
+    expect(mark.paths).toEqual(pathsFor(car.slug));
+    for (const line of mark.lines) expect(line).toMatch(/^dtt_pg=\d+-[A-Za-z0-9_-]{43}; Path=[^;]+; Max-Age=3600; SameSite=Lax; HttpOnly$/);
+    const page = await visit(car.slug, undefined, ip, mark.cookie);
+    expect(page.status).toBe(200);
+    expect(page.html).toContain(PHONE);
+    expect(page.html).toContain("Call driver");
+    const driver = new Client(ip);
+    driver.cookies.set(PAGE_COOKIE, mark.cookie.slice(PAGE_COOKIE.length + 1));
+    expect((await alert(car.slug, driver)).status).toBe(200);
+    expect(await alertsFor(car.user.id)).toHaveLength(1);
+
+    // NFC tap of the shop: its page and its https button work; the car's marker doesn't open the shop.
+    const tapped = await scan(`/t/${shop.user.publicId}`, { ip });
+    expect(new URL(tapped.location!).pathname).toBe(`/p/${shop.slug}`);
+    const shopMark = markers(tapped.headers);
+    expect(shopMark.paths).toEqual(pathsFor(shop.slug));
+    expect((await visit(shop.slug, undefined, ip, shopMark.cookie)).status).toBe(200);
+    const v = new Client(ip);
+    const link = await go(shop.slug, v, shopMark.cookie);
+    expect(link.status).toBe(302);
+    expect(link.headers.get("location")).toBe("https://shop.example/menu");
+    expect((await go(shop.slug, v, mark.cookie)).status).toBe(404);
+
+    // /setup of a card with a published page hands over to /setup/{id}/open, which redirects to the
+    // page with the marker and counts no scan (the scan was counted by /q or /t, or there was none).
+    const counted = await scans(shop.user.id);
+    const setup = await fetch(`${v.base}/setup/${shop.user.publicId}`, { redirect: "manual", headers: { "x-real-ip": ip, "user-agent": BROWSER_UA } });
+    expect(setup.status).toBe(307);
+    expect(new URL(setup.headers.get("location")!, v.base).pathname).toBe(`/setup/${shop.user.publicId}/open`);
+    const open = await scan(`/setup/${shop.user.publicId}/open`, { ip });
+    expect(open.status).toBe(302);
+    expect(new URL(open.location!).pathname).toBe(`/p/${shop.slug}`);
+    expect(open.headers.get("cache-control")).toBe("no-store");
+    const openMark = markers(open.headers);
+    expect(openMark.paths).toEqual(pathsFor(shop.slug));
+    expect(open.headers.getSetCookie().some((c) => c.startsWith("dtt_src="))).toBe(false);
+    expect((await visit(shop.slug, undefined, ip, openMark.cookie)).status).toBe(200);
+    expect(await scans(shop.user.id)).toBe(counted);
+    // Anything else on /setup/{id}/open goes back to /setup/{id}, like /q.
+    const stock = await makeCard("in_stock");
+    const back = await scan(`/setup/${stock.publicId}/open`, { ip });
+    expect(back.status).toBe(302);
+    expect(new URL(back.location!).pathname).toBe(`/setup/${stock.publicId}`);
+    expect((await scan("/setup/abc/open", { ip })).status).toBe(404);
   });
 });
 

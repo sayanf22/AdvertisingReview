@@ -422,7 +422,7 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 | 17 | Scammer | Rewrites an NFC tag to a scam link | Tags permanently locked after writing; optional NTAG 424 DNA. |
 | 18 | Attacker | Clones an NFC tag | A clone points to the same real page (harmless). With NTAG 424 DNA, clones fail verification. |
 | 19 | Attacker | Inflates scan or click counts | Server-side counting with bot/prefetch filtering, per-IP caps, unique-visitor counts (section 10). |
-| 20 | Attacker | Floods the server (DoS) | Nginx `limit_req`/`limit_conn`, cached public pages, small redirect handlers; optional free Cloudflare proxy in front of the VPS. |
+| 20 | Attacker | Floods the server (DoS) | Nginx `limit_req`/`limit_conn`, cached public pages, small redirect handlers. The Cloudflare proxy is not supported by the shipped Nginx config (DNS records stay "DNS only"); see section 13. |
 | 21 | Attacker | Uploads a malicious image | Type sniffing, 2 MB cap, re-encode with `sharp` (strips metadata), random names, served with `nosniff`. |
 | 22 | Attacker | SSRF through the AI builder | Fetch on the server only, HTTPS only, block private IP ranges after DNS resolution, size and time limits. |
 | 23 | Harasser | Spams a car owner via Gaadi Hatao | 3 alerts per QR per IP per 10 min, 30 per QR per day, Turnstile after the first; owner's number never sent to the browser. |
@@ -619,8 +619,11 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
   copied off the server with rclone; monthly restore test into a scratch database.
 - **Libraries**: Drizzle ORM, Better Auth (email and password, two-factor, passkey; no admin or HIBP plugin, section 0),
   `@node-rs/argon2`, `rate-limiter-flexible`, zod, sharp, pg-boss, Resend (email), `qrcode` + pdf-lib for the print file.
-- **Edge**: Nginx with TLS (Let's Encrypt, auto-renew), HTTP/2, `limit_req` zones, real-IP handling, gzip/brotli. Optional
-  free Cloudflare proxy for DDoS absorption.
+- **Edge**: Nginx with TLS (Let's Encrypt, auto-renew), HTTP/2, `limit_req` zones, real-IP handling, gzip/brotli. The client IP is
+  `$remote_addr`, so the free Cloudflare proxy is **not supported** as shipped: keep the DNS records "DNS only" (grey
+  cloud), otherwise every visitor shares a Cloudflare edge IP and all per-IP limits are shared. Using the proxy later
+  needs the commented `set_real_ip_from <Cloudflare ranges>; real_ip_header CF-Connecting-IP;` block in
+  `deploy/nginx/designtotap.conf`, 80/443 open only to Cloudflare's ranges, and SSL mode Full (strict).
 - **Headers**: HSTS, nonce-based CSP, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`,
   `Permissions-Policy` (baseline already in `next.config.ts`).
 - **VPS**: UFW (22 with keys only, 80, 443), `fail2ban` for SSH, unattended security upgrades, SSH password login off,

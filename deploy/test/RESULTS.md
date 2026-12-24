@@ -2,7 +2,8 @@
 
 Date: 24 December 2026 (UTC), re-run after the December 2026 security review (runtime floors for Node.js and the
 Nginx package, `ssl_early_data off`, the image optimizer off, `base-uri 'none'` and an API CSP, the certificate
-expiry alert, `web/.npmrc`). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test (`release-a`): `6092796`;
+expiry alert, `web/.npmrc`) and its fix that keeps card scans working past the unknown page address limit.
+Host: Windows 11 + Docker Desktop 29.8.1. Commit under test (`release-a`): `18b1bed`;
 `release-b` is an empty child commit made in a temporary clone for the release/rollback test. The deploy scripts
 under test are the ones in this folder's parent (`deploy/`).
 
@@ -12,9 +13,9 @@ Command:
 powershell -File deploy/test/run.ps1          # exit code 0
 ```
 
-Result: **131 passed, 0 failed** (8.7 min). The run before it, on `0e65cb3`, passed 128 and failed the 3
-certificate-expiry checks: `kill-restart` had used up systemd's start limit for the uptime unit, so the check now
-clears it first (`6092796`). The earlier run on `5011930` passed 116 of 116. Raw output: `deploy/test/out/`
+Result: **131 passed, 0 failed** (5.5 min; on `6092796` also 131 of 131, 8.7 min). The run on `0e65cb3` passed
+128 and failed the 3 certificate-expiry checks: `kill-restart` had used up systemd's start limit for the uptime unit,
+so the check now clears it first (`6092796`). The earlier run on `5011930` passed 116 of 116. Raw output: `deploy/test/out/`
 (git-ignored): `results.txt`, one log per step, `zap-report.{html,json,md}`, `npm-audit.json`.
 
 ## What runs

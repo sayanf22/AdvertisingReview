@@ -101,9 +101,22 @@ cd ~/designtotap
 sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh
 ```
 
-*Private repository:* either copy the scripts from your laptop instead of cloning
-(`scp -r deploy deploy@<VPS IPv4>:~/designtotap/` and run the same `sudo ... bash ./deploy/setup-server.sh` line from `~/designtotap`), or clone
-with a GitHub fine-grained token that can only read this repository.
+*Private repository:* either copy the scripts from your laptop instead of cloning, or clone with a GitHub
+fine-grained token that can only read this repository. To copy, run the first two lines on your laptop from the
+repository folder (the one that contains `deploy`). The `mkdir` matters: without it `scp` either fails or puts the
+files in the wrong folder.
+
+```bash
+ssh deploy@<VPS IPv4> mkdir -p designtotap
+scp -r deploy deploy@<VPS IPv4>:~/designtotap/
+```
+
+Then, on the VPS as `deploy`:
+
+```bash
+cd ~/designtotap
+sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh
+```
 
 It takes about 5 minutes and is safe to run again (it keeps existing secrets, passwords and certificates). It:
 

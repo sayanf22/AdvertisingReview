@@ -73,10 +73,26 @@ describe("clientIp", () => {
     const { clientIp } = await import("@/server/http/ip");
     expect(clientIp(new Headers({ "x-real-ip": "203.0.113.9" }))).toBe("203.0.113.9");
     expect(clientIp(new Headers({ "x-real-ip": "::ffff:203.0.113.9" }))).toBe("203.0.113.9");
-    expect(clientIp(new Headers({ "x-real-ip": "2001:db8::1" }))).toBe("2001:db8::1");
     expect(clientIp(new Headers({ "x-forwarded-for": "203.0.113.9" }))).toBe("direct");
     expect(clientIp(new Headers({ "x-real-ip": "127.1" }))).toBe("direct");
     expect(clientIp(new Headers({ "x-real-ip": "not an ip" }))).toBe("direct");
+  });
+
+  it("keys IPv6 clients on their /64, so rotating addresses inside it gives no new bucket", async () => {
+    const { clientIp } = await import("@/server/http/ip");
+    const key = (ip: string) => clientIp(new Headers({ "x-real-ip": ip }));
+    expect(key("2001:db8::1")).toBe("2001:db8::/64");
+    // Every address of one /64, in any spelling, is the same client.
+    for (const ip of ["2001:db8:0:0:ffff:ffff:ffff:ffff", "2001:DB8::abcd:1234", "2001:0db8:0000:0000:0001:0002:0003:0004"]) {
+      expect(key(ip)).toBe("2001:db8::/64");
+    }
+    expect(key("2405:201:abcd:1234:5a1b:2c3d:4e5f:6071")).toBe("2405:201:abcd:1234::/64");
+    expect(key("2405:201:abcd:1234::9")).toBe("2405:201:abcd:1234::/64");
+    // The next /64 is another client.
+    expect(key("2405:201:abcd:1235::9")).toBe("2405:201:abcd:1235::/64");
+    // IPv4 stays per address, also when it arrives IPv4-mapped.
+    expect(key("203.0.113.9")).not.toBe(key("203.0.113.10"));
+    expect(key("::ffff:203.0.113.10")).toBe("203.0.113.10");
   });
 
   it("trusts no header without TRUST_PROXY", async () => {
@@ -144,6 +160,7 @@ describe("limits", () => {
     expect(LIMITS.ownerLogin.failuresPerIp).toEqual({ points: 5, duration: 900 });
     expect(LIMITS.ownerLogin.failuresPerAccount).toEqual({ points: 10, duration: 3600 });
     expect(LIMITS.ownerLogin.lockSeconds).toBe(3600);
+    expect(LIMITS.ownerLogin.twoFactorPerAccount).toEqual({ points: 10, duration: 3600 });
     expect(LIMITS.scan.unknownIdsSoft).toEqual({ points: 20, duration: 600 });
     expect(LIMITS.profileSavePerMinute.points).toBe(60);
     expect(LIMITS.imageUpload.perHour.points).toBe(20);

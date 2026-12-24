@@ -39,7 +39,9 @@ export async function verifyTurnstile(token: unknown, opts: { ip: string; action
   if (typeof token !== "string" || token.length === 0 || token.length > MAX_TOKEN) return false;
   const cfg = config();
   const body: Record<string, string> = { secret: cfg.TURNSTILE_SECRET, response: token, idempotency_key: randomUUID() };
-  if (opts.ip !== DIRECT) body.remoteip = opts.ip;
+  // remoteip is optional for siteverify. An IPv6 client's key is its /64 network, not its address, so
+  // only a single IPv4 address is sent.
+  if (opts.ip !== DIRECT && !opts.ip.includes("/")) body.remoteip = opts.ip;
 
   let data: Siteverify;
   try {

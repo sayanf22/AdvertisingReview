@@ -61,7 +61,7 @@ On Windows PowerShell, pass project flags as `npx vitest run --project api` (npm
 | QR Menu (view only) | Classic menu, Bistro, Café cards, Street food | Header, Menu (photos of the menu by default, or dishes with photos), Note, Buttons |
 | Personal | Minimal, Midnight, Studio, Glow | Header, Save contact, About, Buttons |
 | Business | Classic, Bold grid, Gallery, Glow | Header, Photos, Buttons, About |
-| Gaadi Hatao (car, Hinglish) | Road sign, Clean, Number plate, Night | Plate, One-tap alerts, Call/WhatsApp owner |
+| Gaadi Hatao (car, Hinglish) | Road sign, Clean, Number plate, Night | Header (plate, car model, owner's name and number with a Call driver button), Alerts (one-tap, emailed to the owner), Buttons, Note |
 
 Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 

@@ -15,7 +15,9 @@ powershell -File deploy/test/run.ps1          # exit code 0
 
 Result: **131 passed, 0 failed** (5.5 min; on `6092796` also 131 of 131, 8.7 min). The run on `0e65cb3` passed
 128 and failed the 3 certificate-expiry checks: `kill-restart` had used up systemd's start limit for the uptime unit,
-so the check now clears it first (`6092796`). The earlier run on `5011930` passed 116 of 116. Raw output: `deploy/test/out/`
+so the check now clears it first (`6092796`). The earlier run on `5011930` passed 116 of 116. Final re-run on 25 December
+2026 with `release-a` = `c80a68b` (only this file changed after `18b1bed`): 131 passed, 0 failed (9.3 min), ZAP baseline
+no high-risk alert (the same 10 alert types), `npm audit --omit=dev` 0 critical, 0 high, 8 moderate. Raw output: `deploy/test/out/`
 (git-ignored): `results.txt`, one log per step, `zap-report.{html,json,md}`, `npm-audit.json`.
 
 ## What runs

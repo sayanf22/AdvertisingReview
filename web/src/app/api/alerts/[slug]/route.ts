@@ -11,7 +11,9 @@ import { TURNSTILE_REQUIRED } from "@/server/turnstile";
  *   message         index into the page's vehicle.messages (0-5)
  *   turnstileToken  required from the 2nd alert per car and network (action "vehicle_alert")
  *
- *   200 {ok: true}                           recorded (delivery to the owner is not set up yet: counted only)
+ *   200 {ok: true, delivered}                recorded; delivered = the alert email to the owner is queued
+ *                                            (false: address bounced, daily alert email budget used, or
+ *                                            queue error; the page then suggests calling the driver)
  *   400 {code: "turnstile_required", error}  send again with a fresh Turnstile token
  *   400 {error}                              no such message
  *   404                                      no live Gaadi Hatao page at this address
@@ -29,7 +31,7 @@ export const POST = route<Ctx>(async (req, ctx) => {
   const result = await sendAlert(slug, input, clientIp(req));
   switch (result.kind) {
     case "ok":
-      return json({ ok: true });
+      return json({ ok: true, delivered: result.delivered });
     case "not_found":
       return notFound();
     case "bad_message":

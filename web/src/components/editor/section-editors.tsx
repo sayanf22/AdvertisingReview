@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea, inputClass } from "@/components/ui/field";
 import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
+import { phoneAllowed } from "@/lib/link-href";
 import type { LinkKind, MenuCategory, MenuMode, Profile, ProfileLink, SectionId, SectionSettings } from "@/lib/types";
 
 type P = { profile: Profile; update: (p: Partial<Profile>) => void };
@@ -72,6 +73,9 @@ export function HeaderEditor({ profile, update }: P) {
   const [fileError, setFileError] = useState("");
   const { s, set } = useSection(profile, update, "header");
   const vehicle = profile.kind === "vehicle";
+  const phone = profile.vehicle?.phone ?? "";
+  // The server refuses the draft with any other number; say which field before that happens.
+  const phoneOk = !phone || phoneAllowed(phone);
 
   const onFile = async (file?: File) => {
     setFileError("");
@@ -133,6 +137,27 @@ export function HeaderEditor({ profile, update }: P) {
             </Field>
             <Field label="Car model" htmlFor={`${id}-md`}>
               <Input id={`${id}-md`} value={profile.vehicle?.model ?? ""} maxLength={40} onChange={(e) => update({ vehicle: { ...profile.vehicle!, model: e.target.value } })} />
+            </Field>
+            <Field label="Owner name" htmlFor={`${id}-on`} hint="Shown on your page">
+              <Input
+                id={`${id}-on`}
+                value={profile.vehicle?.owner ?? ""}
+                maxLength={60}
+                autoComplete="name"
+                onChange={(e) => update({ vehicle: { ...profile.vehicle!, owner: e.target.value } })}
+              />
+            </Field>
+            <Field label="Phone" htmlFor={`${id}-ph`} hint={phoneOk ? "Shown with a Call driver button" : "Check the number"}>
+              <Input
+                id={`${id}-ph`}
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={profile.vehicle?.phone ?? ""}
+                maxLength={20}
+                aria-invalid={!phoneOk}
+                onChange={(e) => update({ vehicle: { ...profile.vehicle!, phone: e.target.value } })}
+              />
             </Field>
           </>
         ) : (
@@ -610,7 +635,7 @@ export function VehicleEditor({ profile, update }: P) {
   const setMsgs = (messages: string[]) => update({ vehicle: { ...v, messages } });
   return (
     <div className="space-y-5">
-      <p className="text-sm text-slate">Messages people can send you with one tap. Your phone number is never shown.</p>
+      <p className="text-sm text-slate">Messages people can send you with one tap. Each alert is emailed to your sign-in email.</p>
       <ul className="space-y-2">
         {v.messages.map((msg, i) => (
           <li key={i} className="flex items-center gap-2">

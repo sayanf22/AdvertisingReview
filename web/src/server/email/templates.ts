@@ -1,4 +1,5 @@
 import { brand } from "@/lib/brand";
+import { LIMITS } from "../limits";
 
 /**
  * Transactional email texts (plain text + minimal HTML). Values are escaped in the HTML part.
@@ -23,6 +24,12 @@ export type EmailData = {
   owner_new_device: { time: string; device: string; ipHint: string };
   /** Resend quota used up; sent once sending works again (the pause itself shows in the console). */
   owner_email_paused: { scope: "daily" | "monthly"; until: string };
+  /**
+   * Gaadi Hatao alert to the car owner: one of the owner's own preset messages (visitors only pick an
+   * index), the plate, and when it was sent (ISO). Dropped by the worker when older than
+   * LIMITS.gaadiHatao.emailMaxAgeSeconds.
+   */
+  vehicle_alert: { message: string; plate: string; at: string; name?: string };
 };
 
 export type EmailKind = keyof EmailData;
@@ -38,6 +45,7 @@ export const EMAIL_KINDS = [
   "owner_circuit",
   "owner_new_device",
   "owner_email_paused",
+  "vehicle_alert",
 ] as const satisfies readonly EmailKind[];
 
 export type RenderedEmail = { subject: string; text: string; html: string };
@@ -62,6 +70,10 @@ function compose(subject: string, paragraphs: string[]): RenderedEmail {
 }
 
 const hello = (name?: string) => (name ? `Hi ${name},` : "Hi,");
+
+/** "24 Dec, 2:05 pm" in India time (the shop's time zone). */
+const indiaTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 
 export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): RenderedEmail {
   const d = data as EmailData[EmailKind] & Record<string, unknown>;
@@ -151,6 +163,17 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
         scope === "daily"
           ? "The free plan allows 100 emails a day. If this happens often, upgrade the Resend plan."
           : "The monthly limit was reached. Upgrade the Resend plan or turn on pay-as-you-go; until then emails try again every few hours.",
+      ]);
+    }
+    case "vehicle_alert": {
+      const { message, plate, at, name } = d as EmailData["vehicle_alert"];
+      const p = plate.trim();
+      return compose(`Gaadi Hatao alert for ${p || "your car"}`, [
+        hello(name),
+        `Someone at your car${p ? ` (${p})` : ""} sent this alert from your Gaadi Hatao page:`,
+        `"${message}"`,
+        `Sent at ${indiaTime(at)} (India time).`,
+        `Alerts are the messages you set on your page, at most ${LIMITS.gaadiHatao.perQrDay.points} a day for this car. If they keep coming and you don't know why, contact the shop.`,
       ]);
     }
     default:

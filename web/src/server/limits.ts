@@ -132,6 +132,15 @@ export const LIMITS = {
   gaadiHatao: {
     perQrAndIp: { points: 3, duration: 10 * MINUTE },
     perQrDay: { points: 30, duration: DAY },
+    /**
+     * Alert emails across all cars. Alerts go out through Resend like approval codes and reset links,
+     * and the free plan allows 100 emails a day in total, so alerts may use at most half of that.
+     * Over it, the alert is still counted and the visitor is told it was not sent. Raise it together
+     * with the Resend plan.
+     */
+    emailsPerDay: { points: 50, duration: DAY },
+    /** An alert email still waiting after this long (Resend quota pause, retries) is dropped, not sent late. */
+    emailMaxAgeSeconds: HOUR,
   },
   eventsPerIpHour: { points: 300, duration: HOUR },
 

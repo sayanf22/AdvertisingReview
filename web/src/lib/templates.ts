@@ -5,7 +5,7 @@ export const pageKinds: { id: ProfileKind; name: string; line: string; hint: str
   { id: "menu", name: "QR Menu", line: "View-only menu for restaurants", hint: "Dishes, prices, veg marks" },
   { id: "personal", name: "Personal", line: "Your digital card", hint: "Bio, links, save contact" },
   { id: "business", name: "Business", line: "A page for your shop", hint: "Links, photos, reviews" },
-  { id: "vehicle", name: "Gaadi Hatao", line: "Car contact sticker", hint: "Owner ko alert, number private" },
+  { id: "vehicle", name: "Gaadi Hatao", line: "Car contact sticker", hint: "Owner ko alert ya call" },
 ];
 
 export type Preset = {

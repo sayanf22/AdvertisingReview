@@ -93,11 +93,21 @@ export async function saveDraft(userId: string, input: unknown): Promise<ChangeR
   });
 }
 
-/** The first draft for a page type: the shared starter page with the chosen template (onboarding). */
-export function firstDraft(kind: ProfileKind, businessName: string, menuMode: MenuMode, presetId: string | undefined, slug: string): Profile | null {
+/**
+ * The first draft for a page type: the shared starter page with the chosen template (onboarding).
+ * Gaadi Hatao pages start with the account's name and phone as the owner details shown on the page.
+ */
+export function firstDraft(
+  kind: ProfileKind,
+  businessName: string,
+  menuMode: MenuMode,
+  presetId: string | undefined,
+  slug: string,
+  owner: { name?: string; phone?: string | null } = {},
+): Profile | null {
   const preset = presetId ? getPreset(presetId) : presetsFor(kind)[0];
   if (!preset || preset.kind !== kind) return null;
-  const page = applyPreset(starterProfile(kind, businessName, kind === "menu" ? menuMode : "pages"), preset);
+  const page = applyPreset(starterProfile(kind, businessName, kind === "menu" ? menuMode : "pages", owner), preset);
   // JSON round trip: drops undefined fields exactly like the stored jsonb will.
   return JSON.parse(JSON.stringify({ ...page, slug })) as Profile;
 }
@@ -105,12 +115,17 @@ export function firstDraft(kind: ProfileKind, businessName: string, menuMode: Me
 /** POST /api/me/onboarding: only while no page type is chosen. */
 export async function startPage(userId: string, input: { kind: ProfileKind; menuMode?: MenuMode; presetId?: string }): Promise<ChangeResult> {
   return withUser(userId, async (tx): Promise<ChangeResult> => {
-    const [user] = await tx.select({ kind: users.kind, businessName: users.businessName, name: users.name }).from(users).where(eq(users.id, userId)).for("update");
+    const [user] = await tx
+      .select({ kind: users.kind, businessName: users.businessName, name: users.name, phone: users.phone })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
     const row = await lockOwnProfile(tx, userId);
     if (!user || !row) return { kind: "not_found" };
     if (user.kind || row.kind) return { kind: "refused", status: 409, error: TEXT.kindSet };
 
-    const draft = firstDraft(input.kind, user.businessName ?? user.name, input.menuMode ?? "pages", input.presetId, row.slug);
+    const owner = { name: user.name, phone: user.phone };
+    const draft = firstDraft(input.kind, user.businessName ?? user.name, input.menuMode ?? "pages", input.presetId, row.slug, owner);
     if (!draft) return { kind: "refused", status: 400, error: TEXT.wrongPreset };
     if (!parseProfile(draft)) {
       // The starter pages are tested to validate (tests/unit/profile-schema.test.ts); this is a bug.

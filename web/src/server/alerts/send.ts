@@ -14,7 +14,9 @@ import { alertDelivery } from "./delivery";
  *   3 alerts per car per network per 10 minutes, then 429;
  *   Cloudflare Turnstile from the 2nd alert per car and network;
  *   30 alerts per car per day, then alerts for that car pause until the next day.
- * Only the alert index and an HMAC of the IP are stored; nothing about the sender.
+ * The alert is emailed to the owner (./delivery.ts); `delivered` says whether it was queued, so the
+ * visitor can be told to call instead. Only the alert index and an HMAC of the IP are stored; nothing
+ * about the sender, and the email carries only the owner's own preset text.
  */
 
 export const TEXT = {
@@ -26,7 +28,7 @@ const perCarAndIp = () => limiter("alert_qr_ip", LIMITS.gaadiHatao.perQrAndIp);
 const perCarDay = () => limiter("alert_qr_day", LIMITS.gaadiHatao.perQrDay);
 
 export type AlertResult =
-  | { kind: "ok" }
+  | { kind: "ok"; delivered: boolean }
   | { kind: "not_found" }
   | { kind: "bad_message" }
   | { kind: "turnstile" }
@@ -52,7 +54,7 @@ export async function sendAlert(slug: string, input: { message: number; turnstil
   const delivery = alertDelivery();
   let delivered = false;
   try {
-    delivered = await delivery.deliver({ profileId: page.profileId, userId: page.userId, qrId: page.qrId, message });
+    delivered = await delivery.deliver({ profileId: page.profileId, userId: page.userId, qrId: page.qrId, message, plate: page.profile.vehicle?.plate ?? "" });
   } catch (error) {
     log.error("alert delivery failed", { channel: delivery.name, error });
   }
@@ -66,5 +68,5 @@ export async function sendAlert(slug: string, input: { message: number; turnstil
       delivered,
     }),
   );
-  return { kind: "ok" };
+  return { kind: "ok", delivered };
 }

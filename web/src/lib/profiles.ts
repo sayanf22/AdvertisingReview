@@ -171,17 +171,17 @@ export const profiles: Profile[] = [
     name: "Gaadi Hatao",
     category: "White hatchback",
     tagline: "Gaadi block kar rahi hai? Owner ko alert karo.",
-    about: "Aapka aur owner ka number private rahega.",
+    about: "Alert bhejne par aapka number share nahi hota.",
     initials: "GH",
-    links: [
-      { id: "l1", kind: "phone", label: "Owner ko call karo", url: "#" },
-      { id: "l2", kind: "whatsapp", label: "Owner ko WhatsApp karo", url: "#" },
-    ],
+    // The owner's number is in the "Call driver" button (vehicle.phone), so no separate call button.
+    links: [{ id: "l2", kind: "whatsapp", label: "Owner ko WhatsApp karo", url: "#" }],
     gallery: [],
     vehicle: {
       plate: "TR 01 AB 1234",
       model: "White hatchback",
       messages: ["Aapki gaadi meri gaadi block kar rahi hai", "Gaadi ki lights on hain", "Gaadi ki window khuli hai", "No-parking mein khadi hai"],
+      owner: "Rakesh Kumar",
+      phone: "+91 98765 43210",
     },
   }),
 ];
@@ -193,13 +193,20 @@ export function getProfile(slug: string) {
 export const sampleFor = (kind: ProfileKind) => profiles.find((p) => p.kind === kind)!;
 
 /** First draft for a new user of the given type, prefilled with sample structure and their name. */
-/** `menuMode` only applies to QR Menu. New menus start empty so users add their own photos or dishes. */
-export function starterProfile(kind: ProfileKind, name = "", menuMode: "pages" | "dishes" = "pages"): Profile {
+/**
+ * `menuMode` only applies to QR Menu. New menus start empty so users add their own photos or dishes.
+ * Gaadi Hatao: the owner details shown on the page start as the account's name and phone (`owner`).
+ */
+export function starterProfile(kind: ProfileKind, name = "", menuMode: "pages" | "dishes" = "pages", owner: { name?: string; phone?: string | null } = {}): Profile {
   const base = structuredClone(sampleFor(kind));
   if (kind === "menu") {
     base.menuMode = menuMode;
     base.menuPages = [];
     base.menu = menuMode === "dishes" ? [{ id: "c1", title: "Dishes", items: [] }] : base.menu;
+  }
+  if (kind === "vehicle" && base.vehicle) {
+    // 60 = CAPS.ownerName (the sign-up cap); the account column itself allows longer names.
+    base.vehicle = { ...base.vehicle, owner: owner.name?.trim().slice(0, 60) ?? "", phone: owner.phone?.trim() ?? "" };
   }
   const title = kind === "vehicle" ? "Gaadi Hatao" : name;
   return {

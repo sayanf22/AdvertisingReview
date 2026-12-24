@@ -77,7 +77,7 @@ export type FixtureUser = {
  */
 export async function makeUserAccount(
   state: AccountState,
-  opts: { email?: string; password?: string; codeExpiresAt?: Date; codeTries?: number; approvalCode?: string } = {},
+  opts: { email?: string; password?: string; codeExpiresAt?: Date; codeTries?: number; approvalCode?: string; phone?: string } = {},
 ): Promise<FixtureUser> {
   const email = (opts.email ?? uniqueEmail(state)).toLowerCase();
   const password = opts.password ?? PASSWORD;
@@ -93,6 +93,7 @@ export async function makeUserAccount(
         name,
         email,
         businessName,
+        phone: opts.phone ?? null,
         role: "user",
         status: state === "pending" ? "pending" : state === "suspended" ? "suspended" : "approved",
         emailVerified: activated,

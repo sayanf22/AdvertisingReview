@@ -50,7 +50,10 @@ export function Onboarding() {
   const steps: { id: Step; label: string }[] = [{ id: "kind", label: "Page type" }, ...(kind === "menu" ? [{ id: "menu" as Step, label: "Menu style" }] : []), { id: "template", label: "Template" }];
   const at = steps.findIndex((s) => s.id === step);
 
-  const draft = useMemo(() => (kind ? starterProfile(kind, account.businessName, menuMode) : null), [kind, account.businessName, menuMode]);
+  const draft = useMemo(
+    () => (kind ? starterProfile(kind, account.businessName, menuMode, { name: account.ownerName, phone: account.phone }) : null),
+    [kind, account.businessName, account.ownerName, account.phone, menuMode],
+  );
 
   /** POST /api/me/onboarding: the server sets the page type and creates the first draft from the template. */
   const finish = async () => {

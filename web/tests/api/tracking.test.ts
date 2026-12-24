@@ -1,19 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { Analytics } from "@/lib/analytics";
+import { ALERT_EMAIL_BUDGET_KEY, alertEmailBudget } from "@/server/alerts/delivery";
 import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jobs";
 import { addDays, shopDay } from "@/server/analytics/time";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
-import { alertEvents, dailySalts, dailyStats, linkEvents, scanEvents } from "@/server/db/schema";
+import { alertEvents, dailySalts, dailyStats, emailSuppressions, linkEvents, scanEvents, users } from "@/server/db/schema";
+import { LIMITS } from "@/server/limits";
 import { scan } from "../support/cards";
 import { Client, freshIp } from "../support/http";
-import { BROWSER_UA, pageUser, publishedPage, WHATSAPP_UA } from "../support/pages";
+import { expectNoMail, waitForMail } from "../support/mailbox";
+import { BROWSER_UA, onboard, pageUser, publish, publishedPage, saveDraft, visit, WHATSAPP_UA } from "../support/pages";
 
 /**
  * Phase D, counting (plan section 10, D20, D28; section 15 row "WhatsApp preview / Sec-Purpose: prefetch
- * not counted"), Gaadi Hatao alert limits, and the analytics API with scripted counts.
+ * not counted"), Gaadi Hatao alert limits, alert emails and owner details, and the analytics API with
+ * scripted counts.
  */
 
 afterAll(async () => {
@@ -156,7 +160,14 @@ describe("GET /go/{slug}/{linkId}", () => {
 });
 
 describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
-  const alert = (client: Client, slug: string, body: Record<string, unknown>) => client.post<{ ok?: true; code?: string; error?: string }>(`/api/alerts/${slug}`, body);
+  const alert = (client: Client, slug: string, body: Record<string, unknown>) =>
+    client.post<{ ok?: true; delivered?: boolean; code?: string; error?: string }>(`/api/alerts/${slug}`, body);
+  const alertRows = (userId: string) => withSystem((tx) => tx.select().from(alertEvents).where(eq(alertEvents.userId, userId)));
+
+  // Alert emails across all cars share one daily budget; each test starts with it unused.
+  beforeEach(async () => {
+    await alertEmailBudget().delete(ALERT_EMAIL_BUDGET_KEY);
+  });
 
   it("needs Turnstile from the 2nd alert per network and allows 3 per 10 minutes", async () => {
     const page = await publishedPage("vehicle");
@@ -173,9 +184,44 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     expect(fourth.headers.get("retry-after")).toBeTruthy();
     expect((await alert(new Client(), page.slug, { message: 0 })).status).toBe(200);
 
-    const rows = await withSystem((tx) => tx.select().from(alertEvents).where(eq(alertEvents.userId, page.user.id)));
+    const rows = await alertRows(page.user.id);
     expect(rows.map((r) => r.messageIndex).sort()).toEqual([0, 0, 1, 2]);
-    expect(rows.every((r) => r.ipHash.length === 32 && r.delivered === false)).toBe(true);
+    expect(rows.every((r) => r.ipHash.length === 32 && r.delivered === true)).toBe(true);
+  });
+
+  it("emails the alert to the car owner's sign-in address; the visitor gets only ok and delivered", async () => {
+    const page = await publishedPage("vehicle");
+    const v = page.draft.vehicle!;
+    const after = Date.now();
+    const res = await alert(new Client(), page.slug, { message: 1 });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, delivered: true });
+
+    const mail = await waitForMail(page.user.email, "vehicle_alert", { after });
+    expect(mail.subject).toBe(`Gaadi Hatao alert for ${v.plate}`);
+    expect(mail.text).toContain(`Hi ${page.user.name},`);
+    expect(mail.text).toContain(`"${v.messages[1]}"`);
+    expect(mail.text).toMatch(/Sent at \d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2}\s?[ap]m \(India time\)\./i);
+    expect((await alertRows(page.user.id)).map((r) => r.delivered)).toEqual([true]);
+  });
+
+  it("tells the visitor when the alert could not be emailed: a bounced address, or the day's alert email budget is used", async () => {
+    const after = Date.now();
+    const bounced = await publishedPage("vehicle");
+    await withSystem((tx) => tx.insert(emailSuppressions).values({ email: bounced.user.email, reason: "bounce" }));
+    expect((await alert(new Client(), bounced.slug, { message: 0 })).body).toEqual({ ok: true, delivered: false });
+
+    const car = await publishedPage("vehicle");
+    await alertEmailBudget().penalty(ALERT_EMAIL_BUDGET_KEY, LIMITS.gaadiHatao.emailsPerDay.points);
+    const res = await alert(new Client(), car.slug, { message: 0 });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, delivered: false });
+
+    // Still counted for the owner's analytics, just not emailed.
+    expect((await alertRows(bounced.user.id)).map((r) => r.delivered)).toEqual([false]);
+    expect((await alertRows(car.user.id)).map((r) => r.delivered)).toEqual([false]);
+    await expectNoMail(car.user.email, "vehicle_alert", 3_000, after);
+    await expectNoMail(bounced.user.email, "vehicle_alert", 0, after);
   });
 
   it("pauses a car's alerts after 30 in a day", async () => {
@@ -195,6 +241,45 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     expect((await alert(new Client(), shop.slug, { message: 0 })).status).toBe(404);
     expect((await alert(new Client(), "no-such-car", { message: 0 })).status).toBe(404);
     expect((await new Client().post(`/api/alerts/${car.slug}`, { message: 0 }, { origin: "https://evil.example" })).status).toBe(403);
+  });
+});
+
+describe("Gaadi Hatao page: owner details and Call driver", () => {
+  it("starts with the account's name and number, and a scan opens a page that shows them with a Call driver link", async () => {
+    const page = await pageUser();
+    await withSystem((tx) => tx.update(users).set({ phone: "+919876543210" }).where(eq(users.id, page.user.id)));
+    const draft = await onboard(page, "vehicle");
+    expect(draft.vehicle).toMatchObject({ owner: page.user.name, phone: "+919876543210" });
+    expect(draft.links.some((l) => l.kind === "phone")).toBe(false);
+    expect((await publish(page)).status).toBe(200);
+
+    const scanned = await scan(`/q/${page.user.publicId}`);
+    expect(scanned.status).toBe(302);
+    expect(new URL(scanned.location!, "http://x").pathname).toBe(`/p/${page.slug}`);
+    const { status, html } = await visit(page.slug);
+    expect(status).toBe(200);
+    expect(html).toContain(page.user.name);
+    expect(html).toContain("+919876543210");
+    expect(html).toContain('href="tel:+919876543210"');
+    expect(html).toContain("Call driver");
+    // The sign-in email (where alerts go) is never on the page, and the page is kept out of search.
+    expect(html).not.toContain(page.user.email);
+    expect(html).toMatch(/<meta name="robots" content="noindex, nofollow"/);
+  });
+
+  it("shows the number the owner typed in the editor, and refuses anything that isn't a phone number", async () => {
+    const page = await publishedPage("vehicle");
+    const vehicle = page.draft.vehicle!;
+    for (const phone of ["javascript:alert(1)", "tel:+919876543210", "call me", "12345", `+91 98765${"0".repeat(12)}`]) {
+      const res = await saveDraft(page, { ...page.draft, vehicle: { ...vehicle, phone } });
+      expect(res.status, phone).toBe(400);
+    }
+    expect((await saveDraft(page, { ...page.draft, vehicle: { ...vehicle, owner: "Asha Verma", phone: "+91 94360-12345" } })).status).toBe(200);
+    expect((await publish(page)).status).toBe(200);
+    const { html } = await visit(page.slug);
+    expect(html).toContain("Asha Verma");
+    expect(html).toContain("+91 94360-12345");
+    expect(html).toContain('href="tel:+919436012345"');
   });
 });
 

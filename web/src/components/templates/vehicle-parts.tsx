@@ -1,12 +1,13 @@
 "use client";
 
-import { BellRing, Check, ShieldCheck } from "lucide-react";
+import { BellRing, Check, Phone, ShieldCheck, UserRound } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useContext, useState } from "react";
 import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { Turnstile } from "@/components/ui/turnstile";
 import { api, ApiError, errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { phoneHref } from "@/lib/link-href";
 import type { Profile } from "@/lib/types";
 import { EditContext, LinkA, LiveContext } from "./parts";
 
@@ -31,9 +32,41 @@ export function Plate({ plate, big }: { plate: string; big?: boolean }) {
 }
 
 /**
+ * The car owner's details as the owner entered them (prefilled from the account), with a "Call driver"
+ * button when there is a number (sec doc 6b). Only the fields that are filled in are shown.
+ */
+export function OwnerCard({ profile, className }: { profile: Profile; className?: string }) {
+  // Only the live page dials: previews (landing page, onboarding) show the sample page's number too.
+  const live = useContext(LiveContext);
+  const name = profile.vehicle?.owner?.trim();
+  const phone = profile.vehicle?.phone?.trim();
+  if (!name && !phone) return null;
+  return (
+    <div className={cn("t-surface t-card-r flex flex-col gap-3.5 p-4 text-left", className)}>
+      <div className="flex items-center gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-(--t-accent) text-(--t-on-accent)">
+          <UserRound className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-(--t-muted)">Gaadi owner</p>
+          {name && <p className="truncate text-base leading-snug font-bold">{name}</p>}
+          {phone && <p className="font-mono text-sm font-semibold tracking-wide">{phone}</p>}
+        </div>
+      </div>
+      {phone && (
+        <a href={live ? phoneHref(phone) : "#"} className="t-btn t-btn-center t-fill">
+          <Phone className="size-[1.1em]" /> Call driver
+        </a>
+      )}
+    </div>
+  );
+}
+
+/**
  * Preset alerts. On the live page each tap goes to POST /api/alerts/{slug} (3 per car per network per
- * 10 minutes, 30 per car per day, robot check from the 2nd alert); the owner's number is never sent to
- * the browser. Previews only show the confirmation.
+ * 10 minutes, 30 per car per day, robot check from the 2nd alert), which emails the owner. When the
+ * email could not be sent, the visitor is told so (and pointed at "Call driver" when there is a number).
+ * Previews only show the confirmation.
  */
 export function AlertButtons({ profile }: { profile: Profile }) {
   const { editing } = useContext(EditContext);
@@ -54,9 +87,13 @@ export function AlertButtons({ profile }: { profile: Profile }) {
     if (!live) return show(true, "Owner ko bata diya");
     setBusy(true);
     try {
-      await api(`/api/alerts/${encodeURIComponent(profile.slug)}`, { method: "POST", body: { message: index, ...(turnstileToken ? { turnstileToken } : {}) } });
+      const res = await api<{ ok: true; delivered: boolean }>(`/api/alerts/${encodeURIComponent(profile.slug)}`, {
+        method: "POST",
+        body: { message: index, ...(turnstileToken ? { turnstileToken } : {}) },
+      });
       setCheck(null);
-      show(true, "Owner ko bata diya");
+      if (res.delivered) show(true, "Owner ko bata diya");
+      else show(false, profile.vehicle?.phone?.trim() ? "Alert nahi gaya. Driver ko call karo." : "Alert nahi gaya. Thodi der baad try karo.");
     } catch (error) {
       if (error instanceof ApiError && error.code === "turnstile_required") {
         // A fresh widget (and token) for every check: tokens work once.

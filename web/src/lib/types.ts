@@ -83,6 +83,10 @@ export type VehicleInfo = {
   model: string;
   /** Preset alerts a passer-by can send to the owner. */
   messages: string[];
+  /** The car owner's name, shown on the page (prefilled from the account at onboarding). */
+  owner?: string;
+  /** The car owner's number, shown on the page with a "Call driver" button (prefilled from the account). */
+  phone?: string;
 };
 
 export type Profile = {

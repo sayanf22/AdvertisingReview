@@ -4,9 +4,11 @@ import { CarFront } from "lucide-react";
 import { m } from "motion/react";
 import type { Profile } from "@/lib/types";
 import { Section, stagger } from "./parts";
-import { AlertButtons, GaadiTitle, OwnerButtons, Plate, PrivacyNote } from "./vehicle-parts";
+import { AlertButtons, GaadiTitle, OwnerButtons, OwnerCard, Plate, PrivacyNote } from "./vehicle-parts";
 
-/** Gadi Hatao, road-sign style: hazard stripe, big Hindi title, plate, alerts. */
+const PRIVACY = "Alert bhejne par aapka number share nahi hota.";
+
+/** Gadi Hatao, road-sign style: hazard stripe, big Hindi title, plate, owner details, alerts. */
 export function VehicleSignTemplate({ profile }: { profile: Profile }) {
   const v = profile.vehicle;
   return (
@@ -27,6 +29,7 @@ export function VehicleSignTemplate({ profile }: { profile: Profile }) {
             <Plate plate={v?.plate ?? ""} big />
           </div>
           <p className="mt-2.5 text-sm font-medium text-(--t-muted)">{v?.model || profile.category}</p>
+          <OwnerCard profile={profile} className="mt-7 w-full" />
         </Section>
 
         <Section id="vehicle" profile={profile} className="mt-9">
@@ -38,14 +41,14 @@ export function VehicleSignTemplate({ profile }: { profile: Profile }) {
         </Section>
 
         <Section id="about" profile={profile} className="mt-6">
-          <PrivacyNote text={profile.about || "Aapka aur owner ka number private rahega."} />
+          <PrivacyNote text={profile.about || PRIVACY} />
         </Section>
       </div>
     </m.div>
   );
 }
 
-/** Gadi Hatao, number-plate style: plate as the hero, alerts as a list. */
+/** Gadi Hatao, number-plate style: plate as the hero, owner details, alerts as a list. */
 export function VehiclePlateTemplate({ profile }: { profile: Profile }) {
   const v = profile.vehicle;
   return (
@@ -61,6 +64,7 @@ export function VehiclePlateTemplate({ profile }: { profile: Profile }) {
             <CarFront className="size-4" /> {v?.model || profile.category}
           </p>
         </div>
+        <OwnerCard profile={profile} className="mx-1 mt-4" />
       </Section>
 
       <div className="px-1">
@@ -71,7 +75,7 @@ export function VehiclePlateTemplate({ profile }: { profile: Profile }) {
           <OwnerButtons profile={profile} />
         </Section>
         <Section id="about" profile={profile} className="mt-6">
-          <PrivacyNote text={profile.about || "Aapka aur owner ka number private rahega."} />
+          <PrivacyNote text={profile.about || PRIVACY} />
         </Section>
       </div>
     </m.div>

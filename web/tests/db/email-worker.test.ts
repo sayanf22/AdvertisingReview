@@ -103,6 +103,31 @@ describe("email worker: Resend quota", () => {
   });
 });
 
+describe("email worker: Gaadi Hatao alerts", () => {
+  function alertJob(minutesAgo: number): Job<SealedJob> {
+    n++;
+    const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const data = sealEmail({ kind: "vehicle_alert", to: "car-owner@example.test", data: { message: "Gaadi ki lights on hain", plate: "TR 01 AB 1234", at } });
+    return { id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name: "email.send", data } as Job<SealedJob>;
+  }
+
+  it("sends a fresh alert and drops one that waited more than an hour (quota pause, retries)", async () => {
+    const h = harness([]);
+    expect(await sendOne(alertJob(2), h.deps)).toMatchObject({ status: "completed", output: { result: "sent" } });
+    expect(await sendOne(alertJob(61), h.deps)).toMatchObject({ status: "completed", output: { result: "stale" } });
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toMatchObject({ kind: "vehicle_alert", to: "car-owner@example.test", subject: "Gaadi Hatao alert for TR 01 AB 1234" });
+    expect(h.sent[0]!.text).toContain('"Gaadi ki lights on hain"');
+  });
+
+  it("a stale alert is dropped even while sending is paused, so it doesn't wait for the reset", async () => {
+    await withSystem((tx) => tx.insert(emailQuota).values({ scope: "daily", pausedUntil: new Date(Date.now() + 3600_000) }));
+    const h = harness([]);
+    expect(await sendOne(alertJob(90), h.deps)).toMatchObject({ status: "completed", output: { result: "stale" } });
+    expect(h.deferred).toHaveLength(0);
+  });
+});
+
 describe("email worker: bounced and complained addresses", () => {
   it("skips an address on the suppression list, in any letter case", async () => {
     await withSystem((tx) => tx.insert(emailSuppressions).values({ email: "Gone@Example.test", reason: "bounce" }));

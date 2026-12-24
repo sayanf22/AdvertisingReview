@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { phoneHref } from "@/lib/link-href";
 import { CAPS, linkUrlAllowed, mediaIds, parseProfile, PROFILE_MAX_BYTES, profileSchema } from "@/lib/profile-schema";
 import { profiles, starterProfile } from "@/lib/profiles";
 import { applyPreset, presetsFor } from "@/lib/templates";
@@ -107,6 +108,33 @@ describe("profile schema (D1)", () => {
     const cats = Array.from({ length: CAPS.categories + 1 }, (_, i) => ({ id: `c${i}`, title: "x", items: [] }));
     expect(parseProfile({ ...base(), menu: cats })).toBeNull();
     expect(parseProfile({ ...base(), menu: [{ id: "c1", title: "x", items: [{ id: "i1", name: "x", price: "₹".repeat(11) }] }] })).toBeNull();
+  });
+
+  it("Gaadi Hatao: accepts the owner's name and phone numbers as people type them, refuses anything else", () => {
+    const car = (vehicle: Partial<NonNullable<Profile["vehicle"]>>) => {
+      const p = structuredClone(profiles.find((s) => s.kind === "vehicle")!);
+      p.vehicle = { ...p.vehicle!, ...vehicle };
+      return parseProfile(p);
+    };
+    for (const phone of ["", "+919876543210", "+91 98765 43210", "98765-43210", "(0381) 222 3333", "1234567"]) {
+      expect(car({ phone }), phone).not.toBeNull();
+    }
+    for (const phone of ["javascript:alert(1)", "tel:+919876543210", "call me", "123456", "+1234567890123456", "+91 98765\n43210", "98765 43210 ext 2", "1".repeat(CAPS.phone + 1)]) {
+      expect(car({ phone }), JSON.stringify(phone)).toBeNull();
+    }
+    expect(car({ owner: "x".repeat(CAPS.ownerName) })).not.toBeNull();
+    expect(car({ owner: "x".repeat(CAPS.ownerName + 1) })).toBeNull();
+    expect(car({ owner: "Asha\u0000" })).toBeNull();
+    expect(phoneHref("+91 (98765) 43-210")).toBe("tel:+919876543210");
+  });
+
+  it("Gaadi Hatao: a new page starts with the account's name and number, and no separate call button", () => {
+    const draft = starterProfile("vehicle", "Mehra Sweets", "pages", { name: "Rakesh Mehra", phone: "+919876543210" });
+    expect(draft.vehicle).toMatchObject({ owner: "Rakesh Mehra", phone: "+919876543210" });
+    expect(draft.links.map((l) => l.kind)).toEqual(["whatsapp"]);
+    expect(parseProfile(JSON.parse(JSON.stringify(draft)))).not.toBeNull();
+    expect(starterProfile("vehicle").vehicle).toMatchObject({ owner: "", phone: "" });
+    expect(starterProfile("vehicle", "", "pages", { name: "N".repeat(120) }).vehicle!.owner).toHaveLength(CAPS.ownerName);
   });
 
   it("allows the full 15 × 60 dish menu and stays under the 512 KB cap", () => {

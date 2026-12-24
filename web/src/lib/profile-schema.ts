@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { phoneAllowed } from "./link-href";
 import type { Profile } from "./types";
 
 /**
@@ -41,6 +42,9 @@ export const CAPS = {
   model: 40,
   alerts: 6,
   alertText: 60,
+  /** Sign-up allows a 60-character name, and onboarding copies it here. */
+  ownerName: 60,
+  phone: 20,
 } as const;
 
 const MEDIA = /^\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
@@ -74,6 +78,9 @@ export function linkUrlAllowed(value: string): boolean {
   if (name!.includes(".") || /\d/.test(next ?? "")) return true;
   return ["http", "https", "tel", "mailto"].includes(name!.toLowerCase());
 }
+
+/** Gaadi Hatao owner's number (rules in src/lib/link-href.ts `phoneAllowed`), or empty. */
+const phone = z.union([z.literal(""), z.string().max(CAPS.phone).refine(phoneAllowed, "phone")]);
 
 const linkKind = z.enum(["whatsapp", "instagram", "website", "maps", "phone", "email", "reviews", "link"]);
 
@@ -167,6 +174,8 @@ export const profileSchema = z.strictObject({
       plate: line(CAPS.plate),
       model: line(CAPS.model),
       messages: z.array(line(CAPS.alertText)).max(CAPS.alerts),
+      owner: line(CAPS.ownerName).optional(),
+      phone: phone.optional(),
     })
     .optional(),
 });

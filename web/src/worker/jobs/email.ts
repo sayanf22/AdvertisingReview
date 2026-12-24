@@ -17,6 +17,7 @@ import { alertOwners } from "@/server/owners";
  *
  * - Addresses Resend reported as bounced or complained (email_suppressions, from the webhook) are
  *   skipped.
+ * - Gaadi Hatao alerts older than LIMITS.gaadiHatao.emailMaxAgeSeconds are dropped instead of sent late.
  * - Daily or monthly quota used up: the email is sent again after the reset (a new job with
  *   startAfter, so no retry is spent), every later email waits for the same time without calling
  *   Resend, and the owner is alerted once (console overview at once; an email once sending resumes).
@@ -27,6 +28,12 @@ import { alertOwners } from "@/server/owners";
  */
 
 const SPACING_MS = Math.ceil(1000 / LIMITS.email.sendsPerSecond);
+
+/** True when a Gaadi Hatao alert was raised more than LIMITS.gaadiHatao.emailMaxAgeSeconds ago (or has no valid time). */
+function isStale(at: unknown, now = Date.now()): boolean {
+  const raised = typeof at === "string" ? Date.parse(at) : NaN;
+  return !Number.isFinite(raised) || now - raised > LIMITS.gaadiHatao.emailMaxAgeSeconds * 1000;
+}
 let nextSlot = 0;
 
 /** Waits for the next send slot (single worker process, so a local spacing is enough). */
@@ -57,6 +64,11 @@ export async function sendOne(job: Job<SealedJob>, deps: SendDeps = defaults): P
   } catch {
     log.error("email job payload could not be opened", { jobId: job.id });
     return { id: job.id, status: "deadletter", output: { result: "unreadable" } };
+  }
+  if (payload.kind === "vehicle_alert" && isStale(payload.data.at)) {
+    // A "move your car" alert hours late (quota pause, retries) only confuses the owner and spends quota.
+    log.warn("alert email dropped: too old to be useful", { jobId: job.id });
+    return { id: job.id, status: "completed", output: { result: "stale" } };
   }
   if (await isSuppressed(payload.to)) {
     log.warn("email skipped: the address bounced or complained", { jobId: job.id, kind: payload.kind });

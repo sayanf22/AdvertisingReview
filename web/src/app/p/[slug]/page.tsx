@@ -9,7 +9,7 @@ import { publicPage } from "@/server/next/public-page";
  * version only (cached data, expired at once on publish, suspend, reactivate and replace card).
  * The draft is never read here and nothing comes from the visitor's browser.
  *
- *   published, account and card active → the page
+ *   published, account and card active → the page (Gaadi Hatao pages: noindex)
  *   suspended account or card          → "This page is no longer active."
  *   no published page / unknown slug   → 404 "This page isn't available." (./not-found.tsx)
  */
@@ -20,7 +20,9 @@ export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Prom
   await connection();
   const page = await publicPage((await params).slug);
   if (page.state !== "live") return { title: "Designtotap", robots: NOINDEX };
-  return { title: page.profile.name || "Designtotap", description: page.profile.tagline || undefined };
+  // Gaadi Hatao pages show the car owner's name and number: kept out of search results.
+  const robots = page.profile.kind === "vehicle" ? NOINDEX : undefined;
+  return { title: page.profile.name || "Designtotap", description: page.profile.tagline || undefined, robots };
 }
 
 export default async function ProfilePage({ params }: PageProps<"/p/[slug]">) {

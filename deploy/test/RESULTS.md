@@ -1,7 +1,7 @@
 # Deployment check results
 
-Date: 23 December 2026 (UTC). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test (`release-a`):
-`cd71aec` (the finished app of phases A–E); `release-b` is an empty child commit made in a temporary clone for the
+Date: 24 December 2026 (UTC), re-run after the review fixes (runbook setup command, Cloudflare proxy note, audit log step). Host: Windows 11 + Docker Desktop 29.8.1. Commit under test (`release-a`):
+`6aa69f6` (the finished app of phases A–E plus the deploy files); `release-b` is an empty child commit made in a temporary clone for the
 release/rollback test. The deploy scripts under test are the ones in this folder's parent (`deploy/`).
 
 Command:
@@ -10,7 +10,7 @@ Command:
 powershell -File deploy/test/run.ps1          # exit code 0
 ```
 
-Result: **116 passed, 0 failed** (5.8 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
+Result: **116 passed, 0 failed** (5.5 min). Raw output: `deploy/test/out/` (git-ignored): `results.txt`, one log per
 step, `zap-report.{html,json,md}`, `npm-audit.json`.
 
 ## What runs
@@ -19,7 +19,8 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 2. A git bundle with `release-a` and `release-b`, built in a temporary clone (the worktree is not touched).
 3. A disposable container from `deploy/test/Dockerfile` (`ubuntu:24.04` + systemd as PID 1, `--privileged
    --cgroupns=host`), host name `designtotap.test` → 127.0.0.1.
-4. `setup-server.sh` with `DOMAIN=designtotap.test TLS_MODE=selfsigned ADMIN_USER=deploy ALLOW_UFW_FAILURE=1`, run
+4. `setup-server.sh` the way RUNBOOK step 5 runs it (from `~/designtotap`: `bash ./deploy/setup-server.sh`) with
+   `DOMAIN=designtotap.test TLS_MODE=selfsigned ADMIN_USER=deploy ALLOW_UFW_FAILURE=1`, run
    **twice** (the second run must succeed and keep every secret).
 5. Test values for the keys a real server gets from Resend, Cloudflare and the owner (not Cloudflare's test keys,
    which production refuses), and a local stand-in for the Resend HTTP API (`resend-stub.mjs`, only reachable inside
@@ -34,10 +35,10 @@ step, `zap-report.{html,json,md}`, `npm-audit.json`.
 | Check | Result |
 |---|---|
 | shellcheck clean, LF endings | pass |
-| `setup-server.sh` first run (62 s) and second run (15 s, idempotent) | pass |
+| `setup-server.sh` first run (105 s) and second run (16 s, idempotent) | pass |
 | SSH: `permitrootlogin no`, `passwordauthentication no` (admin user with key present); fail2ban active with the `sshd` jail; unattended upgrades configured | pass |
 | Node.js v26.15.1 (NodeSource), PostgreSQL 19.0 (PGDG `19.0-2.pgdg24.04+1`) installed | pass |
-| `release.sh release-a` (68 s): build, `environment ok`, `3 new migration(s) applied`, `release … is live` | pass |
+| `release.sh release-a` (60 s): build, `environment ok`, `3 new migration(s) applied`, `release … is live` | pass |
 | `current` symlink → the release of `release-a`, `REVISION` matches, healthy | pass |
 | Units active: `designtotap-web`, `designtotap-worker`, `nginx`, `postgresql`, backup / restore-test / uptime timers | pass |
 | Web and worker run as `designtotap` (not root) | pass |

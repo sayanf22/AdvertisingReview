@@ -144,12 +144,14 @@ $null = Invoke-Step 'start the container (systemd as PID 1)' 'docker-run.log' @(
   '-v', '/sys/fs/cgroup:/sys/fs/cgroup:rw', '--add-host', 'designtotap.test:127.0.0.1', '--tmpfs', '/run', '--tmpfs', '/run/lock', $Image)
 $null = Invoke-Logged (Join-Path $Out 'docker.log') @('docker', 'exec', $Name, 'systemctl', 'is-system-running', '--wait')
 $null = Invoke-Logged (Join-Path $Out 'docker.log') @('docker', 'cp', $DeployDir, "${Name}:/opt/designtotap-deploy")
+# The runbook's layout: the repository in ~/designtotap with the scripts in ./deploy (step 5).
+$null = Invoke-Logged (Join-Path $Out 'docker.log') @('docker', 'exec', $Name, 'sh', '-c', 'mkdir -p /root/designtotap && ln -sfn /opt/designtotap-deploy /root/designtotap/deploy')
 
 Invoke-Check 'admin-user'
 $setupEnv = @('-e', 'DOMAIN=designtotap.test', '-e', 'TLS_MODE=selfsigned', '-e', 'ADMIN_USER=deploy', '-e', 'ALLOW_UFW_FAILURE=1')
-$code = Invoke-Step 'setup-server.sh (first run)' 'setup-1.log' (@('docker', 'exec') + $setupEnv + @($Name, 'bash', '/opt/designtotap-deploy/setup-server.sh'))
+$code = Invoke-Step 'setup-server.sh (first run)' 'setup-1.log' (@('docker', 'exec') + $setupEnv + @('-w', '/root/designtotap', $Name, 'bash', './deploy/setup-server.sh'))
 if ($code -ne 0) { throw 'setup-server.sh failed; see deploy/test/out/setup-1.log' }
-$null = Invoke-Step 'setup-server.sh (second run, idempotent)' 'setup-2.log' (@('docker', 'exec') + $setupEnv + @($Name, 'bash', '/opt/designtotap-deploy/setup-server.sh'))
+$null = Invoke-Step 'setup-server.sh (second run, idempotent)' 'setup-2.log' (@('docker', 'exec') + $setupEnv + @('-w', '/root/designtotap', $Name, 'bash', './deploy/setup-server.sh'))
 foreach ($w in (Get-Content (Join-Path $Out 'setup-2.log') | Where-Object { $_ -match 'WARNING: ' } | Select-Object -Unique)) {
   Add-Result ("[setup] INFO: " + ($w -replace '^.*WARNING: ', 'setup warning: '))
 }

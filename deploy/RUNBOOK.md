@@ -51,7 +51,15 @@ At your DNS provider (hPanel → **Domains → DNS / Nameservers** if the domain
 | A | `@` | the VPS IPv4 | 3600 |
 | AAAA | `@` | the VPS IPv6 (or leave out IPv6 completely) | 3600 |
 
-Remove any other A/AAAA records for `@` (parking pages). Wait until both answer with your VPS, from your laptop:
+Remove any other A/AAAA records for `@` (parking pages).
+
+If the domain's DNS is on Cloudflare, set both records to **DNS only** (grey cloud, not the orange "Proxied" cloud
+that Cloudflare picks by default). The shipped Nginx config does not support the Cloudflare proxy: behind it every
+visitor would arrive from a Cloudflare address, so all per-IP limits would be shared between strangers and unique
+visitor counts would collapse. (What the proxy would need is written as a comment in
+`deploy/nginx/designtotap.conf`.)
+
+Wait until both answer with your VPS, from your laptop:
 
 ```bash
 nslookup designtotap.in 1.1.1.1
@@ -90,11 +98,11 @@ As `deploy`, get the repository (it holds the scripts) and run the setup:
 sudo apt-get update && sudo apt-get install -y git
 git clone https://github.com/<you>/<repo>.git ~/designtotap      # private repo: see "Private repository" below
 cd ~/designtotap
-sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy ./deploy/setup-server.sh
+sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh
 ```
 
 *Private repository:* either copy the scripts from your laptop instead of cloning
-(`scp -r deploy deploy@<VPS IPv4>:~/designtotap/` and run `./deploy/setup-server.sh` from `~/designtotap`), or clone
+(`scp -r deploy deploy@<VPS IPv4>:~/designtotap/` and run the same `sudo ... bash ./deploy/setup-server.sh` line from `~/designtotap`), or clone
 with a GitHub fine-grained token that can only read this repository.
 
 It takes about 5 minutes and is safe to run again (it keeps existing secrets, passwords and certificates). It:
@@ -325,7 +333,7 @@ systemctl list-timers 'designtotap-*' --no-pager
    sudo systemctl start designtotap-web designtotap-worker
    ```
 
-4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=… LETSENCRYPT_EMAIL=… ADMIN_USER=deploy ./deploy/setup-server.sh`
+4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=… LETSENCRYPT_EMAIL=… ADMIN_USER=deploy bash ./deploy/setup-server.sh`
    again if the certificate was self-signed while DNS still pointed elsewhere.
 
 ## 14. Monitoring
@@ -388,7 +396,9 @@ sudo designtotap-rollback 20261222T101500Z-1a2b3c4d5e6f   # a specific one (ls /
    opening the page ("no longer active").
 2. A sign-up that is still waiting and looks like fraud: **Hold card** instead of Reject (the card goes On hold, the
    sign-up is refused).
-3. Console → **Audit** (overview) or `GET /api/owner/audit`: who did what and when.
+3. Read the audit log: the console has no audit screen yet, so while signed in to the console open
+   `https://designtotap.in/api/owner/audit` in the same browser. It shows JSON, newest first: who did what and when
+   (`?limit=200` for more entries, `?before=<id>` for older ones).
 4. Decide: **Reactivate** (it was fine), **Release** a held card (Codes → Release, counters reset, the buyer can set
    it up again), or **Replace card** (Codes → Replace card: the old card is retired for good, a new in-stock card is
    bound to the same account).
@@ -449,3 +459,4 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 18 | The domain on the printed card front and `APP_URL` | identical; domain auto-renew on |
 | 19 | Secrets, backup key, owner backup codes | in the password manager, not on a laptop desktop |
 | 20 | `sudo ufw status`, `sudo sshd -T \| grep -E 'permitrootlogin\|passwordauthentication'` | active with 22/80/443; `no` and `no` |
+| 21 | DNS records for the domain (step 3), and `nslookup designtotap.in 1.1.1.1` | the A/AAAA answers are the VPS addresses, not Cloudflare ones; on Cloudflare DNS the records show **DNS only** (grey cloud) |

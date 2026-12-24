@@ -8,7 +8,7 @@ import { LIMITS } from "../limits";
 import { log } from "../log";
 import { isBot, isPrefetch } from "./bots";
 import { cacheDestination, cachedDestination, type Destination } from "./cache";
-import { noteUnknownId } from "./unknown-ids";
+import { countedMarker, noteUnknownId } from "./unknown-ids";
 import { dailySalt, deviceClass, visitorHash } from "./visitor";
 
 /**
@@ -95,6 +95,10 @@ export async function scanResponse(req: Request, rawId: string, medium: Medium):
   const publicId = parsePublicId(rawId);
   if (!publicId) return plain(404, "This code isn't valid.");
   try {
+    const ip = clientIp(req);
+    // Every redirect to /setup carries the same marker, so unknown and known ids still get identical
+    // answers. /setup uses it to skip counting an unknown id this handler already counted.
+    const toSetup = () => redirect(`/setup/${publicId}`, countedMarker(publicId, ip));
     const dest = await destinationFor(publicId);
     if (dest) {
       try {
@@ -107,15 +111,15 @@ export async function scanResponse(req: Request, rawId: string, medium: Medium):
         const source = serializeCookie(SOURCE_COOKIE, medium, { maxAge: SOURCE_SECONDS, path: "/api/events", sameSite: "Lax" });
         return redirect(`/p/${dest.slug}`, source);
       }
-      return redirect(`/setup/${publicId}`);
+      return toSetup();
     }
     if (!(await cardExists(publicId))) {
-      const gate = await noteUnknownId(clientIp(req));
+      const gate = await noteUnknownId(ip);
       if (gate.blocked) {
         return plain(429, "Too many codes checked from this network. Please try again later.", { "Retry-After": String(gate.retryAfter) });
       }
     }
-    return redirect(`/setup/${publicId}`);
+    return toSetup();
   } catch (error) {
     log.error("scan failed", { medium, error });
     return plain(503, "Please try again in a moment.", { "Retry-After": "5" });

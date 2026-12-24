@@ -256,7 +256,10 @@ describe("cards: /q and /t scans", () => {
         expect(res.status, `${prefix}${c.publicId}`).toBe(302);
         expect(res.location).toBe(setupOf(c.publicId));
         expect(res.headers.get("cache-control")).toBe("no-store");
-        expect(res.headers.get("set-cookie")).toBeNull();
+        // The same marker for all of them, unknown ids included (/setup uses it to count a scan once).
+        expect(res.headers.get("set-cookie")).toMatch(
+          new RegExp(`^dtt_uk=\\d+-[A-Za-z0-9_-]{43}; Path=/setup/${c.publicId}; Max-Age=30; SameSite=Lax; HttpOnly$`),
+        );
       }
     }
   });
@@ -341,6 +344,43 @@ describe("cards: /q and /t scans", () => {
     const stock = await makeCard("in_stock");
     expect((await scan(`/q/${stock.publicId}`, { ip })).status).toBe(302);
     await clearScanCheck(ip);
+  });
+
+  it("a browser that follows /q to /setup counts each unknown id once: the check at 20, the hard stop at 60", async () => {
+    const ip = freshIp();
+    const browser = new Client(ip);
+    const unknown = (i: number) => `${String(i).padStart(4, "0")}YYYYYYYY`;
+    const open = async (i: number) => {
+      const res = await browser.get(`/q/${unknown(i)}`);
+      if (res.status !== 302) return { status: res.status, html: "" };
+      expect(res.headers.get("location")).toBe(setupOf(unknown(i)));
+      const page = await browser.get<string>(`/setup/${unknown(i)}`);
+      expect(page.status).toBe(200);
+      return { status: res.status, html: page.body };
+    };
+    for (let i = 0; i < 19; i++) {
+      const { status, html } = await open(i);
+      expect(status).toBe(302);
+      expect(html).toContain("This code isn");
+      expect(html).not.toContain("Quick check");
+    }
+    expect(await scanCheckRequired(ip)).toBe(false);
+    expect((await open(19)).html).toContain("Quick check");
+
+    await clearScanCheck(ip);
+    for (let i = 20; i < 60; i++) {
+      expect((await open(i)).status).toBe(302);
+      if (await scanCheckRequired(ip)) await clearScanCheck(ip);
+    }
+    expect((await open(60)).status).toBe(429);
+    await clearScanCheck(ip);
+
+    // /setup opened directly, or with a forged marker, counts every unknown id itself.
+    const direct = new Client();
+    direct.cookies.set("dtt_uk", `${Math.floor(Date.now() / 1000) + 30}-${"A".repeat(43)}`);
+    for (let i = 0; i < 20; i++) expect((await direct.get(`/setup/${unknown(100 + i)}`)).status).toBe(200);
+    expect(await scanCheckRequired(direct.ip)).toBe(true);
+    await clearScanCheck(direct.ip);
   });
 
   it("nothing secret reached the logs or job rows", async () => {

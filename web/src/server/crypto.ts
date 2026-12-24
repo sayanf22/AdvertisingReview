@@ -24,8 +24,9 @@ import { config } from "./config";
 /**
  * "pepper" = CARD_PEPPER. Every other name is an HKDF key from APP_SECRET with label `hmac:<name>`.
  * "rl" = rate-limit keys (no raw IP or email is stored in rate_limits_app).
+ * "scan" = the marker /q and /t hand to /setup for an unknown id they already counted.
  */
-export type HmacKey = "pepper" | "ip" | "email" | "rl";
+export type HmacKey = "pepper" | "ip" | "email" | "rl" | "scan";
 
 const HKDF_SALT = "designtotap/v1";
 const derived = new Map<string, Buffer>();

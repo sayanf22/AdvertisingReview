@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { CardNotice, type CardNoticeKind } from "@/components/flow/card-notice";
@@ -10,7 +10,7 @@ import { ScanCheck } from "@/components/flow/scan-check";
 import { parsePublicId } from "@/lib/codes";
 import { withPublic } from "@/server/db/context";
 import { clientIp } from "@/server/http/ip";
-import { noteUnknownId, scanCheckRequired } from "@/server/scan/unknown-ids";
+import { COUNTED_COOKIE, noteUnknownId, scanCheckRequired, wasCounted } from "@/server/scan/unknown-ids";
 
 export const metadata: Metadata = { title: "Set up your QR", robots: { index: false } };
 
@@ -23,7 +23,8 @@ type CardState = { status: string; locked_until: Date | string | null; business_
  * card-code form is sent only for a Sold card.
  *
  * After 20 unknown ids from one network in 10 minutes every card screen asks for a robot check first;
- * unknown ids opened here count toward the same limits as /q and /t.
+ * unknown ids opened here count toward the same limits as /q and /t, once per scan (a scan /q or /t
+ * already counted arrives with their marker cookie).
  */
 export default async function SetupPage({ params }: PageProps<"/setup/[id]">) {
   await connection();
@@ -34,8 +35,10 @@ export default async function SetupPage({ params }: PageProps<"/setup/[id]">) {
 
   const state = publicId ? await cardState(publicId) : null;
   if (!publicId || !state) {
-    const gate = await noteUnknownId(ip);
-    return screen(<CardNotice kind={gate.blocked ? "limited" : "invalid"} qrId={publicId ?? undefined} />);
+    // A scan that came through /q or /t was counted there (marker cookie); anything else counts here.
+    const counted = !!publicId && wasCounted((await cookies()).get(COUNTED_COOKIE)?.value, publicId, ip);
+    const blocked = counted ? false : (await noteUnknownId(ip)).blocked;
+    return screen(<CardNotice kind={blocked ? "limited" : "invalid"} qrId={publicId ?? undefined} />);
   }
 
   const notice = (kind: CardNoticeKind, title?: string) => screen(<CardNotice kind={kind} qrId={publicId} title={title} />);

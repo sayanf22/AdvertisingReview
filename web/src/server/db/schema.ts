@@ -235,6 +235,11 @@ export const batches = pgTable(
       .references(() => users.id),
     createdAt: tz("created_at").notNull().defaultNow(),
     printFileDownloadedAt: tz("print_file_downloaded_at"),
+    /**
+     * Set for "More cards for this shop" (new cards bound straight to this account). Such batches are
+     * not listed on Batches or the Overview; their cards are the shop's.
+     */
+    issuedFor: uuid("issued_for").references((): AnyPgColumn => users.id),
   },
   (t) => [
     check("batches_size_range", sql`${t.size} between 1 and 5000`),
@@ -259,7 +264,7 @@ export const qrCodes = pgTable(
      */
     cardCodeHmac: bytea("card_code_hmac"),
     cardCodeVersion: integer("card_code_version").notNull().default(1),
-    /** Set when the owner binds a card directly (replace card). There is no sale step any more. */
+    /** Set when the owner binds a card directly (replace, add from stock, new cards). There is no sale step any more. */
     soldAt: tz("sold_at"),
     soldBy: uuid("sold_by").references(() => users.id),
     claimId: uuid("claim_id").references((): AnyPgColumn => claims.id, { onDelete: "set null" }),
@@ -269,6 +274,11 @@ export const qrCodes = pgTable(
     codeFailsTotal: integer("code_fails_total").notNull().default(0),
     lockedUntil: tz("locked_until"),
     signupsUsed: integer("signups_used").notNull().default(0),
+    /**
+     * Set when the owner switched this one card off (status `suspended`, reversible with switch on).
+     * Null for a card suspended with its account, so reactivating the account leaves switched-off cards off.
+     */
+    switchedOffAt: tz("switched_off_at"),
     createdAt: tz("created_at").notNull().defaultNow(),
     updatedAt: tz("updated_at")
       .notNull()
@@ -278,6 +288,7 @@ export const qrCodes = pgTable(
   (t) => [
     check("qr_codes_public_id_format", sql`${t.publicId} ~ '^[0-9A-HJKMNP-TV-Z]{12}$'`),
     check("qr_codes_bound_when_active", sql`${t.status} not in ('active', 'suspended') or ${t.accountId} is not null`),
+    check("qr_codes_switched_off_status", sql`${t.switchedOffAt} is null or ${t.status} = 'suspended'`),
     check(
       "qr_codes_counters",
       sql`${t.codeFailsInRow} >= 0 and ${t.codeFailsTotal} >= 0 and ${t.signupsUsed} >= 0 and ${t.cardCodeVersion} >= 1`,
@@ -387,7 +398,12 @@ export const profiles = pgTable(
       .notNull()
       .unique("profiles_user_unique")
       .references(() => users.id),
-    /** Unique through `profiles_qr_unique` in drizzle/0002_security.sql (plan section 5, verbatim). */
+    /**
+     * The main card (My QR, attribution of shared-link views and alerts). Every active card of the
+     * account opens this page (lookups join on user_id = qr_codes.account_id, drizzle/0007). Unique
+     * through `profiles_qr_unique` (drizzle/0002_security.sql); trigger `profile_card_guard` keeps it
+     * on one of the account's own cards.
+     */
     qrId: uuid("qr_id")
       .notNull()
       .references(() => qrCodes.id),

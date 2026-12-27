@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray, like, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNull, like, or, sql, type SQL } from "drizzle-orm";
 import { displayName } from "@/lib/codes";
 import { audit } from "../audit";
 import { deviceLabel } from "../auth/device";
@@ -44,7 +44,8 @@ const TEXT = {
 /** The approval-code resend limit is per account and shared by the owner and the user (plan section 9). */
 const resendDayLimit = () => limiter("approval_resend_day", LIMITS.approvalCode.resendPerDay);
 
-async function lockUser(tx: Tx, id: string) {
+/** A shop account (role `user`), locked for this transaction; null for unknown ids and other roles. */
+export async function lockUser(tx: Tx, id: string) {
   const [user] = await tx.select().from(users).where(and(eq(users.id, id), eq(users.role, "user"))).for("update");
   return user ?? null;
 }
@@ -413,7 +414,8 @@ export function reactivateUser(actor: Actor, userId: string): Promise<AccountRes
     const cards = await tx
       .select()
       .from(qrCodes)
-      .where(and(eq(qrCodes.accountId, user.id), eq(qrCodes.status, "suspended")))
+      // A card the owner switched off by itself stays off (it is switched on in Codes).
+      .where(and(eq(qrCodes.accountId, user.id), eq(qrCodes.status, "suspended"), isNull(qrCodes.switchedOffAt)))
       .for("update");
     for (const card of cards) {
       assertMove(card.status, "active");

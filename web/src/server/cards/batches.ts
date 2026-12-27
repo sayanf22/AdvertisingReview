@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { formatId } from "@/lib/codes";
 import { audit } from "../audit";
 import { config } from "../config";
@@ -105,17 +105,20 @@ async function summaries(tx: Tx, rows: BatchRow[], previewCount: number): Promis
   }));
 }
 
-/** Newest first; `limit` for the Overview's recent batches. */
+/**
+ * Newest first; `limit` for the Overview's recent batches. Batches made by "More cards for this shop"
+ * (`issued_for` set) are not listed: their cards belong to that shop from the start.
+ */
 export function listBatches(limit?: number): Promise<BatchSummary[]> {
   return withOwner(async (tx) => {
-    const query = tx.select().from(batches).orderBy(desc(batches.seq));
+    const query = tx.select().from(batches).where(isNull(batches.issuedFor)).orderBy(desc(batches.seq));
     return summaries(tx, await (limit ? query.limit(limit) : query), PREVIEW_LIST);
   });
 }
 
 export function getBatch(id: string): Promise<BatchSummary | null> {
   return withOwner(async (tx) => {
-    const rows = await tx.select().from(batches).where(eq(batches.id, id));
+    const rows = await tx.select().from(batches).where(and(eq(batches.id, id), isNull(batches.issuedFor)));
     if (rows.length === 0) return null;
     return (await summaries(tx, rows, PREVIEW_DETAIL))[0]!;
   });
@@ -236,7 +239,7 @@ export async function markBatchFailed(batchId: string) {
 }
 
 /** `size` new public ids that exist nowhere yet (collisions are retried; at 60 bits they never happen). */
-async function freshPublicIds(size: number): Promise<string[]> {
+export async function freshPublicIds(size: number): Promise<string[]> {
   const ids = new Set<string>();
   while (ids.size < size) {
     const wanted = new Set<string>();

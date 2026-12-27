@@ -104,9 +104,10 @@ export async function stepUp(session: OwnerSession, offset = 1) {
 }
 
 /** Fetches raw bytes (print file, CSV) with the client's cookies. */
-export async function download(client: Client, method: "GET" | "POST", path: string) {
+export async function download(client: Client, method: "GET" | "POST", path: string, body?: unknown) {
   const headers: Record<string, string> = { "x-real-ip": client.ip, origin: new URL(client.base).origin, cookie: client.cookieHeader() };
-  const res = await fetch(`${client.base}${path}`, { method, headers, redirect: "manual" });
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(`${client.base}${path}`, { method, headers, redirect: "manual", body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, headers: res.headers, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
 
@@ -118,11 +119,12 @@ export function readPrintFile(zip: Uint8Array) {
   const names = Object.keys(files);
   const csvName = names.find((n) => n.endsWith(".csv"))!;
   const pdfName = names.find((n) => n.endsWith(".pdf"))!;
-  const lines = strFromU8(files[csvName]!).trim().split("\n");
+  const csv = strFromU8(files[csvName]!);
+  const lines = csv.trim().split("\n");
   const cells = (line: string) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1]!.replace(/""/g, '"'));
   const [header, ...rest] = lines.map(cells);
   const rows: PrintFileRow[] = rest.map(([printedId, qrLink, nfcLink]) => ({ printedId: printedId!, qrLink: qrLink!, nfcLink: nfcLink! }));
-  return { names, header, rows, pdf: files[pdfName]! };
+  return { names, header, rows, csv, pdf: files[pdfName]! };
 }
 
 /** Polls the batch until its print file is in `state` (the worker builds it). */

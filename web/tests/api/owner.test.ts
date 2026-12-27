@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { formatId } from "@/lib/codes";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
+import { LIMITS } from "@/server/limits";
+import { limiter } from "@/server/ratelimit";
 import { accounts, approvalCodes, auditLog, profiles, qrCodes, users } from "@/server/db/schema";
 import {
   cardRow,
@@ -70,11 +73,12 @@ describe("owner: access", () => {
     ["POST", `/api/owner/batches/${uuid}/print-file`],
     ["GET", `/api/owner/batches/${uuid}/export`],
     ["GET", "/api/owner/users"],
-    ...["approve", "resend-code", "cancel-approval", "reject", "hold", "suspend", "reactivate"].map((a): [string, string] => ["POST", `/api/owner/users/${uuid}/${a}`]),
+    ...["approve", "resend-code", "cancel-approval", "reject", "hold", "suspend", "reactivate", "cards", "cards/add"].map((a): [string, string] => [
+      "POST",
+      `/api/owner/users/${uuid}/${a}`,
+    ]),
     ["GET", "/api/owner/codes"],
-    ["POST", "/api/owner/codes/0123456789AB/release"],
-    ["POST", "/api/owner/codes/0123456789AB/deactivate"],
-    ["POST", "/api/owner/codes/0123456789AB/replace"],
+    ...["release", "deactivate", "replace", "switch-off", "switch-on", "reprint"].map((a): [string, string] => ["POST", `/api/owner/codes/0123456789AB/${a}`]),
     ["GET", "/api/owner/overview"],
     ["GET", "/api/owner/businesses"],
     ["GET", "/api/owner/audit"],
@@ -431,35 +435,6 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect((await scan(`/q/${user.publicId}`)).location).toBe(page);
   });
 
-  it("replace a damaged card (step-up): old retired for good, the new in-stock card opens the same page", async () => {
-    const user = await makeUserAccount("active");
-    const profile = await makeProfile({ id: user.id, cardId: user.cardId, businessName: user.businessName });
-    const spare = await makeCard("in_stock");
-    const notReady = await makeCard("generated");
-    const body = { newPublicId: formatId(spare.publicId), reason: "Card cracked at the counter" };
-
-    const fresh = await signedInOwner();
-    expect((await fresh.client.post(`/api/owner/codes/${user.publicId}/replace`, body)).status).toBe(403);
-    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, reason: "no" })).status).toBe(400);
-    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, newPublicId: notReady.publicId })).status).toBe(409);
-
-    const res = await session.client.post(`/api/owner/codes/${user.publicId}/replace`, body);
-    expect(res.body).toEqual({ ok: true, old: { publicId: user.publicId, status: "retired" }, new: { publicId: spare.publicId, status: "active" } });
-    expect(await cardRow(user.publicId)).toMatchObject({ status: "retired", accountId: user.id });
-    expect(await cardRow(spare.publicId)).toMatchObject({ status: "active", accountId: user.id });
-    const [moved] = await withSystem((tx) => tx.select().from(profiles).where(eq(profiles.id, profile.id)));
-    expect(moved!.qrId).toBe(spare.id);
-    expect((await scan(`/q/${user.publicId}`)).location).toBe(`${appUrl()}/setup/${user.publicId}`);
-    expect((await scan(`/q/${spare.publicId}`)).location).toBe(`${appUrl()}/p/${profile.slug}`);
-
-    // A retired card is never bound again.
-    const another = await makeCard("in_stock");
-    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, newPublicId: another.publicId })).status).toBe(409);
-    const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.actorId, session.owner.id)));
-    expect(audits.filter((a) => a.target === `qr:${user.publicId}`).map((a) => a.action)).toContain("card.retire");
-    expect(audits.filter((a) => a.target === `qr:${spare.publicId}`).map((a) => a.action)).toContain("card.replace");
-  });
-
   it("codes list: filters, search and counts", async () => {
     const held = await makeCard("held");
     const byId = await session.client.get<{ codes: { publicId: string; status: string }[]; total: number; counts: Record<string, number> }>(
@@ -496,6 +471,237 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     const audit = await session.client.get<{ entries: { action: string; at: string }[] }>("/api/owner/audit?limit=5");
     expect(audit.body.entries.length).toBeLessThanOrEqual(5);
     expect(audit.body.entries[0]!.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("nothing secret reached the logs or job rows", async () => {
+    await expectNoLeaks(secrets);
+  });
+});
+
+describe("owner: several cards per account", () => {
+  let session: OwnerSession;
+  beforeAll(async () => {
+    session = await signedInOwner();
+    await stepUp(session);
+  });
+
+  /** An active, published shop. */
+  async function shop() {
+    const user = await makeUserAccount("active");
+    const profile = await makeProfile({ id: user.id, cardId: user.cardId, businessName: user.businessName });
+    return { user, profile, page: `${appUrl()}/p/${profile.slug}` };
+  }
+  const setupOf = (publicId: string) => `${appUrl()}/setup/${publicId}`;
+  const mainCard = async (profileId: string) => (await withSystem((tx) => tx.select().from(profiles).where(eq(profiles.id, profileId))))[0]!.qrId;
+  const auditsOf = (target: string) => withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, target)));
+
+  it("replace, keepOld false: the new card opens the page, the old one is switched off and can be switched on again", async () => {
+    const { user, profile, page } = await shop();
+    const spare = await makeCard("in_stock");
+    const notReady = await makeCard("generated");
+    const body = { newPublicId: formatId(spare.publicId), reason: "Card cracked at the counter", keepOld: false };
+
+    const fresh = await signedInOwner();
+    expect((await fresh.client.post(`/api/owner/codes/${user.publicId}/replace`, body)).status).toBe(403);
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, reason: "no" })).status).toBe(400);
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { newPublicId: body.newPublicId, reason: body.reason })).status).toBe(400);
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, newPublicId: notReady.publicId })).status).toBe(409);
+
+    const res = await session.client.post(`/api/owner/codes/${user.publicId}/replace`, body);
+    expect(res.body).toEqual({ ok: true, old: { publicId: user.publicId, status: "suspended" }, new: { publicId: spare.publicId, status: "active" } });
+    expect(await cardRow(user.publicId)).toMatchObject({ status: "suspended", accountId: user.id, switchedOffAt: expect.any(Date) });
+    expect(await cardRow(spare.publicId)).toMatchObject({ status: "active", accountId: user.id, switchedOffAt: null });
+    expect(await mainCard(profile.id)).toBe(spare.id);
+    expect((await scan(`/q/${user.publicId}`)).location).toBe(setupOf(user.publicId));
+    expect((await scan(`/q/${spare.publicId}`)).location).toBe(page);
+
+    const replaced = (await auditsOf(`qr:${spare.publicId}`)).find((a) => a.action === "card.replace");
+    expect(replaced?.meta).toEqual({ replaces: user.publicId, keepOld: false, reason: body.reason, accountId: user.id });
+    expect((await auditsOf(`qr:${user.publicId}`)).map((a) => a.action)).toContain("card.switch_off");
+
+    // Switched off, not retired: switch on brings it back, and both cards open the page.
+    const on = await session.client.post(`/api/owner/codes/${user.publicId}/switch-on`);
+    expect(on.body).toEqual({ ok: true, card: { publicId: user.publicId, status: "active" } });
+    expect((await scan(`/q/${user.publicId}`)).location).toBe(page);
+    expect((await scan(`/q/${spare.publicId}`)).location).toBe(page);
+  });
+
+  it("replace, keepOld true: both cards open the page", async () => {
+    const { user, profile, page } = await shop();
+    const spare = await makeCard("in_stock");
+    const res = await session.client.post(`/api/owner/codes/${user.publicId}/replace`, {
+      newPublicId: spare.publicId,
+      reason: "Second card for the counter",
+      keepOld: true,
+    });
+    expect(res.body).toEqual({ ok: true, old: { publicId: user.publicId, status: "active" }, new: { publicId: spare.publicId, status: "active" } });
+    expect(await cardRow(user.publicId)).toMatchObject({ status: "active", switchedOffAt: null });
+    expect(await mainCard(profile.id)).toBe(spare.id);
+    for (const id of [user.publicId, spare.publicId]) expect((await scan(`/q/${id}`)).location, id).toBe(page);
+    expect((await auditsOf(`qr:${user.publicId}`)).map((a) => a.action)).not.toContain("card.switch_off");
+    // A card of a suspended account can't be replaced.
+    const paused = await makeUserAccount("suspended");
+    expect((await session.client.post(`/api/owner/codes/${paused.publicId}/replace`, { newPublicId: (await makeCard("in_stock")).publicId, reason: "Damaged card", keepOld: false })).status).toBe(409);
+  });
+
+  it("switch off and on, one card at a time; reactivating the account leaves a switched-off card off", async () => {
+    const { user, profile, page } = await shop();
+    const second = await makeCard("active", { accountId: user.id });
+    expect((await scan(`/q/${second.publicId}`)).location).toBe(page);
+
+    // Switching off the main card moves My QR to the other active card; the page stays live.
+    const off = await session.client.post(`/api/owner/codes/${user.publicId}/switch-off`);
+    expect(off.body).toEqual({ ok: true, card: { publicId: user.publicId, status: "suspended" } });
+    expect(await mainCard(profile.id)).toBe(second.id);
+    expect((await scan(`/q/${user.publicId}`)).location).toBe(setupOf(user.publicId));
+    expect((await scan(`/q/${second.publicId}`)).location).toBe(page);
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/switch-off`)).body).toEqual({ error: "Only an active card can be switched off." });
+    expect((await session.client.post(`/api/owner/codes/${second.publicId}/switch-on`)).body).toEqual({ error: "Only a switched-off card can be switched on." });
+    expect((await session.client.post(`/api/owner/codes/${(await makeCard("in_stock")).publicId}/switch-off`)).status).toBe(409);
+    expect((await session.client.post("/api/owner/codes/0123456789AB/switch-off")).status).toBe(404);
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/switch-on`, { extra: 1 })).status).toBe(400);
+
+    // Suspend and reactivate the account: the switched-off card stays off.
+    expect((await session.client.post(`/api/owner/users/${user.id}/suspend`)).body).toEqual({ ok: true, status: "suspended", cards: [second.publicId] });
+    const blocked = await session.client.post(`/api/owner/codes/${user.publicId}/switch-on`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toEqual({ error: "Activate the account first in Users." });
+    expect((await session.client.post(`/api/owner/users/${user.id}/reactivate`)).body).toEqual({ ok: true, status: "approved", cards: [second.publicId] });
+    expect(await cardRow(user.publicId)).toMatchObject({ status: "suspended", switchedOffAt: expect.any(Date) });
+    expect((await scan(`/q/${user.publicId}`)).location).toBe(setupOf(user.publicId));
+
+    // Switching off the last active card takes the page offline until a card is switched on.
+    expect((await session.client.post(`/api/owner/codes/${second.publicId}/switch-off`)).status).toBe(200);
+    expect((await scan(`/q/${second.publicId}`)).location).toBe(setupOf(second.publicId));
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/switch-on`)).status).toBe(200);
+    expect(await mainCard(profile.id)).toBe(user.cardId);
+    expect((await scan(`/q/${user.publicId}`)).location).toBe(page);
+    expect((await auditsOf(`qr:${user.publicId}`)).map((a) => a.action)).toEqual(expect.arrayContaining(["card.switch_off", "card.switch_on"]));
+
+    // The card list says which cards are switched off.
+    const listed = await session.client.get<{ codes: { publicId: string; switchedOff: boolean; slug: string | null }[] }>(
+      `/api/owner/codes?q=${encodeURIComponent(user.email)}`,
+    );
+    expect(listed.body.codes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ publicId: user.publicId, switchedOff: false, slug: profile.slug }),
+        expect.objectContaining({ publicId: second.publicId, switchedOff: true, slug: profile.slug }),
+      ]),
+    );
+  });
+
+  it("add a card from stock (step-up): it becomes another active card of the shop", async () => {
+    const { user, page } = await shop();
+    const spare = await makeCard("in_stock");
+    const path = `/api/owner/users/${user.id}/cards/add`;
+    const fresh = await signedInOwner();
+    expect((await fresh.client.post(path, { publicId: spare.publicId })).status).toBe(403);
+    expect((await session.client.post(path, { publicId: "nope" })).status).toBe(400);
+    expect((await session.client.post(path, { publicId: (await makeCard("generated")).publicId })).status).toBe(409);
+    expect((await session.client.post(`/api/owner/users/${(await makeUserAccount("pending")).id}/cards/add`, { publicId: spare.publicId })).status).toBe(409);
+    expect((await session.client.post(`/api/owner/users/${randomUUID()}/cards/add`, { publicId: spare.publicId })).status).toBe(404);
+
+    const res = await session.client.post(path, { publicId: formatId(spare.publicId) });
+    expect(res.body).toEqual({ ok: true, card: { publicId: spare.publicId, status: "active" } });
+    expect(await cardRow(spare.publicId)).toMatchObject({ status: "active", accountId: user.id });
+    for (const id of [user.publicId, spare.publicId]) expect((await scan(`/q/${id}`)).location, id).toBe(page);
+    expect((await auditsOf(`qr:${spare.publicId}`)).find((a) => a.action === "card.add_to_account")?.meta).toEqual({ accountId: user.id });
+    // A card that is already set up can't be added again.
+    expect((await session.client.post(path, { publicId: spare.publicId })).status).toBe(409);
+  });
+
+  it("more cards, same card (step-up): N copies of one card's front, nothing secret, audited", async () => {
+    const { user } = await shop();
+    const path = `/api/owner/codes/${user.publicId}/reprint`;
+    const fresh = await signedInOwner();
+    expect((await download(fresh.client, "POST", path, { copies: 2 })).status).toBe(403);
+    for (const copies of [0, 51, 1.5]) expect((await session.client.post(path, { copies })).status, String(copies)).toBe(400);
+    expect((await session.client.post(path, { copies: 2, extra: true })).status).toBe(400);
+
+    const file = await download(session.client, "POST", path, { copies: 3 });
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-type")).toBe("application/zip");
+    expect(file.headers.get("cache-control")).toBe("no-store");
+    expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(file.headers.get("content-disposition")).toBe(`attachment; filename="${formatId(user.publicId)}-cards.zip"`);
+    const zip = readPrintFile(file.bytes);
+    expect(zip.names.sort()).toEqual([`${formatId(user.publicId)}-cards.csv`, `${formatId(user.publicId)}-fronts.pdf`]);
+    expect(zip.header).toEqual(["Printed ID", "QR link", "NFC link", "Copies"]);
+    expect(zip.rows).toEqual([{ printedId: formatId(user.publicId), qrLink: `${appUrl()}/q/${user.publicId}`, nfcLink: `${appUrl()}/t/${user.publicId}` }]);
+    expect(zip.csv).toMatch(/"3"\s*$/);
+    expect(zip.csv).not.toMatch(/card.?code|scratch/i);
+    expect((await PDFDocument.load(zip.pdf)).getPageCount()).toBe(3);
+    const audit = (await auditsOf(`qr:${user.publicId}`)).find((a) => a.action === "card.reprint");
+    expect(audit?.meta).toEqual({ copies: 3, accountId: user.id });
+
+    // Not for a switched-off card, or a card of a suspended account.
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/switch-off`)).status).toBe(200);
+    expect((await session.client.post(path, { copies: 1 })).status).toBe(409);
+    const paused = await makeUserAccount("suspended");
+    expect((await session.client.post(`/api/owner/codes/${paused.publicId}/reprint`, { copies: 1 })).status).toBe(409);
+    expect((await session.client.post("/api/owner/codes/0123456789AB/reprint", { copies: 1 })).status).toBe(404);
+  });
+
+  it("more cards, new cards (step-up): N new cards bound to the shop, each opening its page", async () => {
+    const { user, profile, page } = await shop();
+    const path = `/api/owner/users/${user.id}/cards`;
+    const fresh = await signedInOwner();
+    expect((await download(fresh.client, "POST", path, { count: 2 })).status).toBe(403);
+    for (const count of [0, 51]) expect((await session.client.post(path, { count })).status, String(count)).toBe(400);
+    for (const state of ["suspended", "pending", "approved"] as const) {
+      const other = await makeUserAccount(state);
+      if (other.approvalCode) secrets.push(other.approvalCode);
+      expect((await session.client.post(`/api/owner/users/${other.id}/cards`, { count: 1 })).status, state).toBe(409);
+    }
+    expect((await session.client.post(`/api/owner/users/${randomUUID()}/cards`, { count: 1 })).status).toBe(404);
+
+    const file = await download(session.client, "POST", path, { count: 3 });
+    expect(file.status).toBe(200);
+    expect(file.headers.get("cache-control")).toBe("no-store");
+    expect(file.headers.get("content-disposition")).toMatch(/^attachment; filename="B-\d{4}-cards\.zip"$/);
+    const zip = readPrintFile(file.bytes);
+    expect(zip.header).toEqual(["Printed ID", "QR link", "NFC link", "Copies"]);
+    expect(zip.rows).toHaveLength(3);
+    expect(zip.csv).not.toMatch(/card.?code|scratch/i);
+    expect((await PDFDocument.load(zip.pdf)).getPageCount()).toBe(3);
+
+    const [issued] = (await auditsOf(`user:${user.id}`)).filter((a) => a.action === "card.issue_for_account");
+    const meta = issued!.meta as { publicIds: string[]; batchId: string };
+    expect(meta.publicIds).toHaveLength(3);
+    expect(zip.rows.map((r) => r.printedId).sort()).toEqual(meta.publicIds.map(formatId).sort());
+    const cards = await withSystem((tx) => tx.select().from(qrCodes).where(eq(qrCodes.batchId, meta.batchId)));
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      expect(card).toMatchObject({ status: "active", accountId: user.id, cardCodeHmac: null });
+      expect((await scan(`/q/${card.publicId}`)).location, card.publicId).toBe(page);
+    }
+    // Each new card switches off by itself; the others keep working.
+    const [first, second] = cards;
+    expect((await session.client.post(`/api/owner/codes/${first!.publicId}/switch-off`)).status).toBe(200);
+    expect((await scan(`/q/${first!.publicId}`)).location).toBe(setupOf(first!.publicId));
+    expect((await scan(`/q/${second!.publicId}`)).location).toBe(page);
+    expect(await mainCard(profile.id)).toBe(user.cardId);
+
+    // The batch row behind them is not a printing batch: not on Batches.
+    const batches = await session.client.get<{ batches: { id: string }[] }>("/api/owner/batches");
+    expect(batches.body.batches.map((b) => b.id)).not.toContain(meta.batchId);
+    expect((await session.client.get(`/api/owner/batches/${meta.batchId}`)).status).toBe(404);
+  });
+
+  it("reprint, new cards and add from stock share a limit per owner (429)", async () => {
+    const { user } = await shop();
+    const owner = await signedInOwner();
+    await stepUp(owner);
+    await limiter("owner_cards_1h", LIMITS.ownerCards.filesPerHour).penalty(owner.owner.id, LIMITS.ownerCards.filesPerHour.points);
+    for (const [path, body] of [
+      [`/api/owner/codes/${user.publicId}/reprint`, { copies: 1 }],
+      [`/api/owner/users/${user.id}/cards`, { count: 1 }],
+      [`/api/owner/users/${user.id}/cards/add`, { publicId: (await makeCard("in_stock")).publicId }],
+    ] as const) {
+      const res = await owner.client.post(path, body);
+      expect(res.status, path).toBe(429);
+      expect(res.headers.get("retry-after"), path).toBeTruthy();
+    }
   });
 
   it("nothing secret reached the logs or job rows", async () => {

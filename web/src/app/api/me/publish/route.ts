@@ -16,6 +16,6 @@ export const POST = userRoute(async (req, _ctx, user) => {
   const result = await publishDraft(user.userId, user.ip);
   if (result.kind === "not_found") return notFound();
   if (result.kind === "refused") return json({ error: result.error }, { status: result.status });
-  refreshCardAndPage({ publicIds: [result.publicId], profileId: result.profileId, slug: result.slug });
+  refreshCardAndPage({ publicIds: result.publicIds, profileId: result.profileId, slug: result.slug });
   return json({ ok: true, slug: result.slug, publishedAt: result.publishedAt, publishedVersion: result.publishedVersion });
 });

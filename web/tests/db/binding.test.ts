@@ -1,9 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { closeDb } from "@/server/db";
-import { withOwner, withSystem } from "@/server/db/context";
-import { qrCodes } from "@/server/db/schema";
-import { expectPgError, makeBatch, makeCard, makeOwner, makeProfile, makeUser, rawClient } from "./rows";
+import { withOwner, withPublic, withSystem } from "@/server/db/context";
+import { profiles, qrCodes } from "@/server/db/schema";
+import { expectPgError, makeActiveAccount, makeBatch, makeCard, makeOwner, makeProfile, makeUser, rawClient } from "./rows";
 
 /** Plan section 5: a bound QR never changes owner, a retired QR is never reused, QR rows are never deleted. */
 
@@ -120,7 +120,11 @@ describe("QR rows are never deleted", () => {
 
 describe("one QR per page, one page per QR", () => {
   it("a second profile on the same QR fails with profiles_qr_unique", async () => {
-    const { card, user } = await boundCard();
+    // An approved card is not bound yet (as at approval), so profile_card_guard lets both inserts through.
+    const owner = await makeOwner();
+    const batch = await makeBatch(owner.id);
+    const card = await makeCard(batch.id, { status: "approved" });
+    const user = await makeUser();
     await makeProfile(user.id, card.id);
     const other = await makeUser();
     await expectPgError(makeProfile(other.id, card.id), { code: "23505", constraint: "profiles_qr_unique" });
@@ -134,5 +138,74 @@ describe("one QR per page, one page per QR", () => {
     const second = await makeCard(batch.id, { status: "active", accountId: user.id });
     await makeProfile(user.id, first.id);
     await expectPgError(makeProfile(user.id, second.id), { code: "23505", constraint: "profiles_user_unique" });
+  });
+});
+
+describe("several cards per account", () => {
+  type Dest = { qr_id: string; user_id: string; profile_id: string; slug: string; published: boolean };
+  type State = { status: string; business_name: string | null; slug: string | null; published: boolean };
+  type PageRow = { profile_id: string; published: unknown; page_active: boolean };
+  const destination = (publicId: string) =>
+    withPublic(async (tx) => (await tx.execute<Dest>(sql`select * from public_card_destination(${publicId})`)).rows);
+  const state = (publicId: string) => withPublic(async (tx) => (await tx.execute<State>(sql`select * from public_card_state(${publicId})`)).rows);
+  const bySlug = (slug: string) => withPublic(async (tx) => (await tx.execute<PageRow>(sql`select * from public_profile_by_slug(${slug})`)).rows);
+  const setStatus = (id: string, status: "active" | "suspended") =>
+    withSystem((tx) => tx.update(qrCodes).set({ status }).where(eq(qrCodes.id, id)));
+
+  /** A published account with its main card and a second active card. */
+  async function twoCards() {
+    const account = await makeActiveAccount({ published: "Two cards" });
+    const second = await makeCard(account.batch.id, { status: "active", accountId: account.user.id });
+    return { ...account, second };
+  }
+
+  it("every active card of an account opens the same page and shows the same business", async () => {
+    const { card, second, user, profile } = await twoCards();
+    for (const c of [card, second]) {
+      expect(await destination(c.publicId), c.publicId).toEqual([{ qr_id: c.id, user_id: user.id, profile_id: profile.id, slug: profile.slug, published: true }]);
+      expect((await state(c.publicId))[0]).toMatchObject({ status: "active", business_name: "Mehra Sweets", slug: profile.slug, published: true });
+    }
+    // A suspended card of the account opens nothing and shows no business.
+    await setStatus(second.id, "suspended");
+    expect(await destination(second.publicId)).toEqual([]);
+    expect((await state(second.publicId))[0]).toMatchObject({ status: "suspended", business_name: null, slug: null, published: false });
+  });
+
+  it("a page can't point at another account's card", async () => {
+    const one = await makeActiveAccount();
+    const two = await makeActiveAccount();
+    await expectPgError(
+      withSystem((tx) => tx.update(profiles).set({ qrId: two.card.id }).where(eq(profiles.id, one.profile.id))),
+      { message: /belongs to another account/ },
+    );
+    const stranger = await makeUser();
+    const spare = await makeCard(one.batch.id, { status: "active", accountId: stranger.id });
+    await expectPgError(makeProfile(one.user.id, spare.id), { message: /belongs to another account/ });
+    // Its own second card is fine.
+    const own = await makeCard(one.batch.id, { status: "active", accountId: one.user.id });
+    await withSystem((tx) => tx.update(profiles).set({ qrId: own.id }).where(eq(profiles.id, one.profile.id)));
+  });
+
+  it("only a suspended card can be marked switched off", async () => {
+    const { card } = await makeActiveAccount();
+    await expectPgError(
+      withSystem((tx) => tx.update(qrCodes).set({ switchedOffAt: new Date() }).where(eq(qrCodes.id, card.id))),
+      { code: "23514", constraint: "qr_codes_switched_off_status" },
+    );
+    await withSystem((tx) => tx.update(qrCodes).set({ status: "suspended", switchedOffAt: new Date() }).where(eq(qrCodes.id, card.id)));
+    await expectPgError(
+      withSystem((tx) => tx.update(qrCodes).set({ status: "active" }).where(eq(qrCodes.id, card.id))),
+      { code: "23514", constraint: "qr_codes_switched_off_status" },
+    );
+  });
+
+  it("the page stays live while any card of the account is active", async () => {
+    const { card, second, profile } = await twoCards();
+    await setStatus(card.id, "suspended");
+    expect((await bySlug(profile.slug))[0]).toMatchObject({ profile_id: profile.id, page_active: true, published: expect.anything() });
+    await setStatus(second.id, "suspended");
+    expect((await bySlug(profile.slug))[0]).toMatchObject({ page_active: false, published: null });
+    await setStatus(second.id, "active");
+    expect((await bySlug(profile.slug))[0]).toMatchObject({ page_active: true });
   });
 });

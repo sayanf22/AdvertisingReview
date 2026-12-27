@@ -1,17 +1,27 @@
 import { and, count, desc, eq, ilike, inArray, like, ne, or, sql, type SQL } from "drizzle-orm";
-import { displayName, normalizeCode } from "@/lib/codes";
+import { displayName, formatId, normalizeCode } from "@/lib/codes";
 import { audit } from "../audit";
+import { accountCards, ensureMainCard } from "../cards/account-cards";
+import { freshPublicIds } from "../cards/batches";
 import { batchCode } from "../cards/codes";
 import { RESET_COUNTERS } from "../cards/counters";
 import { lockCard } from "../cards/lock";
+import { buildFrontsFile, frontsFileNames } from "../cards/print-file";
 import { assertMove, assertReplacementTarget, foldLegacySold, isReadyForSetup, READY_FOR_SETUP, type CardStatus } from "../cards/states";
+import { config } from "../config";
 import { withOwner, type Tx } from "../db/context";
+import { isUniqueViolation } from "../db/errors";
 import { batches, claims, profiles, qrCodes, users } from "../db/schema";
+import { LIMITS } from "../limits";
+import { limiter } from "../ratelimit";
 import { likeEscape, phonePattern } from "./search";
+import { lockUser } from "./users";
 
 /**
  * Owner console, Codes (plan sections 2, 5, 7): every card across batches, deactivating and releasing
- * cards, and "replace damaged card", the only way an account's card can change. Cards have no card
+ * cards, and an account's cards (FEAT-001): replace, switch off and on, add a card from stock, and more
+ * cards for a shop (reprint the same card, or new cards bound to it). A card is bound to one account
+ * for good; an account can have several cards, and every active one opens its page. Cards have no card
  * code (FEAT-0); a card is named after its business, or the person for a personal page, and shows the
  * account's email, its main ID.
  */
@@ -42,7 +52,10 @@ export type OwnerCodeRow = {
   title: string | null;
   /** The account's email (or the waiting sign-up's): its main ID. Null for blank cards. */
   email: string | null;
+  /** The account's page (every card of the account opens it). */
   slug: string | null;
+  /** The owner switched this one card off (status `suspended`); switch on brings it back. */
+  switchedOff: boolean;
 };
 export const CARD_GROUPS = ["active", "inactive"] as const;
 export type CardGroup = (typeof CARD_GROUPS)[number];
@@ -99,12 +112,13 @@ export async function listCodes(opts: { status?: CardStatus; group?: CardGroup; 
           pendingName,
           pendingEmail,
           slug: profiles.slug,
+          switchedOff: sql<boolean>`${qrCodes.switchedOffAt} is not null`,
         })
         .from(qrCodes)
         .innerJoin(batches, eq(batches.id, qrCodes.batchId))
         .leftJoin(users, eq(users.id, qrCodes.accountId))
         .leftJoin(claims, eq(claims.id, qrCodes.claimId))
-        .leftJoin(profiles, eq(profiles.qrId, qrCodes.id));
+        .leftJoin(profiles, eq(profiles.userId, qrCodes.accountId));
     // The "Not active" list starts with the cards that need the owner.
     const order = opts.group === "inactive" ? [INACTIVE_ORDER, desc(batches.seq), qrCodes.publicId] : [desc(batches.seq), qrCodes.publicId];
 
@@ -139,6 +153,7 @@ export async function listCodes(opts: { status?: CardStatus; group?: CardGroup; 
           title: r.accountId ? displayName({ kind: r.kind, name: r.accountName!, businessName: r.businessName }) : r.pendingName,
           email: r.accountId ? r.email : r.pendingEmail,
           slug: r.slug,
+          switchedOff: r.switchedOff,
         }),
       ),
       total: Number(total?.n ?? 0),
@@ -186,9 +201,51 @@ export function releaseCard(actor: Actor, publicId: string): Promise<Fail | { ki
   });
 }
 
+/* ------------------------------------------------------------------------------------------------ */
+/* Several cards per account (FEAT-001): replace, switch off/on, add from stock, more cards           */
+/* ------------------------------------------------------------------------------------------------ */
+
+/** What a route needs to drop the scan cache and expire the page after a card change. */
+export type Refresh = { publicIds: string[]; profileId: string | null; slug: string | null };
+type Limited = { kind: "limited"; retryAfter: number };
+
+const CARD_TEXT = {
+  notActive: "Only an active card can be replaced.",
+  accountNotApproved: "Activate the account first in Users.",
+  noNewCard: "There is no card with the new ID.",
+  newNotInStock: "The new card must be in stock (not set up or waiting for approval).",
+  switchOffActive: "Only an active card can be switched off.",
+  switchOnOff: "Only a switched-off card can be switched on.",
+  noStockCard: "There is no card with this ID.",
+  stockNotInStock: "Only a card in stock can be added (not set up or waiting for approval).",
+  shopNotReady: "Only an approved shop that has finished set-up and has a card can get more cards.",
+  shopNeedsActive: "This shop needs an active card first.",
+  reprintActive: "Only an active card of an approved shop can be printed again.",
+} as const;
+
+/** Reprint, new cards and add from stock share one limit per owner. */
+const ownerCardsLimiter = () => limiter("owner_cards_1h", LIMITS.ownerCards.filesPerHour);
+
+/**
+ * The card's account for a card-first action, read without a lock: then the user is locked, then the
+ * card (lock order users → qr_codes), and the caller re-checks the card under its lock.
+ */
+async function lockCardWithAccount(tx: Tx, publicId: string) {
+  const [peek] = await tx.select({ accountId: qrCodes.accountId }).from(qrCodes).where(eq(qrCodes.publicId, publicId));
+  if (!peek) return null;
+  const user = peek.accountId ? await lockUser(tx, peek.accountId) : null;
+  const card = await lockCard(tx, publicId);
+  if (!card) return null;
+  return { card, user: user && card.accountId === user.id ? user : null };
+}
+
 export type ReplaceResult =
   | Fail
-  | { kind: "ok"; old: { publicId: string; status: "retired" }; new: { publicId: string; status: "active" }; profileId: string | null };
+  | ({
+      kind: "ok";
+      old: { publicId: string; status: "active" | "suspended" };
+      new: { publicId: string; status: "active" };
+    } & Refresh);
 
 async function lockPair(tx: Tx, a: string, b: string) {
   // Always the same order, so two replaces on the same pair can't deadlock.
@@ -199,34 +256,217 @@ async function lockPair(tx: Tx, a: string, b: string) {
 }
 
 /**
- * Replace a damaged or lost card (plan section 5, after step-up): the old card is retired for good
- * (scanning it shows "no longer active"), an in-stock card becomes the account's active card, and the
- * page moves to it. The account keeps its page and analytics. Both cards are audited.
+ * Replace a damaged or lost card (plan section 5, after step-up): an in-stock card becomes an active
+ * card of the same account and its main card (My QR). `keepOld` keeps the old card active too (both
+ * open the page); otherwise the old card is switched off, which the owner can undo with switch on.
+ * A card is never moved to another account (qr_binding_guard). Both cards are audited.
  */
-export function replaceCard(actor: Actor, oldId: string, newId: string, reason: string): Promise<ReplaceResult> {
+export function replaceCard(actor: Actor, oldId: string, newId: string, reason: string, keepOld: boolean): Promise<ReplaceResult> {
   return withOwner(async (tx): Promise<ReplaceResult> => {
+    const [peek] = await tx.select({ accountId: qrCodes.accountId }).from(qrCodes).where(eq(qrCodes.publicId, oldId));
+    if (!peek) return { kind: "not_found" };
+    const user = peek.accountId ? await lockUser(tx, peek.accountId) : null;
     const [old, next] = await lockPair(tx, oldId, newId);
     if (!old) return { kind: "not_found" };
-    if (old.status !== "active" || !old.accountId) return { kind: "state", error: "Only an active card can be replaced." };
-    if (!next) return { kind: "state", error: "There is no card with the new ID." };
-    if (!isReadyForSetup(next.status)) return { kind: "state", error: "The new card must be in stock (not set up or waiting for approval)." };
-    assertMove(old.status, "retired");
+    if (old.status !== "active" || !old.accountId || !user || old.accountId !== user.id) return { kind: "state", error: CARD_TEXT.notActive };
+    if (user.status !== "approved") return { kind: "state", error: CARD_TEXT.accountNotApproved };
+    if (!next) return { kind: "state", error: CARD_TEXT.noNewCard };
+    if (!isReadyForSetup(next.status)) return { kind: "state", error: CARD_TEXT.newNotInStock };
     assertReplacementTarget(next.status);
 
-    await tx.update(qrCodes).set({ status: "retired" }).where(eq(qrCodes.id, old.id));
     await tx
       .update(qrCodes)
-      .set({ status: "active", accountId: old.accountId, soldAt: sql`now()`, soldBy: actor.ownerId })
+      .set({ status: "active", accountId: user.id, claimId: null, soldAt: sql`now()`, soldBy: actor.ownerId })
       .where(eq(qrCodes.id, next.id));
-    const [profile] = await tx.update(profiles).set({ qrId: next.id }).where(eq(profiles.qrId, old.id)).returning({ id: profiles.id });
-    const meta = { reason, accountId: old.accountId };
-    await audit(tx, { actorId: actor.ownerId, action: "card.retire", target: `qr:${old.publicId}`, ip: actor.ip, meta: { ...meta, replacedBy: next.publicId } });
-    await audit(tx, { actorId: actor.ownerId, action: "card.replace", target: `qr:${next.publicId}`, ip: actor.ip, meta: { ...meta, replaces: old.publicId } });
+    const [profile] = await tx.update(profiles).set({ qrId: next.id }).where(eq(profiles.userId, user.id)).returning({ id: profiles.id, slug: profiles.slug });
+    if (!keepOld) {
+      assertMove(old.status, "suspended");
+      await tx.update(qrCodes).set({ status: "suspended", switchedOffAt: sql`now()` }).where(eq(qrCodes.id, old.id));
+      await audit(tx, {
+        actorId: actor.ownerId,
+        action: "card.switch_off",
+        target: `qr:${old.publicId}`,
+        ip: actor.ip,
+        meta: { reason, replacedBy: next.publicId, accountId: user.id },
+      });
+    }
+    await audit(tx, {
+      actorId: actor.ownerId,
+      action: "card.replace",
+      target: `qr:${next.publicId}`,
+      ip: actor.ip,
+      meta: { replaces: old.publicId, keepOld, reason, accountId: user.id },
+    });
     return {
       kind: "ok",
-      old: { publicId: old.publicId, status: "retired" },
+      old: { publicId: old.publicId, status: keepOld ? "active" : "suspended" },
       new: { publicId: next.publicId, status: "active" },
+      publicIds: [old.publicId, next.publicId],
       profileId: profile?.id ?? null,
+      slug: profile?.slug ?? null,
     };
   });
+}
+
+export type SwitchResult = Fail | ({ kind: "ok"; card: { publicId: string; status: "active" | "suspended" } } & Refresh);
+
+/**
+ * Switch one card off (no step-up, like Deactivate): it stops opening the page and shows "no longer
+ * opens a page", while the shop's other cards keep working. Reversible with switch on. Switching off
+ * the last active card is allowed: the page is then offline until a card is switched on.
+ */
+export function switchCardOff(actor: Actor, publicId: string): Promise<SwitchResult> {
+  return withOwner(async (tx): Promise<SwitchResult> => {
+    const locked = await lockCardWithAccount(tx, publicId);
+    if (!locked) return { kind: "not_found" };
+    const { card, user } = locked;
+    if (card.status !== "active" || !user) return { kind: "state", error: CARD_TEXT.switchOffActive };
+    if (user.status !== "approved") return { kind: "state", error: CARD_TEXT.accountNotApproved };
+    assertMove(card.status, "suspended");
+    await tx.update(qrCodes).set({ status: "suspended", switchedOffAt: sql`now()` }).where(eq(qrCodes.id, card.id));
+    const page = await ensureMainCard(tx, user.id);
+    await audit(tx, { actorId: actor.ownerId, action: "card.switch_off", target: `qr:${card.publicId}`, ip: actor.ip, meta: { accountId: user.id } });
+    return { kind: "ok", card: { publicId: card.publicId, status: "suspended" }, publicIds: [card.publicId], profileId: page?.profileId ?? null, slug: page?.slug ?? null };
+  });
+}
+
+/** Switch a switched-off card back on. Refused while its account is suspended (reactivate it in Users). */
+export function switchCardOn(actor: Actor, publicId: string): Promise<SwitchResult> {
+  return withOwner(async (tx): Promise<SwitchResult> => {
+    const locked = await lockCardWithAccount(tx, publicId);
+    if (!locked) return { kind: "not_found" };
+    const { card, user } = locked;
+    if (card.status !== "suspended" || !user) return { kind: "state", error: CARD_TEXT.switchOnOff };
+    if (user.status !== "approved") return { kind: "state", error: CARD_TEXT.accountNotApproved };
+    if (!card.switchedOffAt) return { kind: "state", error: CARD_TEXT.switchOnOff };
+    assertMove(card.status, "active");
+    await tx.update(qrCodes).set({ status: "active", switchedOffAt: null }).where(eq(qrCodes.id, card.id));
+    const page = await ensureMainCard(tx, user.id);
+    await audit(tx, { actorId: actor.ownerId, action: "card.switch_on", target: `qr:${card.publicId}`, ip: actor.ip, meta: { accountId: user.id } });
+    return { kind: "ok", card: { publicId: card.publicId, status: "active" }, publicIds: [card.publicId], profileId: page?.profileId ?? null, slug: page?.slug ?? null };
+  });
+}
+
+/** A shop that may get more cards: approved, set up (approval code entered) and with a card that isn't retired. */
+async function lockShop(tx: Tx, userId: string) {
+  const user = await lockUser(tx, userId);
+  if (!user) return { fail: { kind: "not_found" } as Fail };
+  const cards = await accountCards(tx, user.id, { lock: true });
+  if (user.status !== "approved" || !user.activatedAt || !cards.some((c) => c.status !== "retired")) {
+    return { fail: { kind: "state", error: CARD_TEXT.shopNotReady } as Fail };
+  }
+  return { user, cards };
+}
+
+export type AddCardResult = Fail | Limited | ({ kind: "ok"; card: { publicId: string; status: "active" } } & Refresh);
+
+/** Add a card from stock to a shop (step-up): the in-stock card becomes active and opens the shop's page. */
+export function addStockCard(actor: Actor, userId: string, publicId: string): Promise<AddCardResult> {
+  return withOwner(async (tx): Promise<AddCardResult> => {
+    const shop = await lockShop(tx, userId);
+    if ("fail" in shop) return shop.fail!;
+    const card = await lockCard(tx, publicId);
+    if (!card) return { kind: "state", error: CARD_TEXT.noStockCard };
+    if (!isReadyForSetup(card.status)) return { kind: "state", error: CARD_TEXT.stockNotInStock };
+    assertReplacementTarget(card.status);
+    const allowed = await ownerCardsLimiter().consume(actor.ownerId);
+    if (!allowed.allowed) return { kind: "limited", retryAfter: allowed.retryAfter };
+    await tx
+      .update(qrCodes)
+      .set({ status: "active", accountId: shop.user.id, claimId: null, soldAt: sql`now()`, soldBy: actor.ownerId })
+      .where(eq(qrCodes.id, card.id));
+    const page = await ensureMainCard(tx, shop.user.id);
+    await audit(tx, { actorId: actor.ownerId, action: "card.add_to_account", target: `qr:${card.publicId}`, ip: actor.ip, meta: { accountId: shop.user.id } });
+    return { kind: "ok", card: { publicId: card.publicId, status: "active" }, publicIds: [card.publicId], profileId: page?.profileId ?? null, slug: page?.slug ?? null };
+  });
+}
+
+export type CardsFileResult = Fail | Limited | ({ kind: "ok"; zip: Uint8Array; filename: string } & Refresh);
+
+/**
+ * More cards for this shop, Same card (step-up): `copies` print pages of one card's front. Every copy
+ * is the same card (same QR, printed ID and NFC link), so switching the card off stops every copy. The
+ * file has no secret; it is built now and never stored. Audited.
+ */
+export async function reprintCard(actor: Actor, publicId: string, copies: number): Promise<CardsFileResult> {
+  const found = await withOwner(async (tx) => {
+    const [row] = await tx
+      .select({ card: qrCodes, user: users })
+      .from(qrCodes)
+      .leftJoin(users, and(eq(users.id, qrCodes.accountId), eq(users.role, "user")))
+      .where(eq(qrCodes.publicId, publicId));
+    return row ?? null;
+  });
+  if (!found) return { kind: "not_found" };
+  const { card, user } = found;
+  if (card.status !== "active" || card.switchedOffAt || !user || user.status !== "approved") return { kind: "state", error: CARD_TEXT.reprintActive };
+  const allowed = await ownerCardsLimiter().consume(actor.ownerId);
+  if (!allowed.allowed) return { kind: "limited", retryAfter: allowed.retryAfter };
+
+  const code = formatId(card.publicId);
+  const zip = await buildFrontsFile({ code, name: displayName(user) }, [{ publicId: card.publicId, copies }], config().APP_URL);
+  await withOwner((tx) =>
+    audit(tx, { actorId: actor.ownerId, action: "card.reprint", target: `qr:${card.publicId}`, ip: actor.ip, meta: { copies, accountId: user.id } }),
+  );
+  return { kind: "ok", zip, filename: frontsFileNames(code).zip, publicIds: [], profileId: null, slug: null };
+}
+
+/**
+ * More cards for this shop, New card (step-up): `count` new cards (fresh random ids, like a batch),
+ * bound to the shop's account and active in one transaction, so they never pass through In stock and
+ * nobody else can set them up. They sit in a batch row marked `issued_for` (not listed on Batches).
+ * The print file (fronts + CSV) is built now and never stored; a lost one is recovered with Same card.
+ */
+export async function issueCardsForAccount(actor: Actor, userId: string, count: number): Promise<CardsFileResult> {
+  for (let attempt = 1; ; attempt++) {
+    const ids = await freshPublicIds(count);
+    try {
+      const done = await withOwner(async (tx) => {
+        const shop = await lockShop(tx, userId);
+        if ("fail" in shop) return shop.fail!;
+        const { user, cards } = shop;
+        if (!cards.some((c) => c.status === "active")) return { kind: "state", error: CARD_TEXT.shopNeedsActive } as const;
+        const allowed = await ownerCardsLimiter().consume(actor.ownerId);
+        if (!allowed.allowed) return { kind: "limited", retryAfter: allowed.retryAfter } as const;
+        const name = displayName(user);
+        const [batch] = await tx
+          .insert(batches)
+          .values({
+            name: `Cards for ${name}`.slice(0, 60),
+            size: count,
+            status: "ready",
+            createdBy: actor.ownerId,
+            issuedFor: user.id,
+            printFileDownloadedAt: sql`now()`,
+          })
+          .returning();
+        await tx.insert(qrCodes).values(
+          ids.map((publicId) => ({
+            publicId,
+            batchId: batch!.id,
+            status: "active" as const,
+            accountId: user.id,
+            soldAt: sql`now()`,
+            soldBy: actor.ownerId,
+          })),
+        );
+        const page = await ensureMainCard(tx, user.id);
+        await audit(tx, {
+          actorId: actor.ownerId,
+          action: "card.issue_for_account",
+          target: `user:${user.id}`,
+          ip: actor.ip,
+          meta: { publicIds: ids, batchId: batch!.id },
+        });
+        return { kind: "ok", name, code: batchCode(batch!.seq), page } as const;
+      });
+      if (done.kind !== "ok") return done;
+      const zip = await buildFrontsFile({ code: done.code, name: done.name }, ids.map((publicId) => ({ publicId, copies: 1 })), config().APP_URL);
+      return { kind: "ok", zip, filename: frontsFileNames(done.code).zip, publicIds: ids, profileId: done.page?.profileId ?? null, slug: done.page?.slug ?? null };
+    } catch (error) {
+      // Another batch took one of the ids between the check and the insert: try new ones.
+      if (attempt < 3 && isUniqueViolation(error, "qr_codes_public_id_unique")) continue;
+      throw error;
+    }
+  }
 }

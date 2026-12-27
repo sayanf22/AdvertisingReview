@@ -111,14 +111,10 @@ export const printFileNames = (batch: Pick<PrintBatch, "code">) => ({
   csv: `${batch.code}-cards.csv`,
 });
 
-/** Builds the ZIP (PDF + CSV) in memory. */
-export async function buildPrintFile(batch: PrintBatch, cards: readonly PrintCard[], appUrl: string): Promise<Uint8Array> {
-  const links = linksFor(appUrl);
-  const domain = new URL(appUrl).host;
-
+async function newDocument(title: string, subject: string): Promise<{ doc: PDFDocument; fonts: Fonts }> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`${brand.name} print file ${batch.code}`);
-  doc.setSubject(batch.name);
+  doc.setTitle(title);
+  doc.setSubject(subject);
   doc.setCreator(brand.name);
   doc.setProducer(brand.name);
   const fonts: Fonts = {
@@ -126,8 +122,19 @@ export async function buildPrintFile(batch: PrintBatch, cards: readonly PrintCar
     F2: await doc.embedFont(StandardFonts.HelveticaBold),
     F3: await doc.embedFont(StandardFonts.CourierBold),
   };
+  return { doc, fonts };
+}
+
+const savePdf = (doc: PDFDocument) => doc.save({ useObjectStreams: false, objectsPerTick: Infinity });
+
+/** Builds the ZIP (PDF + CSV) in memory. */
+export async function buildPrintFile(batch: PrintBatch, cards: readonly PrintCard[], appUrl: string): Promise<Uint8Array> {
+  const links = linksFor(appUrl);
+  const domain = new URL(appUrl).host;
+
+  const { doc, fonts } = await newDocument(`${brand.name} print file ${batch.code}`, batch.name);
   for (const card of cards) addPage(doc, fonts, front(fonts, card, links, domain));
-  const pdf = await doc.save({ useObjectStreams: false, objectsPerTick: Infinity });
+  const pdf = await savePdf(doc);
 
   const csv = toCsv([
     ["Printed ID", "QR link", "NFC link"],
@@ -135,5 +142,33 @@ export async function buildPrintFile(batch: PrintBatch, cards: readonly PrintCar
   ]);
   const names = printFileNames(batch);
   // The PDF streams are already deflated; only the CSV is worth compressing.
+  return zipSync({ [names.pdf]: [pdf, { level: 0 }], [names.csv]: [strToU8(csv), { level: 6 }] });
+}
+
+export const frontsFileNames = (code: string) => ({ zip: `${code}-cards.zip`, pdf: `${code}-fronts.pdf`, csv: `${code}-cards.csv` });
+
+/**
+ * "More cards for this shop" (FEAT-001): fronts only, `copies` pages per card, and a CSV of
+ * Printed ID, QR link, NFC link, Copies. `code` is the card's AR-XXXX-XXXX-XXXX for a reprint, or the
+ * batch code for new cards. Bound cards carry no secret, so nothing here is one.
+ */
+export async function buildFrontsFile(
+  label: { code: string; name: string },
+  cards: readonly { publicId: string; copies: number }[],
+  appUrl: string,
+): Promise<Uint8Array> {
+  const links = linksFor(appUrl);
+  const domain = new URL(appUrl).host;
+  const { doc, fonts } = await newDocument(`${brand.name} cards ${label.code}`, label.name);
+  for (const card of cards) {
+    const page = front(fonts, card, links, domain);
+    for (let i = 0; i < card.copies; i++) addPage(doc, fonts, page);
+  }
+  const pdf = await savePdf(doc);
+  const csv = toCsv([
+    ["Printed ID", "QR link", "NFC link", "Copies"],
+    ...cards.map((c) => [formatId(c.publicId), links.qr(c.publicId), links.nfc(c.publicId), String(c.copies)]),
+  ]);
+  const names = frontsFileNames(label.code);
   return zipSync({ [names.pdf]: [pdf, { level: 0 }], [names.csv]: [strToU8(csv), { level: 6 }] });
 }

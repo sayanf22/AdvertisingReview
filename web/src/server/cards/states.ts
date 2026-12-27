@@ -22,9 +22,9 @@ const MOVES: Readonly<Record<CardStatus, readonly CardStatus[]>> = {
   // user enters the approval code (src/server/auth/card-auth-plugin.ts); owner cancels an approval whose
   // code was never entered (account deleted): back in stock, or On hold after the card's last sign-up
   approved: ["active", "in_stock", "held"],
-  // owner suspends the account; owner replaces a damaged card
+  // owner suspends the account or switches this one card off (switched_off_at set, FEAT-001)
   active: ["suspended", "retired"],
-  // owner reactivates
+  // owner reactivates the account, or switches the card back on
   suspended: ["active"],
   // owner releases after checking (counters reset): back in stock
   held: ["in_stock"],
@@ -63,8 +63,9 @@ export function assertMove(from: CardStatus, to: CardStatus): void {
 }
 
 /**
- * The one exception to the diagram (plan section 5, "replace damaged card"): an in-stock card becomes
- * the account's new active card while the old one is retired. Only `replaceCard` uses it.
+ * The one exception to the diagram (plan section 5, "replace damaged card"; FEAT-001 several cards per
+ * account): an in-stock card becomes an active card of an existing account. Only `replaceCard` and
+ * `addStockCard` (src/server/owner/codes.ts) use it.
  */
 export function assertReplacementTarget(status: CardStatus): void {
   if (!isReadyForSetup(status)) throw new CardMoveError(status, "active");

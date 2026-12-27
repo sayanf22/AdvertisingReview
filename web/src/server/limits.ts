@@ -114,6 +114,12 @@ export const LIMITS = {
    * downloaded again; a 5,000-card PDF takes a few seconds of CPU, so it is capped per owner.
    */
   printFile: { perOwnerHour: { points: 30, duration: HOUR } },
+  /**
+   * "More cards for this shop" and adding a stock card to a shop (FEAT-001): at most maxPerAction
+   * copies or new cards per action, and filesPerHour actions per owner (reprint, new cards and add
+   * from stock share it).
+   */
+  ownerCards: { maxPerAction: 50, filesPerHour: { points: 20, duration: HOUR } },
   /** Global failure circuits: when tripped, Turnstile is forced for everyone for this long. */
   circuits: {
     forceSeconds: HOUR,

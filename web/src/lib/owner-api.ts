@@ -162,8 +162,13 @@ export const releaseCard = (publicId: string) => post<{ ok: true; card: { public
 /** Puts an In stock card On hold so it can't be set up. */
 export const deactivateCard = (publicId: string) => post<{ ok: true }>(`/api/owner/codes/${encodeURIComponent(publicId)}/deactivate`);
 /** Retires a damaged card and binds a new in-stock card to the same account. Step-up. */
-export const replaceCard = (publicId: string, newPublicId: string, reason: string) =>
-  post<{ ok: true; old: { publicId: string }; new: { publicId: string } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/replace`, { newPublicId, reason });
+/** `keepOld`: the old card keeps working too; otherwise it is switched off (it can be switched on again). */
+export const replaceCard = (publicId: string, newPublicId: string, reason: string, keepOld = false) =>
+  post<{ ok: true; old: { publicId: string; status: string }; new: { publicId: string } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/replace`, {
+    newPublicId,
+    reason,
+    keepOld,
+  });
 
 /* ---------- sign-ups and accounts ---------- */
 

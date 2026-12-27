@@ -134,7 +134,14 @@ export function BatchDetail({ id }: { id: string }) {
       </div>
 
       <div className="no-print">
-        <CardBoard batch={id} q={needle} view={view} refresh={`${batch.status}|${fileState}|${changes}`} onChange={reload} />
+        <CardBoard
+          batch={id}
+          q={needle}
+          view={view}
+          refresh={`${batch.status}|${fileState}|${changes}`}
+          onChange={reload}
+          pendingHint={{ label: "See the steps at the top", href: "#batch-steps" }}
+        />
       </div>
     </>
   );
@@ -189,7 +196,7 @@ function Steps({ batch, busy, waiting, onPrint, onStock }: { batch: BatchSummary
   ];
 
   return (
-    <ol className="no-print grid gap-3 lg:grid-cols-3" aria-label="Batch steps">
+    <ol id="batch-steps" className="no-print grid scroll-mt-24 gap-3 lg:grid-cols-3" aria-label="Batch steps">
       {steps.map((s, i) => {
         const done = i < at || (i === 2 && stocked);
         const current = !done && !lost && (i === at || (i === 1 && downloaded && !stocked));

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -7,7 +7,7 @@ import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
 import { LIMITS } from "@/server/limits";
 import { limiter } from "@/server/ratelimit";
-import { accounts, approvalCodes, auditLog, profiles, qrCodes, users } from "@/server/db/schema";
+import { accounts, approvalCodes, auditLog, profiles, qrCodes, scanEvents, users } from "@/server/db/schema";
 import {
   cardRow,
   download,
@@ -397,6 +397,26 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     // A personal page is named after the person.
     await withSystem((tx) => tx.update(users).set({ kind: "personal" }).where(eq(users.id, active.id)));
     expect(await list(`group=active&q=${active.publicId}`)).toEqual([expect.objectContaining({ title: active.name })]);
+    // Card details: the person, the page type and the card's own numbers over 30 days (active cards only).
+    const visitor = randomBytes(32);
+    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 864e5);
+    const base = { qrId: active.cardId, userId: active.id, deviceClass: "mobile" as const };
+    await withSystem((tx) =>
+      tx.insert(scanEvents).values([
+        { ...base, medium: "qr", visitorHash: visitor, createdAt: at(0) },
+        { ...base, medium: "qr", visitorHash: visitor, createdAt: at(0) },
+        { ...base, medium: "nfc", visitorHash: randomBytes(32), createdAt: at(0) },
+        // The same visitor on another day counts again (hashes change every day).
+        { ...base, medium: "qr", visitorHash: visitor, createdAt: at(1) },
+        // Shared-link views and anything older than 30 days are not this card's scans.
+        { ...base, medium: "link", visitorHash: randomBytes(32), createdAt: at(0) },
+        { ...base, medium: "qr", visitorHash: randomBytes(32), createdAt: at(40) },
+      ]),
+    );
+    expect(await list(`group=active&q=${active.publicId}`)).toEqual([
+      expect.objectContaining({ owner: { name: active.name }, kind: "personal", switchedOff: false, stats: { scans: 4, visitors: 3 } }),
+    ]);
+    expect(await list(`group=inactive&q=${card.publicId}`)).toEqual([expect.objectContaining({ owner: null, kind: null, stats: null, switchedOff: false })]);
     // Legacy sold cards are listed and counted as in stock.
     const legacy = await makeCard("sold");
     const inBatch = await session.client.get<{ codes: { status: string }[]; counts: Record<string, number> }>(`/api/owner/codes?batch=${legacy.batchId}`);

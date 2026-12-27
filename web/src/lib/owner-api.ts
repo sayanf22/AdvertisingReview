@@ -73,6 +73,14 @@ export type OwnerCodeRow = {
   /** The account's email (or the waiting sign-up's): its main ID. Null for blank cards. */
   email: string | null;
   slug: string | null;
+  /** The owner switched this one card off; Activate switches it on again. */
+  switchedOff: boolean;
+  /** The account's person (cards with an account only). */
+  owner: { name: string } | null;
+  /** The account's page type, null until they pick one. */
+  kind: ProfileKind | null;
+  /** Active cards: QR scans + NFC taps and visitors (counted once per day) over the last 30 days. */
+  stats: { scans: number; visitors: number } | null;
 };
 
 export type CodeCounts = Record<CodeStatus | "all", number>;
@@ -161,14 +169,32 @@ export const exportBatch = (id: string) => download(`/api/owner/batches/${encode
 export const releaseCard = (publicId: string) => post<{ ok: true; card: { publicId: string; status: "in_stock" } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/release`);
 /** Puts an In stock card On hold so it can't be set up. */
 export const deactivateCard = (publicId: string) => post<{ ok: true }>(`/api/owner/codes/${encodeURIComponent(publicId)}/deactivate`);
-/** Retires a damaged card and binds a new in-stock card to the same account. Step-up. */
-/** `keepOld`: the old card keeps working too; otherwise it is switched off (it can be switched on again). */
-export const replaceCard = (publicId: string, newPublicId: string, reason: string, keepOld = false) =>
-  post<{ ok: true; old: { publicId: string; status: string }; new: { publicId: string } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/replace`, {
-    newPublicId,
-    reason,
-    keepOld,
-  });
+/**
+ * Binds an in-stock card to the same account as a damaged or lost one. Step-up.
+ * `keepOld`: the old card keeps working too; otherwise it is switched off (it can be switched on again).
+ */
+export const replaceCard = (publicId: string, newPublicId: string, reason: string, keepOld: boolean) =>
+  post<{ ok: true; old: { publicId: string; status: "active" | "suspended" }; new: { publicId: string; status: "active" } }>(
+    `/api/owner/codes/${encodeURIComponent(publicId)}/replace`,
+    { newPublicId, reason, keepOld },
+  );
+type CardAnswer = { ok: true; card: { publicId: string; status: CodeStatus } };
+/** One card stops opening the page; the shop's other cards keep working. */
+export const switchCardOff = (publicId: string) => post<CardAnswer>(`/api/owner/codes/${encodeURIComponent(publicId)}/switch-off`);
+/** A switched-off card opens the page again. */
+export const switchCardOn = (publicId: string) => post<CardAnswer>(`/api/owner/codes/${encodeURIComponent(publicId)}/switch-on`);
+
+/* ---------- more cards for a shop (all step-up) ---------- */
+
+/** Most cards (or copies) one action can make; the server checks the same number. */
+export const MAX_CARDS_PER_ACTION = 50;
+/** An in-stock card becomes another active card of the shop. */
+export const addStockCard = (userId: string, publicId: string) => post<CardAnswer>(`/api/owner/users/${encodeURIComponent(userId)}/cards/add`, { publicId });
+/** Same card: a print file (ZIP) with `copies` fronts of this card. */
+export const reprintCard = (publicId: string, copies: number) =>
+  download(`/api/owner/codes/${encodeURIComponent(publicId)}/reprint`, { method: "POST", body: { copies } });
+/** New card: `count` new cards bound to the shop, and their print file (ZIP). */
+export const issueCards = (userId: string, count: number) => download(`/api/owner/users/${encodeURIComponent(userId)}/cards`, { method: "POST", body: { count } });
 
 /* ---------- sign-ups and accounts ---------- */
 

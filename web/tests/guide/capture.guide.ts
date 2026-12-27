@@ -256,7 +256,7 @@ test("record the guide screens", async ({ browser }) => {
   await o.getByRole("button", { name: "What do the statuses mean?" }).click();
   await both(o, "o-preview", (p) => activeCards(p).getByRole("link", { name: "Preview what a scan shows" }));
   await activeCards(o).getByRole("button", { name: "Replace" }).click();
-  await both(o, "o-replace", (p) => p.getByRole("dialog").getByLabel("New card ID (in stock)"));
+  await both(o, "o-replace", (p) => p.getByRole("dialog").getByLabel("New card", { exact: true }));
   await o.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   const stock = (p: Page) => p.getByRole("region", { name: "Not active" }).getByRole("listitem").filter({ hasText: third.printedId });
   await both(o, "o-deactivate", (p) => stock(p).getByRole("button", { name: "Deactivate", exact: true }));

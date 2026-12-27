@@ -15,12 +15,17 @@ const styles: Record<CodeStatus, { cls: string; dot: string }> = {
   retired: { cls: "bg-cloud text-slate line-through", dot: "bg-slate" },
 };
 
-export function StatusBadge({ status, className }: { status: CodeStatus; className?: string }) {
+/** `switchedOff`: the owner switched this one card off (status suspended, the account itself is fine). */
+export function StatusBadge({ status, switchedOff, className }: { status: CodeStatus; switchedOff?: boolean; className?: string }) {
   const s = styles[status];
+  const off = switchedOff && status === "suspended";
   return (
-    <span title={statusMeaning[status]} className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap", s.cls, className)}>
+    <span
+      title={off ? "You switched this card off. Switch it on to open the page again." : statusMeaning[status]}
+      className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap", s.cls, className)}
+    >
       <span className={cn("size-1.5 rounded-full", s.dot)} />
-      {statusLabel[status]}
+      {off ? "Switched off" : statusLabel[status]}
     </span>
   );
 }

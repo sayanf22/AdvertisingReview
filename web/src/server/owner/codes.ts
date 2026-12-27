@@ -1,5 +1,7 @@
-import { and, count, desc, eq, ilike, inArray, like, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, like, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { displayName, formatId, normalizeCode } from "@/lib/codes";
+import type { ProfileKind } from "@/lib/types";
+import { addDays, ANALYTICS_TIME_ZONE, shopDay } from "../analytics/time";
 import { audit } from "../audit";
 import { accountCards, ensureMainCard } from "../cards/account-cards";
 import { freshPublicIds } from "../cards/batches";
@@ -11,7 +13,7 @@ import { assertMove, assertReplacementTarget, foldLegacySold, isReadyForSetup, R
 import { config } from "../config";
 import { withOwner, type Tx } from "../db/context";
 import { isUniqueViolation } from "../db/errors";
-import { batches, claims, profiles, qrCodes, users } from "../db/schema";
+import { batches, claims, profiles, qrCodes, scanEvents, users } from "../db/schema";
 import { LIMITS } from "../limits";
 import { limiter } from "../ratelimit";
 import { likeEscape, phonePattern } from "./search";
@@ -56,7 +58,47 @@ export type OwnerCodeRow = {
   slug: string | null;
   /** The owner switched this one card off (status `suspended`); switch on brings it back. */
   switchedOff: boolean;
+  /** The account's person (cards with an account only). */
+  owner: { name: string } | null;
+  /** The account's page type, null until they pick one (or for cards without an account). */
+  kind: ProfileKind | null;
+  /** Active cards: QR scans + NFC taps of this card and visitors (counted once per day) over the last 30 shop days. */
+  stats: { scans: number; visitors: number } | null;
 };
+
+/** Days in the per-card numbers on the card list. */
+export const CARD_STATS_DAYS = 30;
+const LOCAL_DAY = sql`(${scanEvents.createdAt} at time zone ${sql.raw(`'${ANALYTICS_TIME_ZONE}'`)})::date`;
+const dayStart = (day: string) => sql`(${day}::date::timestamp at time zone ${sql.raw(`'${ANALYTICS_TIME_ZONE}'`)})`;
+
+/**
+ * Scans + taps and visitors of each card over the last 30 shop days, from the raw events (kept 90
+ * days). Visitor hashes change every shop day, so visitors are unique per day, added up.
+ */
+async function cardStats(tx: Tx, cardIds: string[], now = new Date()) {
+  const out = new Map<string, { scans: number; visitors: number }>();
+  if (cardIds.length === 0) return out;
+  const today = shopDay(now);
+  const rows = await tx
+    .select({ qrId: scanEvents.qrId, scans: count(), visitors: sql<number>`count(distinct ${scanEvents.visitorHash})` })
+    .from(scanEvents)
+    .where(
+      and(
+        inArray(scanEvents.qrId, cardIds),
+        inArray(scanEvents.medium, ["qr", "nfc"]),
+        gte(scanEvents.createdAt, dayStart(addDays(today, -(CARD_STATS_DAYS - 1)))),
+        lt(scanEvents.createdAt, dayStart(addDays(today, 1))),
+      ),
+    )
+    .groupBy(scanEvents.qrId, LOCAL_DAY);
+  for (const r of rows) {
+    const s = out.get(r.qrId) ?? { scans: 0, visitors: 0 };
+    s.scans += Number(r.scans);
+    s.visitors += Number(r.visitors);
+    out.set(r.qrId, s);
+  }
+  return out;
+}
 export const CARD_GROUPS = ["active", "inactive"] as const;
 export type CardGroup = (typeof CARD_GROUPS)[number];
 /** "Not active" lists the cards that need the owner first. */
@@ -97,6 +139,7 @@ export async function listCodes(opts: { status?: CardStatus; group?: CardGroup; 
     const base = () =>
       tx
         .select({
+          id: qrCodes.id,
           publicId: qrCodes.publicId,
           status: qrCodes.status,
           batchId: batches.id,
@@ -141,6 +184,10 @@ export async function listCodes(opts: { status?: CardStatus; group?: CardGroup; 
     for (const r of countRows) counts[r.status] = Number(r.n);
     foldLegacySold(counts);
     const all = Object.values(counts).reduce((a, b) => a + b, 0);
+    const stats = await cardStats(
+      tx,
+      rows.filter((r) => r.status === "active").map((r) => r.id),
+    );
     return {
       codes: rows.map(
         (r): OwnerCodeRow => ({
@@ -154,6 +201,9 @@ export async function listCodes(opts: { status?: CardStatus; group?: CardGroup; 
           email: r.accountId ? r.email : r.pendingEmail,
           slug: r.slug,
           switchedOff: r.switchedOff,
+          owner: r.accountId ? { name: r.accountName! } : null,
+          kind: r.accountId ? r.kind : null,
+          stats: r.status === "active" ? (stats.get(r.id) ?? { scans: 0, visitors: 0 }) : null,
         }),
       ),
       total: Number(total?.n ?? 0),

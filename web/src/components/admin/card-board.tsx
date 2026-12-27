@@ -1,22 +1,24 @@
 "use client";
-import { CircleHelp, LayoutGrid, LoaderCircle, Power, Replace, Rows3, X } from "lucide-react";
-import { AnimatePresence, m } from "motion/react";
-import { useEffect, useId, useRef, useState } from "react";
+import { CircleHelp, LayoutGrid, Plus, Power, Replace, Rows3 } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
 import { useCodes } from "@/lib/admin-store";
-import { errorText } from "@/lib/api";
 import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { formatId, qrUrl, statusLabel, statusMeaning } from "@/lib/codes";
-import { deactivateCard, reactivateUser, releaseCard, replaceCard, suspendUser, type OwnerCodeRow } from "@/lib/owner-api";
+import type { OwnerCodeRow } from "@/lib/owner-api";
+import { pageKinds } from "@/lib/templates";
 import type { CodeStatus } from "@/lib/types";
+import { ReplaceDialog, ToggleDialog } from "./card-dialogs";
 import { CodeActions } from "./code-row-actions";
+import { MoreCardsDialog } from "./more-cards";
 import { StatusBadge } from "./status-badge";
-import { isStepUpCancelled, useStepUp } from "./step-up";
 
 export type CardView = "grid" | "list";
+/** Where a card that isn't in stock yet sends the owner, instead of "Open batch" (the batch page points to its own steps). */
+export type PendingHint = { label: string; href: string };
 
 /** "Not active" filter order: the cards that need the owner come first. */
 const INACTIVE: CodeStatus[] = ["claim_pending", "approved", "held", "suspended", "in_stock", "generated", "retired"];
@@ -50,12 +52,27 @@ export function ViewToggle({ view, onChange }: { view: CardView; onChange: (v: C
  * The cards of one batch (or of every batch), active ones apart from the rest, each with what the owner
  * can do to it. `refresh` changes when the batch itself changes; `onChange` after a card action.
  */
-export function CardBoard({ q, batch, view, refresh = "", onChange }: { q: string; batch?: string; view: CardView; refresh?: string; onChange?: () => void }) {
+export function CardBoard({
+  q,
+  batch,
+  view,
+  refresh = "",
+  onChange,
+  pendingHint,
+}: {
+  q: string;
+  batch?: string;
+  view: CardView;
+  refresh?: string;
+  onChange?: () => void;
+  pendingHint?: PendingHint;
+}) {
   const [filter, setFilter] = useState<CodeStatus | "all">("all");
   const active = useCodes({ group: "active", q, batch }, PAGE);
   const rest = useCodes({ group: "inactive", status: filter === "all" ? undefined : filter, q, batch }, PAGE);
   const [toggling, setToggling] = useState<OwnerCodeRow | null>(null);
   const [replacing, setReplacing] = useState<OwnerCodeRow | null>(null);
+  const [more, setMore] = useState<OwnerCodeRow | null>(null);
   const reloadActive = active.reload;
   const reloadRest = rest.reload;
   const seen = useRef(refresh);
@@ -68,14 +85,18 @@ export function CardBoard({ q, batch, view, refresh = "", onChange }: { q: strin
 
   const counts = rest.counts ?? active.counts;
   const chips: (CodeStatus | "all")[] = ["all", ...INACTIVE.filter((s) => s === filter || (counts?.[s] ?? 0) > 0)];
-  const changed = () => {
-    setToggling(null);
-    setReplacing(null);
+  /** Reload the lists (a dialog may stay open to show its result). */
+  const reload = () => {
     reloadActive();
     reloadRest();
     onChange?.();
   };
-  const shared = { view, showBatch: !batch, onToggle: setToggling, onReplace: setReplacing };
+  const changed = () => {
+    setToggling(null);
+    setReplacing(null);
+    reload();
+  };
+  const shared = { view, showBatch: !batch, pendingHint, onToggle: setToggling, onReplace: setReplacing, onMore: setMore };
 
   return (
     <>
@@ -103,14 +124,16 @@ export function CardBoard({ q, batch, view, refresh = "", onChange }: { q: strin
         )}
       </Section>
       <AnimatePresence>
-        {toggling && <ToggleDialog key="toggle" card={toggling} onClose={() => setToggling(null)} onDone={changed} />}
-        {replacing && <ReplaceDialog key="replace" code={replacing} onClose={() => setReplacing(null)} onDone={changed} />}
+        {/* Keyed by card and state: a dialog opened while the last one still fades out starts fresh. */}
+        {toggling && <ToggleDialog key={`toggle-${toggling.publicId}-${toggling.status}`} card={toggling} onClose={() => setToggling(null)} onDone={changed} />}
+        {replacing && <ReplaceDialog key={`replace-${replacing.publicId}`} code={replacing} onClose={() => setReplacing(null)} onDone={changed} />}
+        {more && <MoreCardsDialog key={`more-${more.publicId}`} card={more} onClose={() => setMore(null)} onChanged={reload} />}
       </AnimatePresence>
     </>
   );
 }
 
-type Handlers = { onToggle: (c: OwnerCodeRow) => void; onReplace: (c: OwnerCodeRow) => void };
+type Handlers = { pendingHint?: PendingHint; onToggle: (c: OwnerCodeRow) => void; onReplace: (c: OwnerCodeRow) => void; onMore: (c: OwnerCodeRow) => void };
 
 function Section({
   title,
@@ -145,8 +168,8 @@ function Section({
               <Qr value={qrUrl(c.publicId)} className={cn("w-full", c.status !== "active" && "opacity-60")} />
               <CardName card={c} showBatch={showBatch} />
               <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
-                <StatusBadge status={c.status} />
-                <CodeActions id={c.publicId} />
+                <StatusBadge status={c.status} switchedOff={c.switchedOff} />
+                <CodeActions id={c.publicId} title={c.title} />
               </div>
               <div className="mt-auto flex flex-col gap-2 pt-3">
                 <Actions card={c} className="w-full" {...handlers} />
@@ -162,10 +185,10 @@ function Section({
               <div className="min-w-[10rem] flex-1">
                 <CardName card={c} showBatch={showBatch} compact />
               </div>
-              <StatusBadge status={c.status} />
+              <StatusBadge status={c.status} switchedOff={c.switchedOff} />
               <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                 <Actions card={c} {...handlers} />
-                <CodeActions id={c.publicId} />
+                <CodeActions id={c.publicId} title={c.title} />
               </div>
             </li>
           ))}
@@ -183,17 +206,26 @@ function Section({
 }
 
 function CardName({ card, showBatch, compact }: { card: OwnerCodeRow; showBatch: boolean; compact?: boolean }) {
+  const kind = card.kind ? pageKinds.find((k) => k.id === card.kind)?.name : null;
+  const person = card.owner && card.owner.name !== card.title ? card.owner.name : null;
+  const details = card.status === "active" ? [person, kind ?? "No page type yet"].filter(Boolean).join(" · ") : null;
   return (
     <>
       <p className={cn("text-sm font-bold break-words", !compact && "mt-3 line-clamp-2", !card.title && "text-slate")}>{card.title || "Not set up yet"}</p>
       {card.email && <p className="mt-0.5 text-xs break-all text-graphite">{card.email}</p>}
+      {details && <p className="mt-0.5 text-xs break-words text-graphite">{details}</p>}
+      {card.stats && (
+        <p className="mt-0.5 text-xs font-semibold break-words" title="Visitors are counted once per day">
+          {card.stats.scans} {card.stats.scans === 1 ? "scan" : "scans"} · {card.stats.visitors} {card.stats.visitors === 1 ? "visitor" : "visitors"} · 30 days
+        </p>
+      )}
       <p className="mt-0.5 font-mono text-[11px] font-semibold break-all text-graphite">{formatId(card.publicId)}</p>
       {showBatch && <p className="text-[11px] text-slate">{card.batch.code}</p>}
     </>
   );
 }
 
-function Actions({ card, className, onToggle, onReplace }: { card: OwnerCodeRow; className?: string } & Handlers) {
+function Actions({ card, className, pendingHint, onToggle, onReplace, onMore }: { card: OwnerCodeRow; className?: string } & Handlers) {
   const note = "text-xs font-medium text-slate";
   const deactivate = (
     <Button size="sm" variant="secondary" className={className} onClick={() => onToggle(card)}>
@@ -205,8 +237,11 @@ function Actions({ card, className, onToggle, onReplace }: { card: OwnerCodeRow;
       return (
         <>
           {deactivate}
-          <Button size="sm" variant="ghost" className={className} title="Damaged or lost card: move this account to a new card" onClick={() => onReplace(card)}>
+          <Button size="sm" variant="ghost" className={className} title="Damaged or lost card: a card from stock opens this page instead" onClick={() => onReplace(card)}>
             <Replace className="size-4" /> Replace
+          </Button>
+          <Button size="sm" variant="ghost" className={className} title="Print this card again, or make more cards for this shop" onClick={() => onMore(card)}>
+            <Plus className="size-4" /> More cards
           </Button>
         </>
       );
@@ -232,7 +267,11 @@ function Actions({ card, className, onToggle, onReplace }: { card: OwnerCodeRow;
       return <p className={note}>Replaced for good</p>;
     default:
       // Not in stock yet: the whole batch goes in stock at once, from its page.
-      return (
+      return pendingHint ? (
+        <a href={pendingHint.href} className={cn("inline-flex h-9 items-center justify-center rounded-full px-1 text-sm font-semibold underline underline-offset-4", className)}>
+          {pendingHint.label}
+        </a>
+      ) : (
         <ButtonLink size="sm" variant="secondary" className={className} href={`${OWNER_BASE}/batches/${card.batch.id}`}>
           Open batch
         </ButtonLink>
@@ -259,158 +298,14 @@ function StatusHelp() {
               <dd className="min-w-[12rem] flex-1 text-sm text-graphite">{statusMeaning[s]}</dd>
             </div>
           ))}
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+            <dt className="w-36 shrink-0">
+              <StatusBadge status="suspended" switchedOff />
+            </dt>
+            <dd className="min-w-[12rem] flex-1 text-sm text-graphite">You switched this card off. Switch it on to open the page again.</dd>
+          </div>
         </dl>
       )}
     </div>
-  );
-}
-
-/** What Deactivate or Activate does to this card. A card with an account suspends or reactivates it. */
-function change(card: OwnerCodeRow) {
-  const name = card.title || "this card";
-  switch (card.status) {
-    case "active":
-      return {
-        title: `Deactivate ${name}?`,
-        line: "The card stops opening the page, the page goes offline and they are signed out. Activate brings it all back.",
-        label: "Deactivate",
-        run: () => suspendUser(card.account!.id),
-      };
-    case "suspended":
-      return { title: `Activate ${name}?`, line: "The page goes back online and they can sign in again.", label: "Activate", run: () => reactivateUser(card.account!.id) };
-    case "held":
-      return {
-        title: "Activate this card?",
-        line: "It goes back In stock, so it can be set up again, with its sign-up count reset.",
-        label: "Activate",
-        run: () => releaseCard(card.publicId),
-      };
-    default:
-      return {
-        title: "Deactivate this card?",
-        line: "It goes On hold: nobody can set it up until you activate it.",
-        label: "Deactivate",
-        run: () => deactivateCard(card.publicId),
-      };
-  }
-}
-
-function Sheet({ title, children, onClose, labelId }: { title: string; labelId: string; children: React.ReactNode; onClose: () => void }) {
-  return (
-    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-end bg-ink/50 backdrop-blur-sm sm:place-items-center sm:p-4" onClick={onClose}>
-      <m.div
-        initial={{ y: 40, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 30, opacity: 0 }}
-        transition={{ type: "spring", stiffness: 280, damping: 28 }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelId}
-        className="max-h-dvh w-full overflow-y-auto rounded-t-[2rem] bg-paper p-6 sm:max-w-md sm:rounded-[2rem] sm:p-8"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <h2 id={labelId} className="text-2xl font-extrabold tracking-tight break-words">
-            {title}
-          </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 shrink-0 place-items-center rounded-full hover:bg-mist">
-            <X className="size-5" />
-          </button>
-        </div>
-        {children}
-      </m.div>
-    </m.div>
-  );
-}
-
-function ToggleDialog({ card, onClose, onDone }: { card: OwnerCodeRow; onClose: () => void; onDone: () => void }) {
-  const id = useId();
-  const [action] = useState(() => change(card));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const confirm = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await action.run();
-      onDone();
-    } catch (err) {
-      setError(errorText(err));
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet title={action.title} labelId={`${id}-title`} onClose={onClose}>
-      <p className="mt-3 font-mono text-sm font-semibold">{formatId(card.publicId)}</p>
-      <p className="mt-2 text-sm text-graphite">{action.line}</p>
-      <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
-        {error}
-      </p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <Button variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={() => void confirm()} disabled={busy}>
-          {busy ? <LoaderCircle className="size-4 animate-spin" /> : action.label}
-        </Button>
-      </div>
-    </Sheet>
-  );
-}
-
-/**
- * Replace a damaged card (step-up): the old card is retired for good (it never opens a page again)
- * and an in-stock card is bound to the same account, which keeps its page and numbers.
- */
-function ReplaceDialog({ code, onClose, onDone }: { code: OwnerCodeRow; onClose: () => void; onDone: () => void }) {
-  const id = useId();
-  const withStepUp = useStepUp();
-  const [newId, setNewId] = useState("");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const valid = newId.trim().length > 0 && reason.trim().length >= 5;
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!valid || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await withStepUp(() => replaceCard(code.publicId, newId.trim(), reason.trim()));
-      onDone();
-    } catch (err) {
-      if (!isStepUpCancelled(err)) setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet title="Replace card" labelId={`${id}-title`} onClose={onClose}>
-      <form onSubmit={submit}>
-        <p className="mt-3 text-sm text-graphite">
-          <span className="font-mono font-semibold text-ink">{formatId(code.publicId)}</span> is retired for good and stops opening the page. The new card opens{" "}
-          {code.title || "the same page"} from now on.
-        </p>
-        <div className="mt-6 space-y-4">
-          <Field label="New card ID (in stock)" htmlFor={`${id}-new`}>
-            <Input id={`${id}-new`} value={newId} onChange={(e) => setNewId(e.target.value)} maxLength={80} autoComplete="off" spellCheck={false} placeholder="AR-XXXX-XXXX-XXXX" className="font-mono uppercase" autoFocus />
-          </Field>
-          <Field label="Reason" htmlFor={`${id}-why`} hint="For the audit log">
-            <Input id={`${id}-why`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="e.g. Card damaged by water" />
-          </Field>
-        </div>
-        <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
-          {error}
-        </p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!valid || busy}>
-            {busy ? <LoaderCircle className="size-4 animate-spin" /> : "Replace card"}
-          </Button>
-        </div>
-      </form>
-    </Sheet>
   );
 }

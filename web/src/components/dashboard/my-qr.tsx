@@ -1,19 +1,12 @@
 "use client";
 
 import { Check, Copy, Download, Nfc, QrCode } from "lucide-react";
-import QRCode from "qrcode";
 import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Qr } from "@/components/ui/qr";
 import { formatId, nfcUrl, qrUrl } from "@/lib/codes";
+import { downloadQr } from "@/lib/qr-file";
 import { DashPage, useDashboard } from "./dashboard-shell";
-
-function download(href: string, name: string) {
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = name;
-  a.click();
-}
 
 function CopyRow({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -73,14 +66,9 @@ export function MyQr() {
     }
   };
 
-  const svg = async () => {
-    const s = await QRCode.toString(url, { type: "svg", margin: 2, errorCorrectionLevel: "M" });
-    const href = URL.createObjectURL(new Blob([s], { type: "image/svg+xml" }));
-    download(href, `${account.qrId}.svg`);
-    URL.revokeObjectURL(href);
-  };
-
-  const png = async () => download(await QRCode.toDataURL(url, { width: 1200, margin: 2 }), `${account.qrId}.png`);
+  const qrId = account.qrId;
+  const svg = () => downloadQr(qrId, "svg");
+  const png = () => downloadQr(qrId, "png");
 
   return (
     <DashPage title="My QR" line="Printed once. Your page can change anytime.">

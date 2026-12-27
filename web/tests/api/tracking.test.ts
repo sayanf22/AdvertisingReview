@@ -10,7 +10,7 @@ import { withSystem } from "@/server/db/context";
 import { alertEvents, dailySalts, dailyStats, emailSuppressions, linkEvents, scanEvents, users } from "@/server/db/schema";
 import { LIMITS } from "@/server/limits";
 import { PAGE_COOKIE } from "@/server/scan/unknown-slugs";
-import { makeCard, scan } from "../support/cards";
+import { makeCard, scan, signedInOwner } from "../support/cards";
 import { Client, freshIp } from "../support/http";
 import { expectNoMail, waitForMail } from "../support/mailbox";
 import { BROWSER_UA, onboard, pageUser, publish, publishedPage, saveDraft, visit, WHATSAPP_UA } from "../support/pages";
@@ -72,6 +72,25 @@ describe("POST /api/events", () => {
     expect(await views(page.user.id, "link")).toBe(2);
   });
 
+  it("counts nothing for a signed-in owner previewing a page", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const owner = await signedInOwner();
+    const res = await owner.client.post("/api/events", { type: "view", slug: page.slug, source: "link" }, { headers: { "user-agent": BROWSER_UA } });
+    expect(res.status).toBe(204);
+    expect(await views(page.user.id, "link")).toBe(0);
+  });
+
+  it("the live page shows only buttons that go somewhere", async () => {
+    const page = await publishedPage("business", {
+      links: [
+        { id: "a", kind: "website", label: "Real button", url: "shop.example" },
+        { id: "b", kind: "phone", label: "Dead button", url: "#" },
+      ],
+    });
+    const { html } = await visit(page.slug);
+    expect(html).toContain("Real button");
+    expect(html).not.toContain("Dead button");
+  });
   it("counts beacon clicks only for phone and email buttons, flagged approximate", async () => {
     const page = await publishedPage("business", { links: LINKS });
     const v = visitor();

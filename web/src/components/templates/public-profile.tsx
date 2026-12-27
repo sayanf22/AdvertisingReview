@@ -1,3 +1,4 @@
+import { linkHref } from "@/lib/link-href";
 import { isDark } from "@/lib/style";
 import type { Profile } from "@/lib/types";
 import { ProfileView } from "./profile-view";
@@ -9,6 +10,8 @@ import { TrackView } from "./track-view";
  */
 export function PublicProfile({ profile }: { profile: Profile }) {
   const dark = isDark(profile.style.background);
+  // Visitors only get buttons that go somewhere; a button without a link stays in the editor.
+  const live = { ...profile, links: profile.links.filter((l) => linkHref(l) !== "#") };
   return (
     <div
       style={{ "--pbg": profile.style.background } as React.CSSProperties}
@@ -16,7 +19,7 @@ export function PublicProfile({ profile }: { profile: Profile }) {
     >
       <main className="mx-auto min-h-dvh w-full max-w-[30rem] md:py-10">
         <div className="min-h-dvh overflow-hidden md:min-h-[calc(100dvh-5rem)] md:rounded-[2.5rem] md:shadow-[0_40px_80px_-40px_rgb(0_0_0/0.35)]">
-          <ProfileView profile={profile} live className="min-h-dvh md:min-h-[calc(100dvh-5rem)]" />
+          <ProfileView profile={live} live className="min-h-dvh md:min-h-[calc(100dvh-5rem)]" />
         </div>
       </main>
       <TrackView slug={profile.slug} />

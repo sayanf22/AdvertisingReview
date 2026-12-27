@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { SESSION_COOKIES } from "@/lib/brand";
 import { linkHref } from "@/lib/link-href";
+import { getSession } from "@/server/auth/session";
 import { readCookie, serializeCookie } from "@/server/http/cookies";
 import { clientIp } from "@/server/http/ip";
 import { isSameOrigin } from "@/server/http/origin";
@@ -24,6 +26,8 @@ import { livePage } from "@/server/tracking/live-page";
  *   {type: "click", slug, linkId, kind}   counted (approximate) only for tel: and mailto: buttons; https
  *                                         buttons are counted exactly by /go/{slug}/{linkId}
  *   {type: "alert", slug, message}        accepted and ignored: alerts are counted by POST /api/alerts/{slug}
+ *
+ * Nothing is counted for a signed-in owner or staff member (console previews).
  */
 
 const slug = z.string().regex(/^[a-z0-9-]{1,60}$/);
@@ -38,11 +42,19 @@ const MAX_BYTES = 2 * 1024;
 const perIp = () => limiter("events_ip", LIMITS.eventsPerIpHour);
 const noContent = (headers?: HeadersInit) => new Response(null, { status: 204, headers: { "Cache-Control": "no-store", ...headers } });
 
+/** A signed-in owner or staff member previewing a page from the console: not a visitor. */
+async function fromConsole(req: Request): Promise<boolean> {
+  if (!SESSION_COOKIES.some((name) => readCookie(req, name) !== null)) return false;
+  const session = await getSession(req.headers);
+  return !!session && session.user.role !== "user";
+}
+
 export const POST = route(async (req) => {
   if (!isSameOrigin(req)) return noContent();
   const input = await readJson(req, event, MAX_BYTES);
   const ua = req.headers.get("user-agent") ?? "";
   if (input.type === "alert" || isBot(ua) || isPrefetch(req.headers)) return noContent();
+  if (await fromConsole(req)) return noContent();
 
   // The scan already counted this visit: clear the marker and count nothing more.
   const viaScan = input.type === "view" && readCookie(req, SOURCE_COOKIE) !== null;

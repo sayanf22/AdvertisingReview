@@ -71,6 +71,13 @@
       "when": 1798385116765,
       "tag": "0009_deletion_requests_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798391061690,
+      "tag": "0010_retired_slugs",
+      "breakpoints": true
     }
   ]
 }

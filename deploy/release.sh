@@ -8,6 +8,9 @@
 # 2. `git archive` the commit into /srv/designtotap/releases/<UTC time>-<sha>
 # 3. `npm ci`, then `npm run build` with only the NEXT_PUBLIC_* values (they are inlined at build time)
 # 4. check the production environment (the app's own config validation; names only, never values)
+#    and, with APP_ENV=production, the legal details for /terms and /privacy (`npm run check:release`):
+#    a release with empty legal details stops here unless ALLOW_MISSING_LEGAL=1 is set
+#    (`sudo ALLOW_MISSING_LEGAL=1 designtotap-release main`, only before go-live; RUNBOOK section 18 row 24)
 # 5. back up the database (from the second release on), then `npm run db:migrate` as dtt_migrator
 # 6. switch /srv/designtotap/current, restart web and worker, health check
 # 7. on a failed health check, switch back to the previous release automatically
@@ -29,7 +32,7 @@ flock -n 9 || die "another release or rollback is running"
 # Node.js is updated by hand (RUNBOOK.md, Maintenance): never release onto a runtime with a known hole.
 require_patched_runtime
 # Only names that steer this script are loaded here; the app's values stay in the env file.
-load_env "$DTT_ENV_FILE" APP_HOSTNAME
+load_env "$DTT_ENV_FILE" APP_HOSTNAME APP_ENV
 host=${APP_HOSTNAME:?APP_HOSTNAME is empty in $DTT_ENV_FILE}
 
 # --- 1. repository -----------------------------------------------------------------------------
@@ -81,6 +84,16 @@ run_app - - "$dir/web" mkdir -p .next/cache
 # --- 4. environment check ----------------------------------------------------------------------
 log "checking the production environment"
 run_app "*" "$DTT_ENV_FILE" "$dir/web" node_modules/.bin/tsx -e 'require("./src/server/config").config(); console.log("environment ok")'
+if [[ ${APP_ENV:-} == production ]]; then
+  log "checking the legal details (web/src/lib/legal.ts)"
+  if ! run_app - - "$dir/web" npm run --silent check:release; then
+    if [[ ${ALLOW_MISSING_LEGAL:-0} == 1 ]]; then
+      warn "LEGAL DETAILS MISSING: /terms and /privacy are incomplete. Releasing anyway because ALLOW_MISSING_LEGAL=1. Do not go live like this (RUNBOOK section 18 row 24)."
+    else
+      die "legal details missing in web/src/lib/legal.ts (listed above): fill them in (RUNBOOK section 18 row 24), or, before go-live only, run again with ALLOW_MISSING_LEGAL=1"
+    fi
+  fi
+fi
 
 # --- 5. backup, migrations ---------------------------------------------------------------------
 if [[ -L $DTT_CURRENT ]]; then

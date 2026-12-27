@@ -28,8 +28,9 @@ import { config } from "./config";
  * "rl" = rate-limit keys (no raw IP or email is stored in rate_limits_app).
  * "scan" = the marker /q and /t hand to /setup for an unknown id they already counted.
  * "page" = the marker a card scan (or a passed page check) hands to /p, /go and alerts for one slug.
+ * "slug" = the page address of an erased shop, kept so it is never given to another shop (retired_slugs).
  */
-export type HmacKey = "pepper" | "ip" | "email" | "rl" | "scan" | "page";
+export type HmacKey = "pepper" | "ip" | "email" | "rl" | "scan" | "page" | "slug";
 
 const HKDF_SALT = "designtotap/v1";
 const derived = new Map<string, Buffer>();

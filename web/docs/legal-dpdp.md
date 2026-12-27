@@ -7,7 +7,7 @@ Pages: [`/privacy`](../src/app/(site)/privacy/page.tsx) (with the cookie list at
 [`/terms`](../src/app/(site)/terms/page.tsx). Business facts the client hasn't given live in
 [`src/lib/legal.ts`](../src/lib/legal.ts); every one is `null` today and the pages render nothing for it.
 `npm run check:release` (in `web/`) lists the empty required fields and exits 1 until they are filled
-(`deploy/RUNBOOK.md`, section 18, row 20).
+(`deploy/RUNBOOK.md`, section 18, row 24).
 
 ## 1. Sources (official only, read 27 December 2026)
 
@@ -103,5 +103,10 @@ open items in section 4).
 5. Data-processing terms with Hostinger, Resend, Cloudflare and DeepSeek, and where each stores data (rows 21, 22).
 6. A breach procedure in `deploy/RUNBOOK.md` section 17 with the 72-hour Board report (row 10).
 7. An age confirmation at sign-up, if the lawyer wants one beyond the Terms (row 19).
-8. Technical follow-ups: expired session rows are deleted on sign-out, password change or reset and erasure, but not by
-   a scheduled job; after an erasure the page address (slug) is free and a later shop with the same name can get it.
+8. Technical follow-up: expired session rows are deleted on sign-out, password change or reset and erasure, but not by
+   a scheduled job. (An erased shop's page address stays reserved: only a keyed hash of it is kept in `retired_slugs`,
+   so no later shop gets it.)
+9. A shop that can't sign in (for example a switched-off account) can't press *Delete my account*. The Privacy Notice
+   tells it to write to the grievance contact (or the shop while that is empty). Today the owner handles that by
+   checking the request came from the account's email, activating the account, and asking the shop to press the button;
+   an owner-started erasure without the button is a possible addition if the client wants it.

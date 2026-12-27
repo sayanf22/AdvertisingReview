@@ -87,8 +87,12 @@ The other controls stay as they were:
 What is weaker than before, and accepted: a stranger can use up a card's 3 requests (the card then goes On hold and
 the owner is emailed), or keep a card "being set up" until the owner rejects the request. Both cost the stranger
 Turnstile checks and per-network requests, and the owner sees every one. Reading the card's /setup screen after a
-request also tells whether the email already had an account (the card stays In stock instead of "being set up"); the
-same per-network and per-card limits cap that, and every such request still counts against the card.
+request also tells whether the email already had an account (the card stays In stock instead of "being set up"). Before
+FEAT-0 this needed the code under the scratch panel of a card bought at the counter; now anyone who has seen an in-stock
+card's QR (a photo of the shelf is enough) can try it. It stays slow and visible: Turnstile and the per-network limits
+apply to every try, a card allows 3 requests and then goes On hold (the owner is emailed), and every try with a new
+email leaves a waiting request in the owner's Users list. Making both paths look alike would need a placeholder request
+the owner has to reject for every try with an existing email; we accept the signal instead.
 
 ## 3. QR setup flow
 

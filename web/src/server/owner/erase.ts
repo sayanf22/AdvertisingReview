@@ -26,6 +26,7 @@ import {
 import { sendEmailLater } from "../email/queue";
 import { log } from "../log";
 import { mediaFile } from "../media/store";
+import { retireSlug } from "../profiles/slug";
 import { lockUser, type Actor } from "./users";
 
 /**
@@ -41,6 +42,7 @@ import { lockUser, type Actor } from "./users";
  * - the users row stays (cards and the audit log refer to it) but is anonymised: name "Erased account",
  *   email erased-{id}@erased.invalid, no phone, business name, image or page type, status rejected,
  *   erased_at set. Batches made for this shop lose the business name.
+ * - the page address stays reserved (a keyed hash in retired_slugs), so no other shop ever gets it.
  * Kept: the insert-only audit log (security record), and encrypted backups until they expire.
  */
 
@@ -86,6 +88,8 @@ export async function eraseUser(actor: Actor, userId: string): Promise<EraseResu
     await tx.delete(dailyStats).where(eq(dailyStats.userId, user.id));
     const images = await tx.delete(media).where(eq(media.userId, user.id)).returning({ id: media.id });
     await tx.delete(profiles).where(eq(profiles.userId, user.id));
+    // Old shared or indexed links must never open another shop's page.
+    if (profile) await retireSlug(tx, profile.slug);
     await tx.delete(claims).where(eq(claims.userId, user.id));
     await tx.delete(approvalCodes).where(eq(approvalCodes.userId, user.id));
     await tx.delete(pendingVerifications).where(eq(pendingVerifications.userId, user.id));

@@ -8,7 +8,8 @@
   2. git bundle of the current commit (release-a) and an empty child commit (release-b), made in a
      temporary clone (the worktree is not touched)
   3. container from deploy/test/Dockerfile, setup-server.sh with TLS_MODE=selfsigned (run twice: idempotent)
-  4. release.sh release-a, owner created with --non-interactive
+  4. release.sh release-a (with ALLOW_MISSING_LEGAL=1: the client's legal facts are still empty, and
+     the log must show the legal check's warning), owner created with --non-interactive
   5. assertions (deploy/test/checks.sh): units, listeners, patched Node.js and Nginx, npm settings,
      HTTPS + HSTS + CSP, image optimizer off, /q 302, Nginx 429,
      SIGKILL -> systemd restart + exactly one uptime alert (local Resend stub), one certificate expiry
@@ -162,8 +163,14 @@ Invoke-Check 'stub-start'
 
 # --- 4. first release + owner --------------------------------------------------------------------
 $code = Invoke-Step 'release.sh release-a (clone, npm ci, build, env check, migrate, switch)' 'release-a.log' @(
-  'docker', 'exec', '-e', 'REPO_URL=/opt/designtotap-deploy/test/out/repo.bundle', $Name, 'designtotap-release', 'release-a')
+  'docker', 'exec', '-e', 'REPO_URL=/opt/designtotap-deploy/test/out/repo.bundle', '-e', 'ALLOW_MISSING_LEGAL=1', $Name, 'designtotap-release', 'release-a')
 if ($code -ne 0) { throw 'first release failed; see deploy/test/out/release-a.log' }
+# The legal facts in web/src/lib/legal.ts are still empty (open items for the client): the production
+# release must notice and go on only because of ALLOW_MISSING_LEGAL=1.
+if (Select-String -Quiet -Path (Join-Path $Out 'release-a.log') -SimpleMatch 'LEGAL DETAILS MISSING') {
+  Add-Result '[legal] PASS: release.sh ran the legal check and went on only with ALLOW_MISSING_LEGAL=1'
+}
+else { Add-Result '[legal] FAIL: release.sh did not report the missing legal details (see out/release-a.log)' }
 Invoke-Check 'current' @($ShaA)
 Invoke-Check 'units'
 Invoke-Check 'listen'
@@ -192,7 +199,7 @@ Invoke-Check 'cert-expiry'
 Invoke-Check 'backup'
 Invoke-Check 'restore'
 
-$null = Invoke-Step 'release.sh release-b (second release, backup first)' 'release-b.log' @('docker', 'exec', $Name, 'designtotap-release', 'release-b')
+$null = Invoke-Step 'release.sh release-b (second release, backup first)' 'release-b.log' @('docker', 'exec', '-e', 'ALLOW_MISSING_LEGAL=1', $Name, 'designtotap-release', 'release-b')
 Invoke-Check 'current' @($ShaB)
 $null = Invoke-Step 'rollback.sh (back to release-a)' 'rollback.log' @('docker', 'exec', $Name, 'designtotap-rollback')
 Invoke-Check 'current' @($ShaA)

@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { deflateSync } from "node:zlib";
 import { strToU8, zipSync } from "fflate";
 import { PDFDocument, type PDFFont, PDFName, StandardFonts } from "pdf-lib";
@@ -18,6 +19,10 @@ import { toCsv } from "./csv";
  *
  * QR modules are written as raw PDF rectangles (one `re` per horizontal run of dark modules) into a
  * deflated content stream: a 5,000-card batch stays a few MB and builds in seconds.
+ *
+ * The build runs in the Next.js process, so it hands the event loop back every PAGES_PER_TURN pages
+ * and every OBJECTS_PER_TICK PDF objects while saving: /q and /t scans keep answering during a
+ * 5,000-card download instead of waiting several seconds for it.
  */
 
 export type PrintCard = { publicId: string };
@@ -125,7 +130,11 @@ async function newDocument(title: string, subject: string): Promise<{ doc: PDFDo
   return { doc, fonts };
 }
 
-const savePdf = (doc: PDFDocument) => doc.save({ useObjectStreams: false, objectsPerTick: Infinity });
+/** About 15 ms of work each on a laptop; small enough that a scan never waits long behind a build. */
+const PAGES_PER_TURN = 20;
+const OBJECTS_PER_TICK = 500;
+
+const savePdf = (doc: PDFDocument) => doc.save({ useObjectStreams: false, objectsPerTick: OBJECTS_PER_TICK });
 
 /** Builds the ZIP (PDF + CSV) in memory. */
 export async function buildPrintFile(batch: PrintBatch, cards: readonly PrintCard[], appUrl: string): Promise<Uint8Array> {
@@ -133,7 +142,10 @@ export async function buildPrintFile(batch: PrintBatch, cards: readonly PrintCar
   const domain = new URL(appUrl).host;
 
   const { doc, fonts } = await newDocument(`${brand.name} print file ${batch.code}`, batch.name);
-  for (const card of cards) addPage(doc, fonts, front(fonts, card, links, domain));
+  for (const [i, card] of cards.entries()) {
+    if (i > 0 && i % PAGES_PER_TURN === 0) await nextTurn();
+    addPage(doc, fonts, front(fonts, card, links, domain));
+  }
   const pdf = await savePdf(doc);
 
   const csv = toCsv([

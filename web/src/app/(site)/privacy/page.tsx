@@ -141,6 +141,7 @@ export default function PrivacyPage() {
             { label: "Unused uploaded photos", text: "24 hours." },
             { label: "Emails waiting to be sent", text: "Encrypted in our queue; removed an hour after sending." },
             { label: "Security log", text: "Kept, also after an account is erased." },
+            { label: "Address of an erased page", text: "Only a scrambled fingerprint of it, kept so the address never opens another shop's page." },
             {
               label: "Backups",
               text: "One encrypted backup a night. The newest 14 stay on our server; the copy in Cloudflare R2 can't be deleted for 30 days and is deleted after 90 days. Erased data can stay in backups until they expire.",
@@ -160,11 +161,12 @@ export default function PrivacyPage() {
             </>,
             <>
               <strong>Erasure.</strong> On your dashboard, open Account and choose Delete my account. The owner then erases your account: your cards stop opening any page
-              for good, and your page, photos, sign-up details, sign-in details and counts are deleted. We email you when it is done.
+              for good, and your page, photos, sign-up details, sign-in details and counts are deleted. We email you when it is done. If you can&apos;t sign in, for
+              example because your account is switched off, {ask}.
             </>,
             <>
               <strong>Withdraw consent.</strong> Your account can&apos;t work without this data, so withdrawing consent means asking us to delete your account, as easily as
-              you gave it: one button on the Account page.
+              you gave it: one button on the Account page. If you can&apos;t sign in, {ask}.
             </>,
             <>
               <strong>Nominate someone.</strong> You can name a person who may use these rights for you if you die or can&apos;t act yourself. To do so, {ask}.

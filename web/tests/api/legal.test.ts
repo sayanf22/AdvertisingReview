@@ -4,7 +4,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { NOTICE_VERSION } from "@/lib/legal";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
-import { accounts, auditLog, claims, deletionRequests, media, profiles, qrCodes, scanEvents, sessions, users } from "@/server/db/schema";
+import { accounts, auditLog, claims, deletionRequests, media, profiles, qrCodes, retiredSlugs, scanEvents, sessions, users } from "@/server/db/schema";
+import { slugHash, uniqueSlug } from "@/server/profiles/slug";
 import { cardRow, makeCard, makeProfile, scan, sendSignup, signedInOwner, stepUp } from "../support/cards";
 import { makeUserAccount, uniqueEmail } from "../support/fixtures";
 import { Client } from "../support/http";
@@ -195,6 +196,15 @@ describe("deletion request and erasure", () => {
         expect(request).toMatchObject({ status: "done", reason: null, handledBy: owner.owner.id });
         const [entry] = await tx.select().from(auditLog).where(and(eq(auditLog.action, "user.erase"), eq(auditLog.target, `user:${shop.id}`)));
         expect((entry!.meta as { cards: string[] }).cards.sort()).toEqual([shop.publicId, second.publicId].sort());
+      });
+
+      // The page address stays reserved (only a keyed hash), so a new shop with the same name gets another one.
+      await withSystem(async (tx) => {
+        const kept = await tx.select().from(retiredSlugs).where(eq(retiredSlugs.slugHash, slugHash(profile.slug)));
+        expect(kept).toHaveLength(1);
+        const next = await uniqueSlug(tx, profile.slug);
+        expect(next).not.toBe(profile.slug);
+        expect(next.startsWith(`${profile.slug}-`)).toBe(true);
       });
 
       // Users and the details page say Erased; a second erase is refused.

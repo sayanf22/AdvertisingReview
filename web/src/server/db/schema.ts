@@ -615,6 +615,16 @@ export const deletionRequests = pgTable(
   ],
 );
 
+/**
+ * Page addresses of erased shops (src/server/owner/erase.ts), so `uniqueSlug` never gives an old
+ * /p/{slug} that people shared or search engines indexed to another shop. Only a keyed hash
+ * (`hmac("slug", slug)`) is kept: the slug comes from a business or person's name.
+ */
+export const retiredSlugs = pgTable("retired_slugs", {
+  slugHash: bytea("slug_hash").primaryKey(),
+  retiredAt: tz("retired_at").notNull().defaultNow(),
+});
+
 /** Owner step-up: a fresh authenticator code for this session (valid 10 minutes, D21). */
 export const ownerStepUps = pgTable("owner_step_ups", {
   sessionId: uuid("session_id")

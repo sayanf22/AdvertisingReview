@@ -73,7 +73,7 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
     expect(weak.stderr).toContain("at least 15 characters");
   });
 
-  it("signs in with password + TOTP; the session lasts 2 hours; the device is announced", async () => {
+  it("signs in with password + TOTP; the session lasts 7 days; the device is announced", async () => {
     const started = Date.now();
     const { client, code, second } = await ownerSignIn(email, password, secret);
     expect(second.status).toBe(200);
@@ -82,8 +82,8 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
     expect(me.body.user).toMatchObject({ email, role: "owner" });
     const [row] = await withSystem((tx) => tx.select().from(sessions).where(eq(sessions.id, me.body.session.id)));
     const hours = (row!.expiresAt.getTime() - Date.now()) / 3600_000;
-    expect(hours).toBeGreaterThan(1.9);
-    expect(hours).toBeLessThanOrEqual(2);
+    expect(hours).toBeGreaterThan(167.9);
+    expect(hours).toBeLessThanOrEqual(168);
     await waitForMail(email, "owner_new_device", { after: started });
 
     // The TOTP step used to sign in can't be used again for step-up.
@@ -118,13 +118,13 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
     expect(client.cookies.has(SESSION_COOKIE)).toBe(false);
   });
 
-  it("an owner session idle for more than 30 minutes is rejected and deleted", async () => {
+  it("an owner session idle for more than 7 days is rejected and deleted", async () => {
     const owner = await makeOwnerAccount();
     const { client, second } = await ownerSignIn(owner.email, owner.password, owner.totpSecret);
     expect(second.status).toBe(200);
     const me = await client.get<{ session: { id: string } }>("/api/auth/get-session");
     const id = me.body.session.id;
-    await withSystem((tx) => tx.update(sessions).set({ lastSeenAt: sql`now() - interval '31 minutes'` }).where(eq(sessions.id, id)));
+    await withSystem((tx) => tx.update(sessions).set({ lastSeenAt: sql`now() - interval '8 days'` }).where(eq(sessions.id, id)));
     const res = await client.post("/api/owner/step-up", { code: await totpCode(owner.totpSecret, 1) });
     expect(res.status).toBe(404);
     expect(await withSystem((tx) => tx.select().from(sessions).where(eq(sessions.id, id)))).toHaveLength(0);

@@ -22,7 +22,7 @@ import { afterHook, beforeHook, sendResetLink, sessionCreateAfter, sessionCreate
  *   sign-up transaction inserts them. Users sign in through the `cardAuth` plugin
  *   (/api/auth/sign-in/account); the built-in /sign-in/email is for the owner console and always ends
  *   in a TOTP (or passkey) step.
- * - Sessions live in PostgreSQL (no cookie cache), 7 days absolute for users (no refresh), 2 hours for
+ * - Sessions live in PostgreSQL (no cookie cache), 30 days absolute for users (no refresh), 7 days for
  *   owners (session create hook); idle timeouts are enforced in src/server/auth/session.ts and the
  *   before-hook.
  * - Cookies: prefix `dtt`, HttpOnly, SameSite=Strict, Secure (and `__Secure-`) when APP_URL is https.

@@ -8,9 +8,9 @@ import { LIMITS } from "../limits";
  * and by the Better Auth before-hook for its own session endpoints, so both apply the same rules:
  *
  * - user: status approved, email verified (the approval code proved the inbox), card activated;
- *   idle at most 24 h; absolute 7 days (expires_at).
- * - owner / staff: status approved, two-factor on; idle at most 30 min; absolute 2 h (expires_at is
- *   set to 2 h by the session create hook).
+ *   idle at most 30 days; absolute 30 days (expires_at).
+ * - owner / staff: status approved, two-factor on; idle at most 7 days; absolute 7 days (expires_at is
+ *   set to 7 days by the session create hook).
  * - a suspended, rejected or pending account has no valid session at all.
  */
 

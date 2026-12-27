@@ -108,12 +108,15 @@ export const LIMITS = {
     stepUpSeconds: 10 * MINUTE,
   },
 
-  /** Session lifetimes (plan section 6 table). */
+  /**
+   * Session lifetimes (plan section 6 table): people stay signed in on their device.
+   * The owner's sensitive actions still need a fresh authenticator code (ownerLogin.stepUpSeconds).
+   */
   sessions: {
-    userAbsoluteSeconds: 7 * DAY,
-    userIdleSeconds: DAY,
-    ownerAbsoluteSeconds: 2 * HOUR,
-    ownerIdleSeconds: 30 * MINUTE,
+    userAbsoluteSeconds: 30 * DAY,
+    userIdleSeconds: 30 * DAY,
+    ownerAbsoluteSeconds: 7 * DAY,
+    ownerIdleSeconds: 7 * DAY,
     /** sessions.last_seen_at is written at most this often. */
     touchEverySeconds: MINUTE,
   },

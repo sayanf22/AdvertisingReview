@@ -69,13 +69,15 @@ describe("session policy", () => {
       twoFactorEnabled: false,
     };
     expect(sessionVerdict(base, now)).toBe("ok");
-    expect(sessionVerdict({ ...base, lastSeenAt: new Date(now - 25 * 3600_000) }, now)).toBe("idle");
+    // Shopkeepers stay signed in for 30 days.
+    expect(sessionVerdict({ ...base, lastSeenAt: new Date(now - 29 * 86400_000) }, now)).toBe("ok");
+    expect(sessionVerdict({ ...base, lastSeenAt: new Date(now - 31 * 86400_000) }, now)).toBe("idle");
     expect(sessionVerdict({ ...base, status: "suspended" }, now)).toBe("blocked");
     expect(sessionVerdict({ ...base, activatedAt: null }, now)).toBe("blocked");
     expect(sessionVerdict({ ...base, expiresAt: new Date(now - 1) }, now)).toBe("expired");
     const owner = { ...base, role: "owner" as const, twoFactorEnabled: true };
-    expect(sessionVerdict({ ...owner, lastSeenAt: new Date(now - 29 * 60_000) }, now)).toBe("ok");
-    expect(sessionVerdict({ ...owner, lastSeenAt: new Date(now - 31 * 60_000) }, now)).toBe("idle");
+    expect(sessionVerdict({ ...owner, lastSeenAt: new Date(now - 6 * 86400_000) }, now)).toBe("ok");
+    expect(sessionVerdict({ ...owner, lastSeenAt: new Date(now - 8 * 86400_000) }, now)).toBe("idle");
     expect(sessionVerdict({ ...owner, twoFactorEnabled: false }, now)).toBe("blocked");
   });
 });

@@ -126,12 +126,12 @@ export function SecurityPanel() {
             <ShieldCheck className="size-5" />
           </span>
           <h2 className="mt-5 text-base font-bold">Sessions</h2>
-          <p className="mt-1 text-sm text-slate">Console sessions last 2 hours at most and end after 30 minutes without use.</p>
+          <p className="mt-1 text-sm text-slate">You stay signed in on this device for 7 days. Approvals, exports and print files still ask for your code.</p>
           {me && (
             <dl className="mt-4 space-y-1 text-sm">
               <div className="flex justify-between gap-3">
                 <dt className="text-slate">This session ends</dt>
-                <dd className="font-semibold">{new Date(me.session.expiresAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</dd>
+                <dd className="font-semibold">{new Date(me.session.expiresAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-slate">Authenticator code</dt>

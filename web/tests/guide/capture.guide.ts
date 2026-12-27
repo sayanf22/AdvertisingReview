@@ -173,8 +173,11 @@ test("record the guide screens", async ({ browser }) => {
   await c.getByLabel("Your name").fill(buyer.name);
   await c.getByLabel("Mobile number").fill("98765 43210");
   await c.getByLabel("Business name").fill(buyer.business);
+  await phone(c, "c-signup", c.getByLabel("Email", { exact: true }));
+  const consent = c.getByLabel("I have read the Privacy Notice and agree to the Terms of Use.");
+  await consent.check();
   await expect(c.getByRole("button", { name: "Send for approval" })).toBeEnabled();
-  await phone(c, "c-signup", c.getByRole("button", { name: "Send for approval" }));
+  await phone(c, "c-consent", consent);
   await c.getByRole("button", { name: "Send for approval" }).click();
   await expect(c.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
   await phone(c, "c-waiting");
@@ -243,21 +246,59 @@ test("record the guide screens", async ({ browser }) => {
   await phone(c, "c-home");
   await c.goto("/dashboard/qr");
   await phone(c, "c-myqr", c.getByRole("button", { name: "PNG" }));
+  // The home page as a visitor sees it (a signed-in shop is sent on to its dashboard).
+  const visitor = await newContext(browser, undefined, { viewport: PHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await visitor.page.goto("/");
+  // The home page fades its sections in; let it settle before the footer is shot.
+  await visitor.page.waitForTimeout(6000);
+  await phone(visitor.page, "c-legal", visitor.page.getByRole("contentinfo").getByRole("link", { name: "Privacy Notice" }));
+  await visitor.context.close();
 
-  // ---- Owner: managing shops and cards
+  // ---- Owner: platform traffic, shops and cards
+  await o.goto("/ar-hq");
+  const traffic = (p: Page) => p.getByRole("region", { name: "Traffic" });
+  await expect(traffic(o).getByRole("heading", { name: "Traffic" })).toBeVisible();
+  await expect(traffic(o).getByRole("radio", { name: "30 days" })).toBeVisible();
+  await both(o, "o-traffic", (p) => traffic(p).getByRole("heading", { name: "Traffic" }));
   await o.goto("/ar-hq/users?tab=approved");
-  await both(o, "o-users-active", (p) => row(p).getByRole("button", { name: "Deactivate" }));
+  await both(o, "o-users-active", (p) => row(p).getByRole("link", { name: "Details" }));
+  await row(o).getByRole("link", { name: "Details" }).click();
+  await expect(o.getByRole("heading", { level: 1, name: buyer.business })).toBeVisible();
+  const shopCards = (p: Page) => p.getByRole("region", { name: "Cards" });
+  await expect(shopCards(o).getByText(first.printedId)).toBeVisible();
+  await both(o, "o-user-detail", (p) => shopCards(p).getByRole("heading", { name: "Cards" }));
+  await expect(traffic(o).getByText("Page views")).toBeVisible();
+  await both(o, "o-user-traffic", (p) => traffic(p).getByRole("heading", { name: "Traffic" }));
   await o.goto("/ar-hq/codes");
   const activeCards = (p: Page) => p.getByRole("region", { name: "Active cards" });
   await expect(activeCards(o).getByRole("listitem").first()).toBeVisible();
   await both(o, "o-active", (p) => activeCards(p).getByRole("listitem").first());
+  await activeCards(o).getByRole("button", { name: "Download QR" }).first().click();
+  const qrSheet = (p: Page) => p.getByRole("dialog", { name: "Download QR" });
+  await expect(qrSheet(o)).toBeVisible();
+  await both(o, "o-qr-download", (p) => qrSheet(p).getByRole("button", { name: "SVG" }));
+  await qrSheet(o).getByRole("button", { name: "Close" }).click();
+  await expect(qrSheet(o)).toBeHidden();
   await o.getByRole("button", { name: "What do the statuses mean?" }).click();
   await both(o, "o-status", (p) => p.getByRole("button", { name: "What do the statuses mean?" }));
   await o.getByRole("button", { name: "What do the statuses mean?" }).click();
   await both(o, "o-preview", (p) => activeCards(p).getByRole("link", { name: "Preview what a scan shows" }));
   await activeCards(o).getByRole("button", { name: "Replace" }).click();
-  await both(o, "o-replace", (p) => p.getByRole("dialog").getByLabel("New card", { exact: true }));
-  await o.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  const replace = o.getByRole("dialog", { name: "Replace card" });
+  const spare = cards[1]!;
+  await replace.getByLabel("New card", { exact: true }).fill(spare.printedId);
+  await replace.getByRole("radio", { name: new RegExp(spare.printedId) }).check();
+  await expect(replace.getByText(`Chosen: ${spare.printedId}`)).toBeVisible();
+  await replace.getByLabel("Reason").fill("Card damaged by water");
+  await both(o, "o-replace", (p) => p.getByRole("dialog", { name: "Replace card" }).getByRole("switch", { name: "Keep the old card working" }));
+  await replace.getByRole("button", { name: "Close" }).click();
+  await expect(replace).toBeHidden();
+  await activeCards(o).getByRole("button", { name: "More cards" }).first().click();
+  const more = (p: Page) => p.getByRole("dialog", { name: "More cards for this shop" });
+  await expect(more(o)).toBeVisible();
+  await both(o, "o-more-cards", (p) => more(p).getByRole("radiogroup", { name: "Kind of card" }));
+  await more(o).getByRole("button", { name: "Close" }).click();
+  await expect(more(o)).toBeHidden();
   const stock = (p: Page) => p.getByRole("region", { name: "Not active" }).getByRole("listitem").filter({ hasText: third.printedId });
   await both(o, "o-deactivate", (p) => stock(p).getByRole("button", { name: "Deactivate", exact: true }));
   await stock(o).getByRole("button", { name: "Deactivate", exact: true }).click();
@@ -300,6 +341,7 @@ function writeManifests() {
 
   const dashboard = [
     step("o-overview", "Overview is your home screen.", "It shows how many cards you have, how many are active or in stock, your latest batches, and anyone waiting for your approval."),
+    step("o-traffic", "Traffic on Overview shows every shop's visits together.", "Views, QR scans, NFC taps, shared-link views, visitors and button clicks, for 7 or 30 days, and the 5 busiest shops. Visitors are counted once per day. Phone and email taps are approximate."),
     step("o-generate", "To make new cards, tap Generate batch.", "A batch is one print run, from 1 to 5,000 cards. Each card gets its own QR and ID."),
     step("o-generate-form", "Name the batch, choose how many cards, then tap Generate.", "Use a name you'll recognise later, such as the month or the market you're printing for."),
     step("o-code", "Type the 6-digit code from your authenticator app.", "Generating cards and other important actions ask for it, so nobody else can use your account. It then stays valid for 10 minutes."),
@@ -310,16 +352,20 @@ function writeManifests() {
     step("o-review", "In Users, check who sent the request: name, mobile number and email.", "Anyone holding a card in stock can send a request, so call the number if you're not sure it's really them."),
     step("o-approve", "All good? Tap Approve.", "The customer is emailed a 6-digit code to finish setting up. You never see that code."),
     step("o-reject", "Something not right? Tap Reject or Hold card.", "Reject deletes the request and puts the card back in stock. Hold card blocks the card if it looks like someone else's."),
-    step("o-users-active", "The Active tab lists every shop. Tap Deactivate to switch one off.", "Their page goes offline and they are signed out. Tap Activate later to bring everything back."),
-    step("o-active", "Codes lists every card. Active cards come first, with the shop's name and email.", "Search by email, phone number, name or card ID. Cards that aren't set up yet, are waiting for you, or are switched off are under Not active."),
+    step("o-users-active", "The Active tab lists every shop. Tap Details to open one.", "Deactivate on this list switches off the whole shop: its page goes offline and they are signed out. Activate brings everything back."),
+    step("o-user-detail", "Details shows one shop: account, cards, page, sign-ins and history.", "Each card has Download QR, Replace and Switch off. The Page box says if the page is live. The Timeline lists what happened, newest first."),
+    step("o-user-traffic", "Further down, Traffic shows that shop's visits.", "The same report the shop sees: views, scans, taps, visitors and clicks for 7, 30 or 90 days. Visitors are counted once per day."),
+    step("o-active", "Codes lists every card. Active cards come first, with the shop's name and email.", "Each active card also shows the owner, the page type and its scans and visitors in the last 30 days. Search by email, phone number, name or card ID. Cards not set up yet, waiting for you or switched off are under Not active."),
+    step("o-qr-download", "Need the QR again? Tap the QR button on the card, then PNG or SVG.", "It is the same QR as the printed card and opens the same page. SVG is best for printing."),
     step("o-status", "Not sure what a status means? Tap What do the statuses mean?", "Each status gets one plain sentence, for example In stock: ready, whoever has it can send a sign-up request."),
     step("o-preview", "The arrow button shows what a scan of that card opens.", "It opens in a new tab, so you stay in the console. Your preview isn't counted as a scan."),
-    step("o-replace", "A shop's card is damaged or lost? Tap Replace.", "Type the ID of a new card that's in stock and a short reason. The old card stops working for good; the shop keeps its page and numbers."),
+    step("o-replace", "A shop's card is damaged or lost? Tap Replace.", "Pick the new card from the list or scan it. Choose whether the old card keeps working. Add a short reason. The shop keeps its page and numbers."),
+    step("o-more-cards", "A shop wants more cards? Tap More cards.", "Same card prints more copies of a card they have. New card makes new cards already linked to the shop. From stock links a printed card. Each one asks for your authenticator code."),
     step("o-deactivate", "Lost or stolen cards? Tap Deactivate.", "Works on any card in stock, so nobody can set it up."),
     step("o-deactivate-ok", "Confirm with Deactivate.", "The card goes On hold. Nothing else changes."),
     step("o-activate", "Tap Activate to bring it back.", "The card goes back In stock and can be set up again."),
     step("o-batches", "Batches lists every print run.", "Open one to download its print file, mark it in stock, or see its cards."),
-    step("o-pages", "Live pages shows every shop page that's online.", "Open a page to check it, or tap Manage account to go straight to that shop in Users."),
+    step("o-pages", "Live pages shows every shop page that's online.", "Each page shows its owner, 30-day traffic, cards and any problem, such as no working buttons. Tap Details to open that shop."),
     step("o-security", "Security: add a passkey, or sign out on every device.", "Use Sign out everywhere if you think someone else knows your password, then change it."),
     step("o-help", "Need a reminder? Open How to use at any time.", "Every page also has a Watch how this works link that jumps to the right step."),
   ];
@@ -327,7 +373,8 @@ function writeManifests() {
   const activate = [
     step("o-stock", "First, the card's batch must be in stock.", "After printing, open the batch and tap Mark as in stock. There is no sale step."),
     step("c-scan", "The customer scans the card, or taps it with their phone, then taps Start setup.", "The page shows which card it is, so they know it's the right one."),
-    step("c-signup", "They type their email, a password, their name, mobile number and shop name, and tap Send for approval.", "Nothing goes live yet. The request comes to you."),
+    step("c-signup", "They type their email, a password, their name, mobile number and shop name.", "The shop name stays empty for a personal page. Their name is used then."),
+    step("c-consent", "They read what is collected and why, tick the box, and tap Send for approval.", "Without the tick the request can't be sent. Nothing goes live yet. The request comes to you."),
     step("c-waiting", "Their screen says Waiting for approval.", "They can close it. They'll get an email when you approve."),
     step("o-waiting", "You see them under Waiting for approval.", "Tap Users, or the shop's name, to open the request."),
     step("o-review", "Check the name, mobile number and email.", "Anyone holding a card in stock can send a request. Call the number if you're not sure it's really them."),
@@ -344,7 +391,8 @@ function writeManifests() {
 
   const customer = [
     step("c-scan", "Scan the QR on your card, or tap it with your phone. Then tap Start setup.", "Check that the page says designtotap.in at the top."),
-    step("c-signup", "Enter your email, a password, your name, mobile number and shop name. Tap Send for approval.", "Use a long password of at least 15 characters. Leave the shop name empty for a personal page."),
+    step("c-signup", "Enter your email, a password, your name, mobile number and shop name.", "Use a long password of at least 15 characters. Leave the shop name empty for a personal page."),
+    step("c-consent", "Read what we collect and why, tick the box, then tap Send for approval.", "The links open the Privacy Notice and Terms of Use. You can't send the request without agreeing."),
     step("c-waiting", "The shop checks your details and may call your number.", "There's nothing to do until their email arrives."),
     step("c-email", "When the shop approves, you get an email with a 6-digit code.", "Check your spam folder if you don't see it. The code works for 7 days."),
     step("c-signin", "Open Sign in and type your email and password.", "Use the email and password you chose at set-up."),
@@ -359,6 +407,7 @@ function writeManifests() {
     step("c-home", "Home shows your views, scans and clicks.", "Analytics has the details by day."),
     step("c-myqr", "My QR lets you download your QR or copy your page link.", "Share the link on WhatsApp or print the QR again."),
     step("c-forgot", "Forgot your password? Tap Forgot password? on the sign-in screen.", "We email you a link that works for 1 hour."),
+    step("c-legal", "The Terms of Use and Privacy Notice are linked at the bottom of every page.", "The Privacy Notice says what we keep, why and for how long. To delete your account and data, ask from the Account page in your dashboard."),
   ];
 
   const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";

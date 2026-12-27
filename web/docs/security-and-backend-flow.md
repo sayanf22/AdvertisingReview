@@ -11,7 +11,7 @@ lists where the build differs from the original plan.
 
 | Role | Who | Can |
 |---|---|---|
-| Owner (super admin) | The site owner only, created from the server command line | Generate card batches (print file with the card fronts), put batches in stock, check and approve/reject/hold sign-ups, suspend accounts, release and replace cards, find shops by email, phone or name, read the audit log |
+| Owner (super admin) | The site owner only, created from the server command line | Generate card batches (print file with the card fronts), put batches in stock, check and approve/reject/hold sign-ups, suspend accounts, release, replace and switch off cards, make more cards for a shop, see platform and per-shop traffic, erase an account that asked for it, find shops by email, phone or name, read the audit log |
 | Staff | Not used | The `staff` role still exists in the database, but nothing in the console is open to it since the Sell screen was removed (FEAT-0) |
 | Shopkeeper (user) | An activated account | Edit only their own page, see only their own QR and analytics |
 | Visitor | Anyone scanning | View published pages, send Gaadi Hatao alerts (emailed to the car owner), call a Gaadi Hatao owner |
@@ -38,7 +38,7 @@ protection; `src/proxy.ts` only does fast redirects.
 - Optional extra: an IP allowlist for `/ar-hq` and `/api/owner/` in Nginx (commented block in
   `deploy/nginx/designtotap.conf`).
 - Owner sessions: 7 days on the signed-in device. Generate batch, approve, resend code, cancel approval, export,
-  replace card and adding a passkey need a **step-up** (the print file doesn't: it holds nothing secret): an authenticator code within the last 10 minutes
+  replace card, more cards (reprint, new cards, add from stock), erase and adding a passkey need a **step-up** (the print file doesn't: it holds nothing secret): an authenticator code within the last 10 minutes
   (`POST /api/owner/step-up`). The Security page has *Sign out everywhere*.
 - Every owner action writes the insert-only `audit_log` (no update or delete, enforced by triggers and grants).
 
@@ -241,10 +241,11 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | `lib/draft.ts` | `GET/PUT /api/me/profile`, `POST /api/me/publish`, `POST /api/me/onboarding`, `POST /api/me/reset-kind` (rules: plan section 11.1) |
 | `lib/image.ts` | `POST /api/me/media` |
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
+| `components/dashboard/account.tsx` | `GET/POST /api/me/deletion-request` (ask for the account and its data to be deleted) |
 | `components/editor/ai-builder.tsx` | `POST /api/me/ai-prefill` |
 | `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}` |
 | `/p/{slug}` page | server component on `public_profile_by_slug`; `POST /api/pages/verify` for the robot check |
-| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export, codes, codes/{publicId}/deactivate\|release\|replace, businesses, audit, step-up}` (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
+| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export\|stock, codes, codes/{publicId}/deactivate\|release\|replace\|switch-off\|switch-on\|reprint, users/{id}, users/{id}/analytics\|cards\|cards/add\|erase, analytics, businesses, audit, step-up}` (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
 | `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |
 | `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |
 

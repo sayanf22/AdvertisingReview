@@ -18,43 +18,43 @@
       }
     },
     {
-      "key": "c-code",
-      "who": "customer",
-      "caption": "Scratch the panel on the back of the card. Type the code and tap Continue.",
-      "detail": "It's 8 letters and numbers. Five wrong tries lock the card for 30 minutes.",
-      "m": {
-        "src": "/guide/c-code-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.10256410256410256,
-          "y": 0.7414473684210526,
-          "w": 0.7948717948717948,
-          "h": 0.06842105263157895
-        }
-      }
-    },
-    {
       "key": "c-signup",
       "who": "customer",
-      "caption": "Enter your email, a password, your name and shop name. Tap Send for approval.",
-      "detail": "Use a long password of at least 15 characters. A few words with spaces works well.",
+      "caption": "Enter your email, a password, your name, mobile number and shop name.",
+      "detail": "Use a long password of at least 15 characters. Leave the shop name empty for a personal page.",
       "m": {
         "src": "/guide/c-signup-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.10256410256410256,
-          "y": 0.7315789473684211,
+          "y": 0.24868421052631579,
           "w": 0.7948717948717948,
-          "h": 0.06842105263157895
+          "h": 0.06315789473684211
+        }
+      }
+    },
+    {
+      "key": "c-consent",
+      "who": "customer",
+      "caption": "Read what we collect and why, tick the box, then tap Send for approval.",
+      "detail": "The links open the Privacy Notice and Terms of Use. You can't send the request without agreeing.",
+      "m": {
+        "src": "/guide/c-consent-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.5175986842105263,
+          "w": 0.05128205128205128,
+          "h": 0.02631578947368421
         }
       }
     },
     {
       "key": "c-waiting",
       "who": "customer",
-      "caption": "The shop checks your details.",
+      "caption": "The shop checks your details and may call your number.",
       "detail": "There's nothing to do until their email arrives.",
       "m": {
         "src": "/guide/c-waiting-m.webp",
@@ -264,6 +264,23 @@
           "h": 0.02236842105263158
         }
       }
+    },
+    {
+      "key": "c-legal",
+      "who": "customer",
+      "caption": "The Terms of Use and Privacy Notice are linked at the bottom of every page.",
+      "detail": "The Privacy Notice says what we keep, why and for how long. To delete your account and data, ask from the Account page in your dashboard.",
+      "m": {
+        "src": "/guide/c-legal-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.6944695723684211,
+          "w": 0.2750400641025641,
+          "h": 0.02763157894736842
+        }
+      }
     }
   ],
   "login": [
@@ -306,7 +323,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.6951274671052632,
+          "y": 0.6267064144736842,
           "w": 0.8974358974358975,
           "h": 0.06842105263157895
         }
@@ -317,7 +334,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.66037109375,
+          "y": 0.59537109375,
           "w": 0.3,
           "h": 0.065
         }
@@ -334,7 +351,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.5166324013157895,
+          "y": 0.482421875,
           "w": 0.13245192307692308,
           "h": 0.08287417763157895
         }
@@ -345,7 +362,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.511484375,
+          "y": 0.478984375,
           "w": 0.04478759765625,
           "h": 0.0873828125
         }
@@ -362,7 +379,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.544921875,
+          "y": 0.5107113486842105,
           "w": 0.8974358974358975,
           "h": 0.06315789473684211
         }
@@ -373,7 +390,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.54267578125,
+          "y": 0.51017578125,
           "w": 0.3,
           "h": 0.06
         }
@@ -390,7 +407,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.7372327302631579,
+          "y": 0.6688116776315789,
           "w": 0.8974358974358975,
           "h": 0.06842105263157895
         }
@@ -401,7 +418,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.75037109375,
+          "y": 0.68537109375,
           "w": 0.3,
           "h": 0.065
         }

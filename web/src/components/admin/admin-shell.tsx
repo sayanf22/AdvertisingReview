@@ -28,6 +28,8 @@ const GUIDE_STEP: Record<string, string> = {
   [`${OWNER_BASE}/businesses`]: "o-pages",
   [`${OWNER_BASE}/security`]: "o-security",
 };
+/** A shop's details page (/users/{id}) has its own step. */
+const guideStep = (path: string) => GUIDE_STEP[path] ?? (path.startsWith(`${OWNER_BASE}/users/`) ? "o-user-detail" : undefined);
 
 /**
  * The console frame. Rendered only for an owner session (src/app/ar-hq/(panel)/layout.tsx checks it on
@@ -195,7 +197,7 @@ export function PageHead({
   line?: string;
   children?: React.ReactNode;
 }) {
-  const guide = GUIDE_STEP[usePathname()];
+  const guide = guideStep(usePathname());
   return (
     <div className="no-print mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between md:mb-10">
       <div>

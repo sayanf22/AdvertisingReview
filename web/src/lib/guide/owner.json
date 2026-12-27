@@ -17,10 +17,38 @@
       }
     },
     {
+      "key": "o-traffic",
+      "who": "owner",
+      "caption": "Traffic on Overview shows every shop's visits together.",
+      "detail": "Views, QR scans, NFC taps, shared-link views, visitors and button clicks, for 7 or 30 days, and the 5 busiest shops. Visitors are counted once per day. Phone and email taps are approximate.",
+      "m": {
+        "src": "/api/owner/guide/o-traffic-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.09230769230769231,
+          "y": 0.48355263157894735,
+          "w": 0.7755608974358974,
+          "h": 0.031578947368421054
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-traffic-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.2875,
+          "y": 0.179375,
+          "w": 0.2363037109375,
+          "h": 0.03
+        }
+      }
+    },
+    {
       "key": "o-generate",
       "who": "owner",
       "caption": "To make new cards, tap Generate batch.",
-      "detail": "A batch is one print run, from 1 to 5,000 cards. Each card gets its own QR and its own secret code.",
+      "detail": "A batch is one print run, from 1 to 5,000 cards. Each card gets its own QR and ID.",
       "m": {
         "src": "/api/owner/guide/o-generate-m.webp",
         "w": 390,
@@ -103,15 +131,15 @@
     {
       "key": "o-batch-ready",
       "who": "owner",
-      "caption": "Tap Download print file.",
-      "detail": "It has every card's QR and secret code. It downloads only once, so send it straight to your printer and delete your copy after printing.",
+      "caption": "Tap Download print file and send it to your printer.",
+      "detail": "It has the front of every card and a list of the card links. You can download it again from the batch page.",
       "m": {
         "src": "/api/owner/guide/o-batch-ready-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.06153846153846154,
-          "y": 0.7631578947368421,
+          "y": 0.7842105263157895,
           "w": 0.8769230769230769,
           "h": 0.06842105263157895
         }
@@ -132,7 +160,7 @@
       "key": "o-stock",
       "who": "owner",
       "caption": "When the printed cards arrive, tap Mark as in stock.",
-      "detail": "Until then the cards show as Not in stock yet. Only cards in stock can be sold, and only sold cards can be set up.",
+      "detail": "Until then the cards show as Not in stock yet. Only cards in stock can be set up, and you approve every sign-up.",
       "m": {
         "src": "/api/owner/guide/o-stock-m.webp",
         "w": 390,
@@ -150,7 +178,7 @@
         "h": 800,
         "target": {
           "x": 0.7489501953125,
-          "y": 0.405625,
+          "y": 0.430625,
           "w": 0.1566162109375,
           "h": 0.055
         }
@@ -159,8 +187,8 @@
     {
       "key": "o-export",
       "who": "owner",
-      "caption": "Export list downloads the batch's card IDs and links.",
-      "detail": "It never contains the secret codes, so it's safe to keep for your records.",
+      "caption": "Export list downloads the batch's card IDs, links and statuses.",
+      "detail": "Keep it for your records, or use the links to write NFC tags.",
       "m": {
         "src": "/api/owner/guide/o-export-m.webp",
         "w": 390,
@@ -185,65 +213,9 @@
       }
     },
     {
-      "key": "o-sell-scan",
-      "who": "owner",
-      "caption": "When a customer buys a card, open Sell. Tap Scan to use the camera.",
-      "detail": "Point the camera at the card's QR. You can also type the ID printed on the card.",
-      "m": {
-        "src": "/api/owner/guide/o-sell-scan-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.7589743589743589,
-          "y": 0.40328947368421053,
-          "w": 0.14871794871794872,
-          "h": 0.05789473684210526
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-sell-scan-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.53360595703125,
-          "y": 0.301875,
-          "w": 0.0814453125,
-          "h": 0.055
-        }
-      }
-    },
-    {
-      "key": "o-sell",
-      "who": "owner",
-      "caption": "Check the ID, then tap Mark as sold.",
-      "detail": "A card that wasn't sold can't be set up, so a card taken from the shelf without paying is useless.",
-      "m": {
-        "src": "/api/owner/guide/o-sell-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.1358974358974359,
-          "y": 0.7598684210526315,
-          "w": 0.7282051282051282,
-          "h": 0.05789473684210526
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-sell-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.4767333984375,
-          "y": 0.441875,
-          "w": 0.12503662109375,
-          "h": 0.055
-        }
-      }
-    },
-    {
       "key": "o-waiting",
       "who": "owner",
-      "caption": "When a customer sets up their card, they show under Waiting for approval.",
+      "caption": "When someone sets up a card, they show under Waiting for approval.",
       "detail": "The Users button in the menu also shows a number. You get an email too.",
       "m": {
         "src": "/api/owner/guide/o-waiting-m.webp",
@@ -251,7 +223,7 @@
         "h": 760,
         "target": {
           "x": 0.7607371794871794,
-          "y": 0.7019736842105263,
+          "y": 0.7023848684210526,
           "w": 0.1469551282051282,
           "h": 0.02631578947368421
         }
@@ -262,8 +234,36 @@
         "h": 800,
         "target": {
           "x": 0.89271240234375,
-          "y": 0.594375,
+          "y": 0.77763671875,
           "w": 0.044775390625,
+          "h": 0.025
+        }
+      }
+    },
+    {
+      "key": "o-review",
+      "who": "owner",
+      "caption": "In Users, check who sent the request: name, mobile number and email.",
+      "detail": "Anyone holding a card in stock can send a request, so call the number if you're not sure it's really them.",
+      "m": {
+        "src": "/api/owner/guide/o-review-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.28717948717948716,
+          "y": 0.6690789473684211,
+          "w": 0.31919070512820513,
+          "h": 0.02631578947368421
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-review-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.403369140625,
+          "y": 0.4525,
+          "w": 0.09725341796875,
           "h": 0.025
         }
       }
@@ -271,7 +271,7 @@
     {
       "key": "o-approve",
       "who": "owner",
-      "caption": "In Users, check the name, shop and card, then tap Approve.",
+      "caption": "All good? Tap Approve.",
       "detail": "The customer is emailed a 6-digit code to finish setting up. You never see that code.",
       "m": {
         "src": "/api/owner/guide/o-approve-m.webp",
@@ -279,7 +279,7 @@
         "h": 760,
         "target": {
           "x": 0.09230769230769231,
-          "y": 0.7427631578947368,
+          "y": 0.7203947368421053,
           "w": 0.29903846153846153,
           "h": 0.04736842105263158
         }
@@ -289,8 +289,8 @@
         "w": 1280,
         "h": 800,
         "target": {
-          "x": 0.6973388671875,
-          "y": 0.3896875,
+          "x": 0.60904541015625,
+          "y": 0.5165625,
           "w": 0.09111328125,
           "h": 0.045
         }
@@ -300,14 +300,14 @@
       "key": "o-reject",
       "who": "owner",
       "caption": "Something not right? Tap Reject or Hold card.",
-      "detail": "Reject deletes the sign-up so the buyer can try again. Hold card blocks the card if it looks like someone else's.",
+      "detail": "Reject deletes the request and puts the card back in stock. Hold card blocks the card if it looks like someone else's.",
       "m": {
         "src": "/api/owner/guide/o-reject-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.41185897435897434,
-          "y": 0.7427631578947368,
+          "y": 0.7203947368421053,
           "w": 0.2000400641025641,
           "h": 0.04736842105263158
         }
@@ -317,8 +317,8 @@
         "w": 1280,
         "h": 800,
         "target": {
-          "x": 0.7947021484375,
-          "y": 0.3896875,
+          "x": 0.70640869140625,
+          "y": 0.5165625,
           "w": 0.06094970703125,
           "h": 0.045
         }
@@ -327,16 +327,16 @@
     {
       "key": "o-users-active",
       "who": "owner",
-      "caption": "The Active tab lists every shop. Tap Deactivate to switch one off.",
-      "detail": "Their page goes offline and they are signed out. Tap Activate later to bring everything back.",
+      "caption": "The Active tab lists every shop. Tap Details to open one.",
+      "detail": "Deactivate on this list switches off the whole shop: its page goes offline and they are signed out. Activate brings everything back.",
       "m": {
         "src": "/api/owner/guide/o-users-active-m.webp",
         "w": 390,
         "h": 760,
         "target": {
-          "x": 0.09230769230769231,
-          "y": 0.6217105263157895,
-          "w": 0.28685897435897434,
+          "x": 0.3996794871794872,
+          "y": 0.6480263157894737,
+          "w": 0.26927083333333335,
           "h": 0.04736842105263158
         }
       },
@@ -345,27 +345,83 @@
         "w": 1280,
         "h": 800,
         "target": {
-          "x": 0.85322265625,
-          "y": 0.3521875,
-          "w": 0.08740234375,
+          "x": 0.85858154296875,
+          "y": 0.3646875,
+          "w": 0.08204345703125,
           "h": 0.045
+        }
+      }
+    },
+    {
+      "key": "o-user-detail",
+      "who": "owner",
+      "caption": "Details shows one shop: account, cards, page, sign-ins and history.",
+      "detail": "Each card has Download QR, Replace and Switch off. The Page box says if the page is live. The Timeline lists what happened, newest first.",
+      "m": {
+        "src": "/api/owner/guide/o-user-detail-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.09230769230769231,
+          "y": 0.48092105263157897,
+          "w": 0.713261217948718,
+          "h": 0.03684210526315789
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-user-detail-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.2875,
+          "y": 0.481875,
+          "w": 0.21732177734375,
+          "h": 0.035
+        }
+      }
+    },
+    {
+      "key": "o-user-traffic",
+      "who": "owner",
+      "caption": "Further down, Traffic shows that shop's visits.",
+      "detail": "The same report the shop sees: views, scans, taps, visitors and clicks for 7, 30 or 90 days. Visitors are counted once per day.",
+      "m": {
+        "src": "/api/owner/guide/o-user-traffic-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.041025641025641026,
+          "y": 0.48092105263157897,
+          "w": 0.9179487179487179,
+          "h": 0.03684210526315789
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-user-traffic-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.26875,
+          "y": 0.481875,
+          "w": 0.28272705078125,
+          "h": 0.035
         }
       }
     },
     {
       "key": "o-active",
       "who": "owner",
-      "caption": "Codes lists every card. Active cards come first, with the shop's name.",
-      "detail": "Cards that aren't set up yet, are waiting for you, or are switched off are listed under Not active.",
+      "caption": "Codes lists every card. Active cards come first, with the shop's name and email.",
+      "detail": "Each active card also shows the owner, the page type and its scans and visitors in the last 30 days. Search by email, phone number, name or card ID. Cards not set up yet, waiting for you or switched off are under Not active.",
       "m": {
         "src": "/api/owner/guide/o-active-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.041025641025641026,
-          "y": 0.5565789473684211,
+          "y": 0.31776315789473686,
           "w": 0.9179487179487179,
-          "h": 0.2355263157894737
+          "h": 0.36447368421052634
         }
       },
       "d": {
@@ -374,9 +430,37 @@
         "h": 800,
         "target": {
           "x": 0.26875,
-          "y": 0.440625,
+          "y": 0.284375,
           "w": 0.6875,
-          "h": 0.10875
+          "h": 0.23625
+        }
+      }
+    },
+    {
+      "key": "o-qr-download",
+      "who": "owner",
+      "caption": "Need the QR again? Tap the QR button on the card, then PNG or SVG.",
+      "detail": "It is the same QR as the printed card and opens the same page. SVG is best for printing.",
+      "m": {
+        "src": "/api/owner/guide/o-qr-download-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.5102564102564102,
+          "y": 0.9105263157894737,
+          "w": 0.4282051282051282,
+          "h": 0.05789473684210526
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-qr-download-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.503125,
+          "y": 0.735,
+          "w": 0.146875,
+          "h": 0.055
         }
       }
     },
@@ -384,14 +468,14 @@
       "key": "o-status",
       "who": "owner",
       "caption": "Not sure what a status means? Tap What do the statuses mean?",
-      "detail": "Each status gets one plain sentence, for example In stock: on the shelf, ready to sell.",
+      "detail": "Each status gets one plain sentence, for example In stock: ready, whoever has it can send a sign-up request.",
       "m": {
         "src": "/api/owner/guide/o-status-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.041025641025641026,
-          "y": 0.4026315789473684,
+          "y": 0.26776315789473687,
           "w": 0.5838541666666667,
           "h": 0.02631578947368421
         }
@@ -402,7 +486,7 @@
         "h": 800,
         "target": {
           "x": 0.26875,
-          "y": 0.319375,
+          "y": 0.163125,
           "w": 0.17789306640625,
           "h": 0.025
         }
@@ -419,7 +503,7 @@
         "h": 760,
         "target": {
           "x": 0.8256410256410256,
-          "y": 0.7236842105263158,
+          "y": 0.7177631578947369,
           "w": 0.09230769230769231,
           "h": 0.04736842105263158
         }
@@ -430,7 +514,7 @@
         "h": 800,
         "target": {
           "x": 0.915625,
-          "y": 0.4725,
+          "y": 0.455625,
           "w": 0.028125,
           "h": 0.045
         }
@@ -440,14 +524,14 @@
       "key": "o-replace",
       "who": "owner",
       "caption": "A shop's card is damaged or lost? Tap Replace.",
-      "detail": "Type the ID of a new card that's in stock and a short reason. The old card stops working for good; the shop keeps its page and numbers.",
+      "detail": "Pick the new card from the list or scan it. Choose whether the old card keeps working. Add a short reason. The shop keeps its page and numbers.",
       "m": {
         "src": "/api/owner/guide/o-replace-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.06153846153846154,
-          "y": 0.6,
+          "y": 0.6578947368421053,
           "w": 0.8769230769230769,
           "h": 0.06315789473684211
         }
@@ -458,9 +542,37 @@
         "h": 800,
         "target": {
           "x": 0.35,
-          "y": 0.458125,
+          "y": 0.633125,
           "w": 0.3,
           "h": 0.06
+        }
+      }
+    },
+    {
+      "key": "o-more-cards",
+      "who": "owner",
+      "caption": "A shop wants more cards? Tap More cards.",
+      "detail": "Same card prints more copies of a card they have. New card makes new cards already linked to the shop. From stock links a printed card. Each one asks for your authenticator code.",
+      "m": {
+        "src": "/api/owner/guide/o-more-cards-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.06153846153846154,
+          "y": 0.2236842105263158,
+          "w": 0.8769230769230769,
+          "h": 0.3394736842105263
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-more-cards-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.35,
+          "y": 0.24625,
+          "w": 0.3,
+          "h": 0.3225
         }
       }
     },
@@ -468,14 +580,14 @@
       "key": "o-deactivate",
       "who": "owner",
       "caption": "Lost or stolen cards? Tap Deactivate.",
-      "detail": "Works on any card that isn't set up yet, so it can't be sold or set up by anyone.",
+      "detail": "Works on any card in stock, so nobody can set it up.",
       "m": {
         "src": "/api/owner/guide/o-deactivate-m.webp",
         "w": 390,
         "h": 760,
         "target": {
-          "x": 0.3644230769230769,
-          "y": 0.7842105263157895,
+          "x": 0.2721153846153846,
+          "y": 0.6046052631578948,
           "w": 0.3483974358974359,
           "h": 0.04736842105263158
         }
@@ -485,8 +597,8 @@
         "w": 1280,
         "h": 800,
         "target": {
-          "x": 0.77509765625,
-          "y": 0.8625,
+          "x": 0.74697265625,
+          "y": 0.7525,
           "w": 0.10615234375,
           "h": 0.045
         }
@@ -524,14 +636,14 @@
       "key": "o-activate",
       "who": "owner",
       "caption": "Tap Activate to bring it back.",
-      "detail": "A card that was never sold goes back to In stock; a sold one goes back to its buyer.",
+      "detail": "The card goes back In stock and can be set up again.",
       "m": {
         "src": "/api/owner/guide/o-activate-m.webp",
         "w": 390,
         "h": 760,
         "target": {
-          "x": 0.4160657051282051,
-          "y": 0.4763157894736842,
+          "x": 0.3237580128205128,
+          "y": 0.4756578947368421,
           "w": 0.29675480769230766,
           "h": 0.04736842105263158
         }
@@ -541,7 +653,7 @@
         "w": 1280,
         "h": 800,
         "target": {
-          "x": 0.79083251953125,
+          "x": 0.76270751953125,
           "y": 0.6425,
           "w": 0.09041748046875,
           "h": 0.045
@@ -580,14 +692,14 @@
       "key": "o-pages",
       "who": "owner",
       "caption": "Live pages shows every shop page that's online.",
-      "detail": "Open a page to check it, or tap Manage account to go straight to that shop in Users.",
+      "detail": "Each page shows its owner, 30-day traffic, cards and any problem, such as no working buttons. Tap Details to open that shop.",
       "m": {
         "src": "/api/owner/guide/o-pages-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.5102564102564102,
-          "y": 0.7756578947368421,
+          "y": 0.7730263157894737,
           "w": 0.3974358974358974,
           "h": 0.05263157894736842
         }
@@ -598,7 +710,7 @@
         "h": 800,
         "target": {
           "x": 0.440625,
-          "y": 0.650625,
+          "y": 0.768125,
           "w": 0.146875,
           "h": 0.05
         }
@@ -654,7 +766,7 @@
         "h": 800,
         "target": {
           "x": 0.015625,
-          "y": 0.495625,
+          "y": 0.440625,
           "w": 0.19296875,
           "h": 0.0525
         }
@@ -666,7 +778,7 @@
       "key": "o-stock",
       "who": "owner",
       "caption": "First, the card's batch must be in stock.",
-      "detail": "After printing, open the batch and tap Mark as in stock.",
+      "detail": "After printing, open the batch and tap Mark as in stock. There is no sale step.",
       "m": {
         "src": "/api/owner/guide/o-stock-m.webp",
         "w": 390,
@@ -684,36 +796,8 @@
         "h": 800,
         "target": {
           "x": 0.7489501953125,
-          "y": 0.405625,
+          "y": 0.430625,
           "w": 0.1566162109375,
-          "h": 0.055
-        }
-      }
-    },
-    {
-      "key": "o-sell",
-      "who": "owner",
-      "caption": "At the counter, open Sell, scan or type the card ID and tap Mark as sold.",
-      "detail": "Only sold cards can be set up.",
-      "m": {
-        "src": "/api/owner/guide/o-sell-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.1358974358974359,
-          "y": 0.7598684210526315,
-          "w": 0.7282051282051282,
-          "h": 0.05789473684210526
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-sell-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.4767333984375,
-          "y": 0.441875,
-          "w": 0.12503662109375,
           "h": 0.055
         }
       }
@@ -736,36 +820,36 @@
       }
     },
     {
-      "key": "c-code",
-      "who": "customer",
-      "caption": "They scratch the panel on the back and type the card code.",
-      "detail": "Five wrong codes lock the card for 30 minutes; ten put it On hold for you to check.",
-      "m": {
-        "src": "/guide/c-code-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.10256410256410256,
-          "y": 0.7414473684210526,
-          "w": 0.7948717948717948,
-          "h": 0.06842105263157895
-        }
-      }
-    },
-    {
       "key": "c-signup",
       "who": "customer",
-      "caption": "They type their email, a password, their name and shop name, and tap Send for approval.",
-      "detail": "Nothing goes live yet. The request comes to you.",
+      "caption": "They type their email, a password, their name, mobile number and shop name.",
+      "detail": "The shop name stays empty for a personal page. Their name is used then.",
       "m": {
         "src": "/guide/c-signup-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.10256410256410256,
-          "y": 0.7315789473684211,
+          "y": 0.24868421052631579,
           "w": 0.7948717948717948,
-          "h": 0.06842105263157895
+          "h": 0.06315789473684211
+        }
+      }
+    },
+    {
+      "key": "c-consent",
+      "who": "customer",
+      "caption": "They read what is collected and why, tick the box, and tap Send for approval.",
+      "detail": "Without the tick the request can't be sent. Nothing goes live yet. The request comes to you.",
+      "m": {
+        "src": "/guide/c-consent-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.5175986842105263,
+          "w": 0.05128205128205128,
+          "h": 0.02631578947368421
         }
       }
     },
@@ -791,7 +875,7 @@
         "h": 760,
         "target": {
           "x": 0.7607371794871794,
-          "y": 0.7019736842105263,
+          "y": 0.7023848684210526,
           "w": 0.1469551282051282,
           "h": 0.02631578947368421
         }
@@ -802,8 +886,36 @@
         "h": 800,
         "target": {
           "x": 0.89271240234375,
-          "y": 0.594375,
+          "y": 0.77763671875,
           "w": 0.044775390625,
+          "h": 0.025
+        }
+      }
+    },
+    {
+      "key": "o-review",
+      "who": "owner",
+      "caption": "Check the name, mobile number and email.",
+      "detail": "Anyone holding a card in stock can send a request. Call the number if you're not sure it's really them.",
+      "m": {
+        "src": "/api/owner/guide/o-review-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.28717948717948716,
+          "y": 0.6690789473684211,
+          "w": 0.31919070512820513,
+          "h": 0.02631578947368421
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-review-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.403369140625,
+          "y": 0.4525,
+          "w": 0.09725341796875,
           "h": 0.025
         }
       }
@@ -811,15 +923,15 @@
     {
       "key": "o-approve",
       "who": "owner",
-      "caption": "Check the details and tap Approve.",
-      "detail": "The card number, when it was sold and how many sign-ups it has had are shown to help you spot anything odd.",
+      "caption": "Then tap Approve.",
+      "detail": "The card ID, the time of the request, the device and how many requests the card has had are shown to help you spot anything odd.",
       "m": {
         "src": "/api/owner/guide/o-approve-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.09230769230769231,
-          "y": 0.7427631578947368,
+          "y": 0.7203947368421053,
           "w": 0.29903846153846153,
           "h": 0.04736842105263158
         }
@@ -829,8 +941,8 @@
         "w": 1280,
         "h": 800,
         "target": {
-          "x": 0.6973388671875,
-          "y": 0.3896875,
+          "x": 0.60904541015625,
+          "y": 0.5165625,
           "w": 0.09111328125,
           "h": 0.045
         }
@@ -982,9 +1094,9 @@
         "h": 760,
         "target": {
           "x": 0.041025641025641026,
-          "y": 0.5565789473684211,
+          "y": 0.31776315789473686,
           "w": 0.9179487179487179,
-          "h": 0.2355263157894737
+          "h": 0.36447368421052634
         }
       },
       "d": {
@@ -993,9 +1105,9 @@
         "h": 800,
         "target": {
           "x": 0.26875,
-          "y": 0.440625,
+          "y": 0.284375,
           "w": 0.6875,
-          "h": 0.10875
+          "h": 0.23625
         }
       }
     }
@@ -1040,7 +1152,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.6951274671052632,
+          "y": 0.6267064144736842,
           "w": 0.8974358974358975,
           "h": 0.06842105263157895
         }
@@ -1051,7 +1163,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.66037109375,
+          "y": 0.59537109375,
           "w": 0.3,
           "h": 0.065
         }
@@ -1068,7 +1180,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.5166324013157895,
+          "y": 0.482421875,
           "w": 0.13245192307692308,
           "h": 0.08287417763157895
         }
@@ -1079,7 +1191,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.511484375,
+          "y": 0.478984375,
           "w": 0.04478759765625,
           "h": 0.0873828125
         }
@@ -1096,7 +1208,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.544921875,
+          "y": 0.5107113486842105,
           "w": 0.8974358974358975,
           "h": 0.06315789473684211
         }
@@ -1107,7 +1219,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.54267578125,
+          "y": 0.51017578125,
           "w": 0.3,
           "h": 0.06
         }
@@ -1124,7 +1236,7 @@
         "h": 760,
         "target": {
           "x": 0.05128205128205128,
-          "y": 0.7372327302631579,
+          "y": 0.6688116776315789,
           "w": 0.8974358974358975,
           "h": 0.06842105263157895
         }
@@ -1135,7 +1247,7 @@
         "h": 800,
         "target": {
           "x": 0.05,
-          "y": 0.75037109375,
+          "y": 0.68537109375,
           "w": 0.3,
           "h": 0.065
         }

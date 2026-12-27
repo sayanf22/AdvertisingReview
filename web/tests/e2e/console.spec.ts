@@ -53,35 +53,35 @@ test("the owner can watch the guides step by step", async ({ browser }) => {
   await expect(page).toHaveURL(/\/ar-hq\/help$/);
   const demo = page.getByRole("group", { name: "Step by step demo" });
   const screen = () => demo.locator("img").last();
-  await expect(demo.getByText("Step 1 of 24")).toBeVisible();
+  await expect(demo.getByText("Step 1 of 28")).toBeVisible();
   await demo.getByRole("button", { name: "Next step" }).click();
-  await expect(demo.getByText("Step 2 of 24")).toBeVisible();
+  await expect(demo.getByText("Step 2 of 28")).toBeVisible();
   // The screenshot is really there, not a broken image.
   await expect.poll(() => screen().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   // The timeline: keys jump between steps, a click lands on that moment.
   const timeline = demo.getByRole("slider", { name: "Demo timeline" });
   await timeline.focus();
   await page.keyboard.press("End");
-  await expect(demo.getByText("Step 24 of 24")).toBeVisible();
+  await expect(demo.getByText("Step 28 of 28")).toBeVisible();
   await page.keyboard.press("Home");
-  await expect(demo.getByText("Step 1 of 24")).toBeVisible();
+  await expect(demo.getByText("Step 1 of 28")).toBeVisible();
   const box = (await timeline.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
-  await expect(demo.getByText(/^Step (1[0-6]) of 24/)).toBeVisible();
+  await expect(demo.getByText(/^Step (1[0-9]) of 28/)).toBeVisible();
   // Every step is listed and can be opened directly.
   await demo.getByRole("button", { name: /Live pages shows every shop page/ }).click();
-  await expect(demo.getByText("Step 22 of 24")).toBeVisible();
+  await expect(demo.getByText("Step 26 of 28")).toBeVisible();
   await page.getByRole("tab", { name: "Activate a card" }).click();
   await expect(demo.getByText("Step 1 of 16")).toBeVisible();
   await expect.poll(() => screen().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("tab", { name: "Sign in" }).click();
   await expect(demo.getByText("Step 1 of 6")).toBeVisible();
   await page.getByRole("tab", { name: "What the customer sees" }).click();
-  await expect(demo.getByText("Step 1 of 17")).toBeVisible();
+  await expect(demo.getByText("Step 1 of 18")).toBeVisible();
   // A page's own link opens the guide at its step (Users → "Check the details and tap Approve").
   await page.goto("/ar-hq/users");
   await page.getByRole("link", { name: "Watch how this works" }).click();
-  await expect(demo.getByText("Step 11 of 24")).toBeVisible();
+  await expect(demo.getByText("Step 11 of 28")).toBeVisible();
   // Sell was removed (FEAT-0): no nav item, and the old address is a 404 for the owner too.
   await expect(page.getByRole("link", { name: "Sell", exact: true })).toHaveCount(0);
   expect((await page.goto("/ar-hq/sell"))?.status()).toBe(404);

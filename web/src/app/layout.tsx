@@ -35,7 +35,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" className={`${poppins.variable} h-full antialiased`}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${poppins.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <NonceProvider nonce={nonce}>
           <MotionProvider>{children}</MotionProvider>

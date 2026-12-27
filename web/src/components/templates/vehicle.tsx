@@ -26,9 +26,9 @@ export function VehicleSignTemplate({ profile }: { profile: Profile }) {
           <GaadiTitle className="mt-5 [--t-h1:2.6rem]" />
           <p className="mt-2 text-[0.9375rem] font-semibold">{profile.tagline || "Gaadi block hai? Owner ko alert karo."}</p>
           <div className="mt-6">
-            <Plate plate={v?.plate ?? ""} big />
+            {v?.plate && <Plate plate={v.plate} big />}
           </div>
-          <p className="mt-2.5 text-sm font-medium text-(--t-muted)">{v?.model || profile.category}</p>
+          {(v?.model || profile.category) && <p className="mt-2.5 text-sm font-medium text-(--t-muted)">{v?.model || profile.category}</p>}
           <OwnerCard profile={profile} className="mt-7 w-full" />
         </Section>
 
@@ -58,11 +58,11 @@ export function VehiclePlateTemplate({ profile }: { profile: Profile }) {
           <GaadiTitle className="[--t-h1:2.4rem]" />
           <p className="mt-2 text-[0.9375rem] font-medium opacity-85">{profile.tagline || "Gaadi block hai? Owner ko alert karo."}</p>
           <div className="mt-6">
-            <Plate plate={v?.plate ?? ""} big />
+            {v?.plate && <Plate plate={v.plate} big />}
           </div>
-          <p className="mt-3 inline-flex items-center gap-2 text-sm font-semibold opacity-85">
+          {(v?.model || profile.category) && <p className="mt-3 inline-flex items-center gap-2 text-sm font-semibold opacity-85">
             <CarFront className="size-4" /> {v?.model || profile.category}
-          </p>
+          </p>}
         </div>
         <OwnerCard profile={profile} className="mx-1 mt-4" />
       </Section>

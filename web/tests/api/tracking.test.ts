@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Analytics } from "@/lib/analytics";
-import { alertEmailBudget, alertEmailBudgetKey, takeAlertEmail } from "@/server/alerts/delivery";
+import { alertDelivery, alertEmailBudget, alertEmailBudgetKey, takeAlertEmail } from "@/server/alerts/delivery";
 import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jobs";
 import { addDays, shopDay } from "@/server/analytics/time";
 import { stopBoss } from "@/server/boss";
@@ -11,6 +11,7 @@ import { alertEvents, dailySalts, dailyStats, emailSuppressions, linkEvents, sca
 import { LIMITS } from "@/server/limits";
 import { PAGE_COOKIE } from "@/server/scan/unknown-slugs";
 import { makeCard, scan, signedInOwner } from "../support/cards";
+import { makeOwnerAccount } from "../support/fixtures";
 import { Client, freshIp } from "../support/http";
 import { expectNoMail, waitForMail } from "../support/mailbox";
 import { BROWSER_UA, onboard, pageUser, publish, publishedPage, saveDraft, visit, WHATSAPP_UA } from "../support/pages";
@@ -218,7 +219,7 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     expect(res.body).toEqual({ ok: true, delivered: true });
 
     const mail = await waitForMail(page.user.email, "vehicle_alert", { after });
-    expect(mail.subject).toBe(`Gaadi Hatao alert for ${v.plate}`);
+    expect(mail.subject).toBe(`Gaadi Hatao alert for ${v.plate || "your car"}`);
     expect(mail.text).toContain(`Hi ${page.user.name},`);
     expect(mail.text).toContain(`"${v.messages[1]}"`);
     expect(mail.text).toMatch(/Sent at \d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2}\s?[ap]m \(India time\)\./i);
@@ -242,6 +243,20 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     expect((await alertRows(car.user.id)).map((r) => r.delivered)).toEqual([false]);
     await expectNoMail(car.user.email, "vehicle_alert", 3_000, after);
     await expectNoMail(bounced.user.email, "vehicle_alert", 0, after);
+  });
+
+  it("caps alert emails for one car per day and tells the owner once", async () => {
+    const [car, other] = [await publishedPage("vehicle"), await publishedPage("vehicle")];
+    const send = (page: typeof car) => alertDelivery().deliver({ profileId: page.profileId, userId: page.user.id, qrId: page.user.cardId, message: "Lights are on", plate: "TR 01 AB 1234" });
+    const owner = await makeOwnerAccount();
+    const after = Date.now();
+    for (let i = 0; i < LIMITS.gaadiHatao.emailsPerCarDay.points; i++) expect(await send(car), `alert ${i + 1}`).toBe(true);
+    expect(await send(car)).toBe(false);
+    expect(await send(car)).toBe(false);
+    // Another car still gets through.
+    expect(await send(other)).toBe(true);
+    const mail = await waitForMail(owner.email, "owner_car_alerts_capped", { after });
+    expect(mail.text).toContain("TR 01 AB 1234");
   });
 
   describe("alert email budget", () => {

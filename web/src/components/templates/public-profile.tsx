@@ -1,4 +1,4 @@
-import { linkHref } from "@/lib/link-href";
+import { liveView } from "@/lib/live-view";
 import { isDark } from "@/lib/style";
 import type { Profile } from "@/lib/types";
 import { ProfileView } from "./profile-view";
@@ -10,8 +10,7 @@ import { TrackView } from "./track-view";
  */
 export function PublicProfile({ profile }: { profile: Profile }) {
   const dark = isDark(profile.style.background);
-  // Visitors only get buttons that go somewhere; a button without a link stays in the editor.
-  const live = { ...profile, links: profile.links.filter((l) => linkHref(l) !== "#") };
+  const live = liveView(profile);
   return (
     <div
       style={{ "--pbg": profile.style.background } as React.CSSProperties}

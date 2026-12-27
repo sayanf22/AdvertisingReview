@@ -30,7 +30,7 @@ export function GlowTemplate({ profile }: { profile: Profile }) {
       <Section id="header" profile={profile} as="header" className={cn("relative flex flex-col", left ? "items-start text-left" : "items-center text-center")}>
         <Avatar profile={profile} base={7} className="shadow-[0_20px_50px_-18px_rgb(0_0_0/0.7)] ring-4 ring-white/10" textClassName="text-3xl" />
         <h1 className="t-h1 mt-6 [--t-h1:1.875rem]">{profile.name || "Your name"}</h1>
-        <p className="mt-1.5 text-[0.9375rem] font-medium text-(--t-muted)">{profile.category}</p>
+        {profile.category && <p className="mt-1.5 text-[0.9375rem] font-medium text-(--t-muted)">{profile.category}</p>}
         {profile.tagline && (
           <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-(--t-card) px-3.5 py-1.5 text-[13px] font-semibold">
             <span className="size-1.5 animate-pulse-dot rounded-full bg-(--t-accent)" /> {profile.tagline}

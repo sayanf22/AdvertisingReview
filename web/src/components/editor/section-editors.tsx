@@ -14,6 +14,13 @@ import type { LinkKind, MenuCategory, MenuMode, Profile, ProfileLink, SectionId,
 type P = { profile: Profile; update: (p: Partial<Profile>) => void };
 
 const subtitleLabel = { business: "Category", personal: "Role", menu: "Cuisine", vehicle: "Car model" } as const;
+/** Grey examples for empty fields. A new page starts blank, so nothing made up goes live. */
+const examples = {
+  business: { category: "e.g. Sweet shop", tagline: "e.g. Fresh sweets every morning", about: "e.g. What you sell and when you are open" },
+  personal: { category: "e.g. Photographer", tagline: "e.g. Weddings and portraits", about: "e.g. A few lines about you" },
+  menu: { category: "e.g. North Indian", tagline: "e.g. Dine-in menu", about: "e.g. Prices include taxes" },
+  vehicle: { category: "e.g. White hatchback", tagline: "", about: "A short note for people who scan your car" },
+} as const;
 
 /* ---------- section settings ---------- */
 
@@ -131,12 +138,13 @@ export function HeaderEditor({ profile, update }: P) {
                 id={`${id}-pl`}
                 value={profile.vehicle?.plate ?? ""}
                 maxLength={16}
+                placeholder="e.g. TR 01 AB 1234"
                 className="font-mono uppercase"
                 onChange={(e) => update({ vehicle: { ...profile.vehicle!, plate: e.target.value.toUpperCase() } })}
               />
             </Field>
             <Field label="Car model" htmlFor={`${id}-md`}>
-              <Input id={`${id}-md`} value={profile.vehicle?.model ?? ""} maxLength={40} onChange={(e) => update({ vehicle: { ...profile.vehicle!, model: e.target.value } })} />
+              <Input id={`${id}-md`} value={profile.vehicle?.model ?? ""} maxLength={40} placeholder="e.g. White hatchback" onChange={(e) => update({ vehicle: { ...profile.vehicle!, model: e.target.value } })} />
             </Field>
             <Field label="Owner name" htmlFor={`${id}-on`} hint="Shown on your page">
               <Input
@@ -162,11 +170,11 @@ export function HeaderEditor({ profile, update }: P) {
           </>
         ) : (
           <Field label={subtitleLabel[profile.kind]} htmlFor={`${id}-c`}>
-            <Input id={`${id}-c`} value={profile.category} maxLength={40} onChange={(e) => update({ category: e.target.value })} />
+            <Input id={`${id}-c`} value={profile.category} maxLength={40} placeholder={examples[profile.kind].category} onChange={(e) => update({ category: e.target.value })} />
           </Field>
         )}
         <Field label={profile.kind === "menu" ? "Menu label" : "Tagline"} htmlFor={`${id}-t`} className={vehicle ? "sm:col-span-2" : ""}>
-          <Input id={`${id}-t`} value={profile.tagline} maxLength={60} onChange={(e) => update({ tagline: e.target.value })} />
+          <Input id={`${id}-t`} value={profile.tagline} maxLength={60} placeholder={examples[profile.kind].tagline} onChange={(e) => update({ tagline: e.target.value })} />
         </Field>
       </div>
 
@@ -194,7 +202,7 @@ export function AboutEditor({ profile, update }: P) {
   return (
     <div className="space-y-6">
       <Field label={vehicle ? "Note" : "About"} htmlFor={`${id}-a`} hint={`${profile.about.length}/240`}>
-        <Textarea id={`${id}-a`} value={profile.about} maxLength={240} onChange={(e) => update({ about: e.target.value })} />
+        <Textarea id={`${id}-a`} value={profile.about} maxLength={240} placeholder={examples[profile.kind].about} onChange={(e) => update({ about: e.target.value })} />
       </Field>
       {!vehicle && (
         <>

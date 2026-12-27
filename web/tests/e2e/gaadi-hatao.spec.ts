@@ -23,6 +23,9 @@ async function publishCarPage(browser: Browser) {
   await o.page.getByRole("button", { name: /^Header/ }).click();
   await expect(o.page.getByLabel("Owner name", { exact: true })).toHaveValue(owner.name);
   await expect(o.page.getByLabel("Phone", { exact: true })).toHaveValue(PHONE);
+  // A new page has no number plate until the owner types it.
+  await expect(o.page.getByLabel("Number plate")).toHaveValue("");
+  await o.page.getByLabel("Number plate").fill("TR 01 AB 1234");
   await o.page.getByRole("button", { name: /^Publish/ }).click();
   await expect(o.page.getByRole("dialog", { name: "You're live." })).toBeVisible();
   return { owner, o };

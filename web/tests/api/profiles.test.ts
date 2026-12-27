@@ -181,12 +181,12 @@ describe("publish and the live page (section 11.1)", () => {
   it("sends only the active menu mode to visitors", async () => {
     const page = await pageUser();
     const draft = await onboard(page, "menu", "m-classic");
-    const dishes = [{ id: "c1", title: "Chaat", items: [{ id: "i1", name: "Hidden Dish Name", price: "₹80" }] }];
-    expect((await saveDraft(page, { ...draft, menuMode: "pages", menuPages: [{ id: "mp1", label: "Visible Page Label" }], menu: dishes })).status).toBe(200);
+    const dishes = [{ id: "c1", title: "Chaat", items: [{ id: "i1", name: "Visible Dish Name", price: "₹80" }] }];
+    expect((await saveDraft(page, { ...draft, menuMode: "dishes", menuPages: [{ id: "mp1", label: "Hidden Page Label" }], menu: dishes })).status).toBe(200);
     expect((await publish(page)).status).toBe(200);
     const html = (await visit(page.slug)).html;
-    expect(html).toContain("Visible Page Label");
-    expect(html).not.toContain("Hidden Dish Name");
+    expect(html).toContain("Visible Dish Name");
+    expect(html).not.toContain("Hidden Page Label");
   });
 
   it("IDOR: a user only ever reads and changes their own page (no ids are taken from the request)", async () => {

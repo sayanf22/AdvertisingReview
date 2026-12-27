@@ -24,8 +24,8 @@ export function MenuCardsTemplate({ profile }: { profile: Profile }) {
           <p className="relative text-[11px] font-bold tracking-[0.2em] uppercase opacity-80">{profile.tagline || "Menu"}</p>
           <h1 className="t-h1 relative mt-2 [--t-h1:1.75rem] break-words">{profile.name || "Restaurant"}</h1>
           <p className="relative mt-1 text-[0.9375rem] font-medium opacity-85">
-            {profile.category || "Cuisine"}
-            {count > 0 && ` · ${count} ${pages ? (count === 1 ? "page" : "pages") : count === 1 ? "dish" : "dishes"}`}
+            {profile.category}
+            {count > 0 && `${profile.category ? " · " : ""}${count} ${pages ? (count === 1 ? "page" : "pages") : count === 1 ? "dish" : "dishes"}`}
           </p>
         </div>
       </Section>

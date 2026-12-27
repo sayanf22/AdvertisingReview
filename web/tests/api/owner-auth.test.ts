@@ -49,12 +49,14 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
   const email = uniqueEmail("cli-owner");
   const password = "granite harbor violin sunrise 2026";
   let secret = "";
+  let backupCodes: string[] = [];
 
   it("owner:create makes an owner with two-factor and prints the link and backup codes once", async () => {
     const result = runOwnerCreate(email, password);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(`Owner created: ${email}`);
     expect(result.stdout.match(/^backup: [A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/gm)).toHaveLength(10);
+    backupCodes = [...result.stdout.matchAll(/^backup: (\S+)$/gm)].map((m) => m[1]!);
     secret = secretFromUri(result.stdout);
     secrets.push(password, secret);
     const [row] = await withSystem((tx) => tx.select().from(users).where(eq(users.email, email)));
@@ -62,6 +64,21 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
     const [tf] = await withSystem((tx) => tx.select().from(twoFactors).where(eq(twoFactors.userId, row!.id)));
     expect(tf!.secret).not.toContain(secret);
     expect(tf!.backupCodes).not.toMatch(/[A-Za-z0-9]{5}-[A-Za-z0-9]{5}/);
+  });
+
+  it("a backup code signs in once, in place of the authenticator code", async () => {
+    const signIn = async (code: string) => {
+      const client = new Client();
+      await client.post("/api/auth/sign-in/email", { email, password }, { headers: TURNSTILE });
+      const res = await client.post("/api/auth/two-factor/verify-backup-code", { code });
+      return { res, client };
+    };
+    const first = await signIn(backupCodes[0]!);
+    expect(first.res.status).toBe(200);
+    expect(first.client.cookies.has(SESSION_COOKIE)).toBe(true);
+    const again = await signIn(backupCodes[0]!);
+    expect(again.res.status).not.toBe(200);
+    expect(again.client.cookies.has(SESSION_COOKIE)).toBe(false);
   });
 
   it("owner:create refuses an existing email and a weak password", async () => {

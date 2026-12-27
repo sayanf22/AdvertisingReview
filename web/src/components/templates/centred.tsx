@@ -18,7 +18,7 @@ export function CentredTemplate({ profile }: { profile: Profile }) {
           <Avatar profile={profile} base={6.25} className="shadow-[0_12px_30px_-14px_rgb(0_0_0/0.35)]" textClassName="text-3xl" />
         </span>
         <h1 className="t-h1 mt-6 [--t-h1:1.75rem]">{profile.name || "Your name"}</h1>
-        <p className="mt-1 text-[0.9375rem] font-medium text-(--t-muted)">{profile.category || "Category"}</p>
+        {profile.category && <p className="mt-1 text-[0.9375rem] font-medium text-(--t-muted)">{profile.category}</p>}
         {personal && profile.tagline && <p className="mt-3 max-w-[19rem] text-[0.9375rem] leading-relaxed">{profile.tagline}</p>}
       </Section>
 

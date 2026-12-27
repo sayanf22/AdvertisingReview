@@ -9,7 +9,7 @@ import { CodeInput, useAttemptLimit } from "@/components/ui/code-input";
 import { Field, Input } from "@/components/ui/field";
 import { Turnstile } from "@/components/ui/turnstile";
 import { isEmail } from "@/lib/accounts";
-import { ownerSignIn, ownerVerifyTotp } from "@/lib/auth";
+import { ownerSignIn, ownerVerifyBackupCode, ownerVerifyTotp } from "@/lib/auth";
 import { OWNER_BASE } from "@/lib/brand";
 import { signInWithPasskey } from "@/lib/passkey";
 
@@ -27,6 +27,8 @@ export function AdminLoginForm() {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [code, setCode] = useState("");
+  const [backup, setBackup] = useState(false);
+  const [backupCode, setBackupCode] = useState("");
   const [error, setError] = useState("");
   const [shake, setShake] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -83,6 +85,23 @@ export function AdminLoginForm() {
     }
     const locked = limit.fail();
     setError(locked ? "Too many attempts. Locked for 60 seconds." : `Wrong code. ${limit.attemptsLeft - 1} tries left.`);
+  };
+
+  const submitBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (limit.lockedFor > 0 || !backupCode.trim() || loading) return;
+    setLoading(true);
+    setError("");
+    const r = await ownerVerifyBackupCode(backupCode.trim());
+    setLoading(false);
+    if ("ok" in r) return enter();
+    if (r.restart) {
+      setStep("password");
+      setError(r.error);
+      return;
+    }
+    if (!r.locked) limit.fail();
+    setError(r.error);
   };
 
   const passkey = async () => {
@@ -146,20 +165,26 @@ export function AdminLoginForm() {
       ) : (
         <m.form
           key="totp"
-          onSubmit={submitCode}
+          onSubmit={backup ? submitBackup : submitCode}
           initial={{ opacity: 0, x: 16 }}
           animate={{ opacity: 1, x: 0 }}
           className="mt-10 space-y-5"
         >
           <div className="flex items-center gap-3 rounded-2xl bg-mist p-4">
             <ShieldCheck className="size-5 shrink-0" />
-            <p className="text-sm font-medium text-graphite">Enter the 6-digit code from your authenticator app.</p>
+            <p className="text-sm font-medium text-graphite">{backup ? "Enter one of your saved backup codes. Each works once." : "Enter the 6-digit code from your authenticator app."}</p>
           </div>
-          <CodeInput value={code} onChange={setCode} error={!!error} shakeKey={shake} disabled={limit.lockedFor > 0} label="Authenticator code" autoFocus />
+          {backup ? (
+            <Field label="Backup code" htmlFor={`${id}-backup`}>
+              <Input id={`${id}-backup`} value={backupCode} onChange={(e) => setBackupCode(e.target.value)} maxLength={20} autoComplete="off" spellCheck={false} placeholder="xxxxx-xxxxx" className="font-mono" autoFocus />
+            </Field>
+          ) : (
+            <CodeInput value={code} onChange={setCode} error={!!error} shakeKey={shake} disabled={limit.lockedFor > 0} label="Authenticator code" autoFocus />
+          )}
           <p className="h-5 text-sm font-semibold" role="alert">
             {limit.lockedFor > 0 ? `Locked. Try again in ${limit.lockedFor}s.` : error}
           </p>
-          <Button type="submit" size="lg" className="w-full" disabled={loading || code.length < 6 || limit.lockedFor > 0}>
+          <Button type="submit" size="lg" className="w-full" disabled={loading || (backup ? !backupCode.trim() : code.length < 6) || limit.lockedFor > 0}>
             {loading ? <LoaderCircle className="size-5 animate-spin" /> : "Sign in"}
           </Button>
           <div className="flex items-center justify-between">
@@ -172,6 +197,16 @@ export function AdminLoginForm() {
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-graphite hover:text-ink"
             >
               <ArrowLeft className="size-4" /> Back
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBackup((b) => !b);
+                setError("");
+              }}
+              className="text-sm font-semibold underline underline-offset-4"
+            >
+              {backup ? "Use the app code" : "Use a backup code"}
             </button>
           </div>
         </m.form>

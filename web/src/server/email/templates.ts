@@ -24,6 +24,8 @@ export type EmailData = {
   owner_new_device: { time: string; device: string; ipHint: string };
   /** Resend quota used up; sent once sending works again (the pause itself shows in the console). */
   owner_email_paused: { scope: "daily" | "monthly"; until: string };
+  /** A car reached its daily alert email limit (LIMITS.gaadiHatao.emailsPerCarDay). */
+  owner_car_alerts_capped: { plate: string; limit: number };
   /**
    * Gaadi Hatao alert to the car owner: one of the owner's own preset messages (visitors only pick an
    * index), the plate, and when it was sent (ISO). Dropped by the worker when older than
@@ -45,6 +47,7 @@ export const EMAIL_KINDS = [
   "owner_circuit",
   "owner_new_device",
   "owner_email_paused",
+  "owner_car_alerts_capped",
   "vehicle_alert",
 ] as const satisfies readonly EmailKind[];
 
@@ -163,6 +166,13 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
         scope === "daily"
           ? "The free plan allows 100 emails a day. If this happens often, upgrade the Resend plan."
           : "The monthly limit was reached. Upgrade the Resend plan or turn on pay-as-you-go; until then emails try again every few hours.",
+      ]);
+    }
+    case "owner_car_alerts_capped": {
+      const { plate, limit } = d as EmailData["owner_car_alerts_capped"];
+      return compose("A car reached its alert email limit", [
+        `The car ${plate || "(no number plate)"} has had ${limit} alert emails today, so no more are sent for it until tomorrow (00:00 UTC).`,
+        "If this looks like someone spamming the car, you can deactivate its card in the owner console.",
       ]);
     }
     case "vehicle_alert": {

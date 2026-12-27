@@ -27,7 +27,7 @@ export function ShowcaseTemplate({ profile }: { profile: Profile }) {
         <Avatar profile={profile} base={centre ? 5 : 3.5} textClassName="text-lg" />
         <div className="min-w-0 flex-1">
           <h1 className="t-h1 truncate [--t-h1:1.375rem]">{profile.name || "Your business"}</h1>
-          <p className="mt-0.5 truncate text-sm font-medium text-(--t-muted)">{profile.category || "Category"}</p>
+          {profile.category && <p className="mt-0.5 truncate text-sm font-medium text-(--t-muted)">{profile.category}</p>}
         </div>
       </Section>
 

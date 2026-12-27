@@ -5,6 +5,7 @@ import { queueEmail } from "../email/queue";
 import { quotaState } from "../email/quota";
 import { isSuppressed } from "../email/webhook";
 import { LIMITS } from "../limits";
+import { alertOwners } from "../owners";
 import { log } from "../log";
 import { limiter } from "../ratelimit";
 
@@ -13,6 +14,7 @@ import { limiter } from "../ratelimit";
  * sign-in address, through the same encrypted pg-boss queue and Resend worker as every other email
  * (quota pause, send-rate cap, bounce suppression). The visitor never sees that address.
  *
+ * One car gets at most LIMITS.gaadiHatao.emailsPerCarDay alert emails a day.
  * Alerts share Resend's daily quota (free plan: 100 a day) with approval codes and reset links, so at
  * most LIMITS.gaadiHatao.emailsPerDay alert emails go out per UTC day across all cars, and the worker drops
  * an alert email that waited longer than LIMITS.gaadiHatao.emailMaxAgeSeconds. Not delivered (false):
@@ -41,6 +43,17 @@ export async function takeAlertEmail(): Promise<boolean> {
   return (await alertEmailBudget().consume(alertEmailBudgetKey())).allowed;
 }
 
+/** One alert email from this car's budget for today; tells the owners once when the car runs out. */
+async function takeCarAlertEmail(alert: Alert): Promise<boolean> {
+  const key = `car:${alert.profileId}:${new Date().toISOString().slice(0, 10)}`;
+  const limit = LIMITS.gaadiHatao.emailsPerCarDay;
+  if ((await limiter("alert_email_car", limit).consume(key)).allowed) return true;
+  if ((await limiter("alert_email_car_notice", { points: 1, duration: limit.duration }).consume(key)).allowed) {
+    alertOwners("owner_car_alerts_capped", { plate: alert.plate, limit: limit.points });
+  }
+  return false;
+}
+
 const email: AlertDelivery = {
   name: "email",
   async deliver(alert) {
@@ -51,6 +64,7 @@ const email: AlertDelivery = {
     // Resend quota used up for longer than an alert stays useful: the worker would drop it at the reset.
     const { pause } = await quotaState();
     if (pause && pause.until.getTime() - Date.now() > LIMITS.gaadiHatao.emailMaxAgeSeconds * 1000) return false;
+    if (!(await takeCarAlertEmail(alert))) return false;
     if (!(await takeAlertEmail())) {
       log.warn("alert email not sent: daily alert email budget used, resets at 00:00 UTC");
       return false;

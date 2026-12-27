@@ -34,7 +34,9 @@ export function PhoneFrame({
     return () => ro.disconnect();
   }, []);
 
-  const scale = box ? box.w / designWidth : 0.7;
+  // A hidden frame measures 0 wide: keep the fallback so the height never becomes NaN.
+  const shown = box && box.w > 0 ? box : null;
+  const scale = shown ? shown.w / designWidth : 0.7;
 
   return (
     <div className={cn("@container mx-auto w-full", !className?.includes("max-w-") && "max-w-[18rem]", className)}>
@@ -45,10 +47,10 @@ export function PhoneFrame({
             className="no-scrollbar absolute top-0 left-0 overflow-x-hidden overflow-y-auto transition-opacity duration-300"
             style={{
               width: designWidth,
-              height: box ? box.h / scale : "142%",
+              height: shown ? shown.h / scale : "142%",
               transform: `scale(${scale})`,
               transformOrigin: "0 0",
-              opacity: box ? 1 : 0,
+              opacity: shown ? 1 : 0,
             }}
           >
             {children}

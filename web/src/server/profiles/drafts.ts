@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { mediaIds, parseProfile } from "@/lib/profile-schema";
-import { starterProfile } from "@/lib/profiles";
+import { newPage } from "@/lib/profiles";
 import { applyPreset, getPreset, presetsFor } from "@/lib/templates";
 import type { MenuMode, Profile, ProfileKind } from "@/lib/types";
 import { type Tx, withUser } from "../db/context";
@@ -107,7 +107,7 @@ export function firstDraft(
 ): Profile | null {
   const preset = presetId ? getPreset(presetId) : presetsFor(kind)[0];
   if (!preset || preset.kind !== kind) return null;
-  const page = applyPreset(starterProfile(kind, businessName, kind === "menu" ? menuMode : "pages", owner), preset);
+  const page = applyPreset(newPage(kind, businessName, kind === "menu" ? menuMode : "pages", owner), preset);
   // JSON round trip: drops undefined fields exactly like the stored jsonb will.
   return JSON.parse(JSON.stringify({ ...page, slug })) as Profile;
 }

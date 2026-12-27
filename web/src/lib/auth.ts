@@ -121,6 +121,18 @@ export async function ownerSignIn(email: string, password: string, turnstileToke
   }
 }
 
+/** Second step without the phone: one of the backup codes (xxxxx-xxxxx), each works once. */
+export async function ownerVerifyBackupCode(code: string): Promise<{ ok: true } | { error: string; locked?: boolean; restart?: boolean }> {
+  try {
+    await api("/api/auth/two-factor/verify-backup-code", { method: "POST", body: { code } });
+    return { ok: true };
+  } catch (error) {
+    if (!(error instanceof ApiError)) return { error: errorText(error) };
+    if (error.status === 429) return { error: error.message, locked: true };
+    if (error.code === "INVALID_TWO_FACTOR_COOKIE") return { error: "Please sign in again.", restart: true };
+    return { error: "That backup code isn't right, or it was already used." };
+  }
+}
 /** Second step: the code from the authenticator app. */
 export async function ownerVerifyTotp(code: string): Promise<{ ok: true } | { error: string; locked?: boolean; restart?: boolean }> {
   try {

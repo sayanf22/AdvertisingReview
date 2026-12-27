@@ -19,7 +19,7 @@ export function MenuListTemplate({ profile }: { profile: Profile }) {
       <Section id="header" profile={profile} as="header" className={cn("flex flex-col", centre ? "items-center text-center" : "items-start")}>
         <Avatar profile={profile} base={5} className="ring-2 ring-(--t-accent)" textClassName="text-xl" />
         <h1 className="t-h1 mt-4 [--t-h1:1.75rem]">{profile.name || "Restaurant"}</h1>
-        <p className="mt-1 text-[0.9375rem] font-medium text-(--t-muted)">{profile.category || "Cuisine"}</p>
+        {profile.category && <p className="mt-1 text-[0.9375rem] font-medium text-(--t-muted)">{profile.category}</p>}
         <span className="mt-4 inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.2em] text-(--t-accent) uppercase">
           <span className="h-px w-6 bg-current" /> {profile.tagline || "Menu"} <span className="h-px w-6 bg-current" />
         </span>

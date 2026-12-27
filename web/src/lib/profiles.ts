@@ -225,6 +225,25 @@ export function starterProfile(kind: ProfileKind, name = "", menuMode: "pages" |
   };
 }
 
+/**
+ * The page a new account actually starts with: the same structure as starterProfile, but none of the
+ * sample text, photos or menu, so nothing made up can go live as the shop's own. The editor shows grey
+ * examples in the empty fields instead.
+ */
+export function newPage(...args: Parameters<typeof starterProfile>): Profile {
+  const page = starterProfile(...args);
+  const vehicle = page.kind === "vehicle";
+  return {
+    ...page,
+    category: "",
+    tagline: vehicle ? page.tagline : "",
+    about: vehicle ? page.about : "",
+    gallery: [],
+    menu: page.kind === "menu" ? [{ id: "c1", title: "Dishes", items: [] }] : page.menu,
+    vehicle: page.vehicle && { ...page.vehicle, plate: "", model: "" },
+  };
+}
+
 export function blankProfile(name = ""): Profile {
   return starterProfile("business", name);
 }

@@ -18,7 +18,7 @@ import { isStepUpCancelled, useStepUp } from "./step-up";
 const tabs: { id: AccountStatus; label: string }[] = [
   { id: "pending", label: "Pending" },
   { id: "approved", label: "Active" },
-  { id: "suspended", label: "Suspended" },
+  { id: "suspended", label: "Deactivated" },
   { id: "rejected", label: "Rejected" },
 ];
 
@@ -187,13 +187,13 @@ export function UsersManager() {
                         </Button>
                       )}
                       <Button size="sm" variant="secondary" disabled={working} onClick={() => void act(a.id, () => setStatus(a.id, "suspended"))}>
-                        Suspend
+                        Deactivate
                       </Button>
                     </>
                   )}
                   {a.status === "suspended" && (
                     <Button size="sm" variant="secondary" disabled={working} onClick={() => void act(a.id, () => setStatus(a.id, "approved"))}>
-                      Reactivate
+                      Activate
                     </Button>
                   )}
                 </div>

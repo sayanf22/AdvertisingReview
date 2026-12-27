@@ -105,6 +105,12 @@ test.describe("card journey", () => {
     const card = cards[0]!;
     await page.goto(`/q/${card.publicId}`);
     await expect(page).toHaveURL(new RegExp(`/setup/${card.publicId}$`));
+    // The buyer can watch how set-up works first.
+    await page.getByRole("button", { name: "Watch how it works" }).click();
+    const guide = page.getByRole("dialog", { name: "How to set up your card" });
+    await expect(guide.getByText("Step 1 of 12")).toBeVisible();
+    await guide.getByRole("button", { name: "Close" }).click();
+    await expect(guide).toBeHidden();
     await page.getByRole("button", { name: "Start setup" }).click();
     const input = page.getByLabel("Card code");
     const wrong = card.code.startsWith("Z") ? "YYYYYYYY" : "ZZZZZZZZ";
@@ -341,7 +347,7 @@ test.describe("card journey", () => {
     await page.goto("/ar-hq/users");
     await page.getByRole("button", { name: /^Active/ }).click();
     const row = page.getByRole("listitem").filter({ hasText: buyer.email });
-    await row.getByRole("button", { name: "Suspend" }).click();
+    await row.getByRole("button", { name: "Deactivate" }).click();
     await expect(row).toBeHidden();
 
     await buyerCtx.page.goto("/dashboard/editor");

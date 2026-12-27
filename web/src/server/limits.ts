@@ -143,6 +143,8 @@ export const LIMITS = {
      * with the Resend plan.
      */
     emailsPerDay: { points: 50, duration: DAY },
+    /** Alert emails for one car per UTC day, so one car can't use up everyone's. The owner is told once. */
+    emailsPerCarDay: { points: 10, duration: DAY },
     /** An alert email still waiting after this long (Resend quota pause, retries) is dropped, not sent late. */
     emailMaxAgeSeconds: HOUR,
   },

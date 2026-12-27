@@ -5,7 +5,8 @@
  *
  *   npm run check:release
  *
- * Not part of `npm test` and not run by deploy/release.sh: it fails until the client sends the facts.
+ * Not part of `npm test`. deploy/release.sh runs it when APP_ENV=production and stops the release (before
+ * the backup, migration and switch) while it fails, unless ALLOW_MISSING_LEGAL=1 is set, which only warns.
  */
 import { missingLegalFields } from "../src/lib/legal";
 

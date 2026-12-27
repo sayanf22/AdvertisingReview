@@ -11,7 +11,6 @@ import { clearScanCheck, scanCheckRequired } from "@/server/scan/unknown-ids";
 import {
   cardRow,
   download,
-  enterCode,
   makeCard,
   makeProfile,
   readPrintFile,
@@ -151,7 +150,7 @@ describe("cards: batches and the one-time print file", () => {
     expect(lines[1]).toMatch(/^"AR-[0-9A-Z-]{14}","http:\/\/localhost:3100\/q\/[0-9A-Z]{12}","http:\/\/localhost:3100\/t\/[0-9A-Z]{12}","generated"$/);
   });
 
-  it("a print file not downloaded within 24 hours is gone; re-issue (step-up) makes a new one", async () => {
+  it("a print file not downloaded within 24 hours is gone for good; there is no re-issue", async () => {
     const created = await newBatch(session, 4, "Expiry batch");
     await waitForBatch(session.client, created.id);
     await withSystem((tx) => tx.update(printFiles).set({ expiresAt: sql`now() - interval '1 minute'` }).where(eq(printFiles.batchId, created.id)));
@@ -159,45 +158,8 @@ describe("cards: batches and the one-time print file", () => {
     expect(gone.status).toBe(410);
     expect(JSON.parse(new TextDecoder().decode(gone.bytes))).toMatchObject({ state: "expired" });
     expect(await cleanupPrintFiles()).toBeGreaterThanOrEqual(1);
-
-    const fresh = await signedInOwner();
-    expect((await fresh.client.post(`/api/owner/batches/${created.id}/reissue-codes`)).status).toBe(403);
-    const re = await session.client.post(`/api/owner/batches/${created.id}/reissue-codes`);
-    expect(re.status).toBe(202);
-    expect(re.body).toEqual({ ok: true, status: "generating", cards: 4 });
-    await waitForBatch(session.client, created.id);
-    const file = await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`);
-    expect(file.status).toBe(200);
-    expect(readPrintFile(file.bytes).rows).toHaveLength(4);
+    expect((await session.client.post(`/api/owner/batches/${created.id}/reissue-codes`)).status).toBe(404);
   });
-
-  it("re-issue gives the unsold cards new codes; a sold card keeps its code; old codes stop working", async () => {
-    const created = await newBatch(session, 3, "Re-issue batch");
-    await waitForBatch(session.client, created.id);
-    const first = readPrintFile((await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`)).bytes).rows;
-    const id = (r: { printedId: string }) => r.printedId.replace(/-/g, "").slice(2);
-    const [kept, renewed] = [first[0]!, first[1]!];
-    expect((await session.client.post("/api/staff/sell", { publicId: kept.printedId })).status).toBe(200);
-
-    expect((await session.client.post(`/api/owner/batches/${created.id}/reissue-codes`)).status).toBe(202);
-    await waitForBatch(session.client, created.id);
-    const second = readPrintFile((await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`)).bytes).rows;
-    expect(second.map(id).sort()).toEqual(first.slice(1).map(id).sort());
-    const renewedNow = second.find((r) => id(r) === id(renewed))!;
-    expect(renewedNow.code).not.toBe(renewed.code);
-    expect((await cardRow(id(renewed))).cardCodeVersion).toBe(2);
-    secrets.push(...first.map((r) => r.code), ...second.map((r) => r.code));
-
-    // The sold card still takes its original code.
-    expect((await enterCode(new Client(), id(kept), kept.code)).status).toBe(200);
-    // The re-issued card, once sold, refuses the old code and takes the new one.
-    expect((await session.client.post("/api/staff/sell", { publicId: id(renewed) })).status).toBe(200);
-    const old = await enterCode(new Client(), id(renewed), renewed.code);
-    expect(old.status).toBe(400);
-    expect(old.body.error).toMatch(/doesn't match this card/);
-    expect((await enterCode(new Client(), id(renewed), renewedNow.code)).status).toBe(200);
-  });
-
   it("sell: In stock → Sold once (printed form accepted), audited; other states refused; my recent sales", async () => {
     const stock = await makeCard("in_stock");
     const sold = await session.client.post<{ ok: true; card: { publicId: string; status: string; soldAt: string } }>("/api/staff/sell", {

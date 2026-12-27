@@ -8,7 +8,7 @@ import { batches, claimTickets, printFiles, qrCodes } from "../db/schema";
 import { log } from "../log";
 import { batchCode, cardCodeHmac, newCardCode, newPublicId } from "./codes";
 import { toCsv } from "./csv";
-import { BATCH_GENERATE, BATCH_REISSUE, sendBatchJob } from "./jobs";
+import { BATCH_GENERATE, sendBatchJob } from "./jobs";
 import { buildPrintFile, openPrintFile, printFileNames, sealPrintFile, type PrintCard } from "./print-file";
 import type { CardStatus } from "./states";
 
@@ -20,8 +20,7 @@ import type { CardStatus } from "./states";
  *   owner downloads the print file once within 24 h (step-up) → the row is deleted and the cards
  *   become `in_stock` → only HMACs remain.
  *
- * Re-issue (lost print file) gives the batch's `generated` and `in_stock` cards new codes
- * (card_code_version + 1) and a new print file; sold cards keep theirs.
+ * A print file that was lost or not downloaded in time can't be re-made: the owner creates a new batch.
  */
 
 export const BATCH_MAX = 5000;
@@ -29,7 +28,7 @@ export const PRINT_FILE_HOURS = 24;
 const PREVIEW_LIST = 3;
 const PREVIEW_DETAIL = 8;
 const INSERT_CHUNK = 500;
-/** Statuses that get new codes on re-issue. */
+/** Statuses that get new codes when the print file is rebuilt. */
 const REISSUABLE: CardStatus[] = ["generated", "in_stock"];
 
 export { batchCode };
@@ -143,41 +142,18 @@ export async function createBatch(actor: Actor, input: { name: string; size: num
     await audit(tx, { actorId: actor.ownerId, action: "batch.create", target: `batch:${row!.id}`, ip: actor.ip, meta: { size: input.size, name: input.name } });
     return row!;
   });
-  await queueOrFail(BATCH_GENERATE, batch.id);
+  await queueOrFail(batch.id);
   return { id: batch.id, code: batchCode(batch.seq), status: "generating" as const };
 }
 
-async function queueOrFail(queue: typeof BATCH_GENERATE | typeof BATCH_REISSUE, batchId: string) {
+async function queueOrFail(batchId: string) {
   try {
-    const jobId = await sendBatchJob(queue, { batchId });
+    const jobId = await sendBatchJob(BATCH_GENERATE, { batchId });
     if (!jobId) throw new Error("job not queued");
   } catch (error) {
     await markBatchFailed(batchId);
     throw error;
   }
-}
-
-export type ReissueResult = { kind: "ok"; cards: number } | { kind: "not_found" } | { kind: "busy" } | { kind: "nothing" };
-
-export async function reissueCodes(actor: Actor, batchId: string): Promise<ReissueResult> {
-  const result = await withOwner(async (tx): Promise<ReissueResult> => {
-    const [batch] = await tx.select().from(batches).where(eq(batches.id, batchId)).for("update");
-    if (!batch) return { kind: "not_found" };
-    if (batch.status === "generating") return { kind: "busy" };
-    const [eligible] = await tx
-      .select({ n: count() })
-      .from(qrCodes)
-      .where(and(eq(qrCodes.batchId, batchId), inArray(qrCodes.status, REISSUABLE)));
-    const cards = Number(eligible?.n ?? 0);
-    if (cards === 0) return { kind: "nothing" };
-    // The old print file dies now; the new one is built by the worker.
-    await tx.delete(printFiles).where(eq(printFiles.batchId, batchId));
-    await tx.update(batches).set({ status: "generating", printFileDownloadedAt: null }).where(eq(batches.id, batchId));
-    await audit(tx, { actorId: actor.ownerId, action: "batch.reissue_codes", target: `batch:${batchId}`, ip: actor.ip, meta: { cards } });
-    return { kind: "ok", cards };
-  });
-  if (result.kind === "ok") await queueOrFail(BATCH_REISSUE, batchId);
-  return result;
 }
 
 export type TakeResult =
@@ -278,7 +254,7 @@ export async function generateBatch(batchId: string): Promise<JobOutcome> {
   const [batch] = await withSystem((tx) => tx.select().from(batches).where(eq(batches.id, batchId)));
   if (!batch || batch.status !== "generating") return "skipped";
   const [existing] = await withSystem((tx) => tx.select({ n: count() }).from(qrCodes).where(eq(qrCodes.batchId, batchId)));
-  if (Number(existing?.n ?? 0) > 0) return runReissue(batchId);
+  if (Number(existing?.n ?? 0) > 0) return rebuildPrintFile(batchId);
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     const ids = await freshPublicIds(batch.size);
@@ -317,8 +293,11 @@ export async function generateBatch(batchId: string): Promise<JobOutcome> {
   throw new Error("batch.generate: no free public ids");
 }
 
-/** Worker `batch.reissue` (and a `batch.generate` retry after its cards already exist). */
-export async function runReissue(batchId: string): Promise<JobOutcome> {
+/**
+ * A `batch.generate` retry after its cards already exist: the plain codes are gone with the failed
+ * attempt, so unsold cards get new ones (card_code_version + 1) and a new print file.
+ */
+async function rebuildPrintFile(batchId: string): Promise<JobOutcome> {
   const [batch] = await withSystem((tx) => tx.select().from(batches).where(eq(batches.id, batchId)));
   if (!batch || batch.status !== "generating") return "skipped";
   const current = await withSystem((tx) =>
@@ -357,7 +336,7 @@ export async function runReissue(batchId: string): Promise<JobOutcome> {
       changed += res.rowCount ?? 0;
     }
     // A card sold while the file was being built keeps its printed code: start again.
-    if (changed !== cards.length) throw new Error("batch.reissue: cards changed while building, retrying");
+    if (changed !== cards.length) throw new Error("batch.generate: cards changed while building, retrying");
     await tx.delete(claimTickets).where(inArray(claimTickets.qrId, cards.map((c) => c.id)));
     await tx
       .insert(printFiles)
@@ -367,7 +346,7 @@ export async function runReissue(batchId: string): Promise<JobOutcome> {
     await audit(tx, { actorId: null, action: "batch.codes_reissued", target: `batch:${batchId}`, meta: { cards: cards.length, version, buildMs } });
     return true;
   });
-  log.info("batch codes re-issued", { batchId, cards: cards.length, buildMs });
+  log.info("batch print file rebuilt", { batchId, cards: cards.length, buildMs });
   return stored ? "done" : "skipped";
 }
 

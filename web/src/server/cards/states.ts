@@ -12,9 +12,9 @@ export type CardStatus = (typeof qrStatus.enumValues)[number];
 const MOVES: Readonly<Record<CardStatus, readonly CardStatus[]>> = {
   // print file downloaded
   generated: ["in_stock"],
-  // staff sells it
-  in_stock: ["sold"],
-  // card code + sign-up sent; 10 wrong card codes, or the sign-up limit reached
+  // staff sells it; owner deactivates it (lost or stolen stock)
+  in_stock: ["sold", "held"],
+  // card code + sign-up sent; 10 wrong card codes, the sign-up limit reached, or owner deactivates it
   sold: ["claim_pending", "held"],
   // owner rejects (sign-up deleted); owner holds or 3rd rejection; owner approves
   claim_pending: ["sold", "held", "approved"],
@@ -25,8 +25,8 @@ const MOVES: Readonly<Record<CardStatus, readonly CardStatus[]>> = {
   active: ["suspended", "retired"],
   // owner reactivates
   suspended: ["active"],
-  // owner releases after checking (counters reset)
-  held: ["sold"],
+  // owner releases after checking (counters reset): back to sold, or to stock if it was never sold
+  held: ["sold", "in_stock"],
   // final: a retired card is never bound to anyone again
   retired: [],
 };

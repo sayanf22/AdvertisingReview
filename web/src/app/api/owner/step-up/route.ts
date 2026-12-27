@@ -12,7 +12,7 @@ import { limiter } from "@/server/ratelimit";
 
 /**
  * POST /api/owner/step-up {code} (D21): a fresh authenticator code unlocks sensitive owner actions
- * (approve, resend code, export, print file, re-issue codes, replace card, add passkey) for
+ * (approve, resend code, export, print file, replace card, add passkey) for
  * LIMITS.ownerLogin.stepUpSeconds on this session. A code (time-step) already used for sign-in or an
  * earlier step-up is refused. 404 without an owner session.
  */

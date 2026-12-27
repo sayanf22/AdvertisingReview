@@ -37,8 +37,8 @@ protection; `src/proxy.ts` only does fast redirects.
   - A sign-in from a new device emails the owner.
 - Optional extra: an IP allowlist for `/ar-hq` and `/api/owner/` in Nginx (commented block in
   `deploy/nginx/designtotap.conf`).
-- Owner sessions: 2 hours absolute, 30 minutes idle. Approve, resend code, cancel approval, print file, re-issue
-  codes, export, replace card and adding a passkey need a **step-up**: an authenticator code within the last 10 minutes
+- Owner sessions: 7 days on the signed-in device. Approve, resend code, cancel approval, print file, 
+  export, replace card and adding a passkey need a **step-up**: an authenticator code within the last 10 minutes
   (`POST /api/owner/step-up`). The Security page has *Sign out everywhere*.
 - Every owner action writes the insert-only `audit_log` (no update or delete, enforced by triggers and grants).
 
@@ -68,8 +68,9 @@ permanent QR-to-account binding enforced by a database trigger.
 ## 4. Sessions and requests
 
 - Better Auth sessions stored in PostgreSQL. Cookie `__Secure-dtt.session_token` in production
-  (`dtt.session_token` on http in tests): `HttpOnly; Secure; SameSite=Strict; Path=/`. Users: 7 days absolute, 24 h
-  idle; owner: 2 h absolute, 30 min idle. A new session id on every sign-in.
+  (`dtt.session_token` on http in tests): `HttpOnly; Secure; SameSite=Strict; Path=/`. Users stay signed in for 30
+  days, the owner for 7 (client's choice; longer than NIST SP 800-63B-4 suggests for a 2FA account, which is why
+  sensitive owner actions keep the step-up). A new session id on every sign-in.
 - Other cookies: `__Host-dtt_pv` (15-minute pending verification before the approval code), `__Host-dtt_claim`
   (30-minute claim ticket after the right card code), `__Secure-dtt.two_factor` (owner 2FA step), `dtt_src`
   (60 s, `Path=/api/events`, scan source for the view beacon). All `HttpOnly`.
@@ -210,7 +211,7 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | `components/editor/ai-builder.tsx` | `POST /api/me/ai-prefill` |
 | `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}` |
 | `/p/{slug}` page | server component on `public_profile_by_slug`; `POST /api/pages/verify` for the robot check |
-| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|reissue-codes\|export, codes, codes/{publicId}/release\|replace, businesses, audit, sales/recent, step-up}`, `POST /api/staff/sell` |
+| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export, codes, codes/{publicId}/deactivate\|release\|replace, businesses, audit, sales/recent, step-up}`, `POST /api/staff/sell` |
 | `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |
 | `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |
 

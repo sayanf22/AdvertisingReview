@@ -69,6 +69,8 @@ export type OwnerCodeRow = {
   codeFailsTotal: number;
   signupsUsed: number;
   account: { id: string; businessName: string | null; email: string } | null;
+  /** Business or person behind a set-up or waiting card; null for blank cards. */
+  title: string | null;
   slug: string | null;
 };
 
@@ -107,7 +109,7 @@ export type OwnerMe = { user: { id: string; email: string; name: string; role: s
 
 /**
  * Owner endpoints answer 404 both for "no such thing" and "no owner session". When a call gets 404,
- * check the session once; if it ended (30 minutes idle, 2 hours at most), go to the console sign-in.
+ * check the session once; if it ended (after 7 days, or signed out elsewhere), go to the console sign-in.
  */
 async function owner<T>(path: string, opts: Parameters<typeof api>[1] = {}): Promise<T> {
   try {
@@ -142,7 +144,7 @@ export const getOverview = () => owner<Overview>("/api/owner/overview");
 export const listBatches = () => owner<{ batches: BatchSummary[] }>("/api/owner/batches");
 export const getBatch = (id: string) => owner<{ batch: BatchSummary }>(`/api/owner/batches/${encodeURIComponent(id)}`);
 export const listUsers = (p: { status?: AccountStatus; q?: string; limit?: number; offset?: number }) => owner<UserList>(`/api/owner/users${query(p)}`);
-export const listCodes = (p: { status?: CodeStatus; q?: string; batch?: string; limit?: number; offset?: number }) => owner<CodeList>(`/api/owner/codes${query(p)}`);
+export const listCodes = (p: { status?: CodeStatus; group?: "active" | "inactive"; q?: string; batch?: string; limit?: number; offset?: number }) => owner<CodeList>(`/api/owner/codes${query(p)}`);
 export const listBusinesses = (q?: string) => owner<{ businesses: Business[] }>(`/api/owner/businesses${query({ q })}`);
 export const recentSales = () => owner<{ sales: Sale[] }>("/api/owner/sales/recent");
 
@@ -153,13 +155,12 @@ export const createBatch = (name: string, count: number) => post<{ id: string; c
 export const downloadPrintFile = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/print-file`, { method: "POST", body: {} });
 /** The list of ids and links (no card codes). Step-up. */
 export const exportBatch = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/export`);
-/** New card codes for the batch's unsold cards and a new print file. Step-up. */
-export const reissueCodes = (id: string) => post<{ ok: true; status: "generating"; cards: number }>(`/api/owner/batches/${encodeURIComponent(id)}/reissue-codes`);
-
 /* ---------- cards ---------- */
 
 export const sellCard = (publicId: string) => post<{ ok: true; card: Sale }>("/api/staff/sell", { publicId });
-export const releaseCard = (publicId: string) => post<{ ok: true; card: { publicId: string; status: "sold" } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/release`);
+export const releaseCard = (publicId: string) => post<{ ok: true; card: { publicId: string; status: "sold" | "in_stock" } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/release`);
+/** Puts an In stock or Sold card On hold so it can't be sold or set up. */
+export const deactivateCard = (publicId: string) => post<{ ok: true }>(`/api/owner/codes/${encodeURIComponent(publicId)}/deactivate`);
 /** Retires a damaged card and binds a new in-stock card to the same account. Step-up. */
 export const replaceCard = (publicId: string, newPublicId: string, reason: string) =>
   post<{ ok: true; old: { publicId: string }; new: { publicId: string } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/replace`, { newPublicId, reason });

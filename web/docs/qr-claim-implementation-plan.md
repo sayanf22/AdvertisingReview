@@ -29,11 +29,11 @@ Where the build differs from the text below, the build wins. The differences, wi
 | User sign-in (4 step 5, 12) | `POST /api/auth/sign-in/email` | **`POST /api/auth/sign-in/account`** (custom Better Auth plugin `cardAuth`, which also serves `verify-approval`, `resend-approval` and `reset-token-valid`). `sign-in/email` is the **owner** sign-in (then TOTP or passkey); a user account there gets the generic "Email or password is incorrect." | the built-in endpoint cannot return the waiting / paused / approval-code states or create the 15-minute pending-verification session |
 | Breached passwords (6.1) | Better Auth `haveIBeenPwned()` plugin | one policy function for card sign-up, reset, change password and the owner CLI: the 15–128 character rules + HIBP k-anonymity range check, **fail closed** ("We couldn't check this password right now…") | one rule set everywhere; tests run offline against a stub |
 | Admin plugin (13) | Better Auth admin plugin | **not used**; roles live in `users.role`, owner actions are app endpoints with audit logging | its create-user and impersonation endpoints contradict "no owner-created logins" |
-| Session cookie (6) | users `SameSite=Lax` | **`SameSite=Strict`** for everyone, `HttpOnly`, `Secure`, prefix `dtt` (`__Secure-dtt.session_token` in production); 7 days absolute, idle 24 h (users) / 30 min (owner), owner sessions 2 h | no flow needs the cookie on a cross-site navigation |
+| Session cookie (6) | users `SameSite=Lax` | **`SameSite=Strict`** for everyone, `HttpOnly`, `Secure`, prefix `dtt` (`__Secure-dtt.session_token` in production); users stay signed in 30 days, the owner 7 days | no flow needs the cookie on a cross-site navigation |
 | Uploads (6b-1 of the security doc) | 2 MB vs 8 MB input | the browser resizes to WebP first (8 MB pre-check stays; JPEG on Safari, which can't encode WebP; a second, smaller encode if a file comes out over 2 MB), the server caps each upload at **2 MB**, sniffs PNG/JPEG/WebP, re-encodes with sharp (logo 512, dish 800, menu page 2000, background 1600, gallery 1080 px; WebP quality 90, tuned on a real phone photo) | both limits hold and nothing the UI accepts fails |
 | Scan answers (4 step 1, 3.2) | state screen at `/q` | `/q/{id}` and `/t/{id}` answer **302 to `/p/{slug}`** for an active, published card and **302 to `/setup/{id}`** for everything else, unknown ids included (identical answer); `/setup/{id}` renders the state screen | one small redirect handler; unknown and known ids look the same |
 | Shared-link views (10, security doc 6c) | `?s=qr` query | the `/q` / `/t` redirect sets a 60-second `dtt_src` cookie; the page beacon counts a *Shared link* view only without it. https buttons go through **`/go/{slug}/{linkId}`** | link ids are unique per page only; no query string in shared URLs |
-| Batches (7) | up to 5,000 codes | up to **5,000**; cards start `generated` and become `in_stock` when the print file is downloaded; the print file is **one ZIP** (vector PDF + CSV), AES-256-GCM sealed, downloadable once within 24 h after step-up; re-issue covers `generated` and `in_stock` cards | an expired, never-downloaded print file can still be recovered |
+| Batches (7) | up to 5,000 codes | up to **5,000**; cards start `generated` and become `in_stock` when the print file is downloaded; the print file is **one ZIP** (vector PDF + CSV), AES-256-GCM sealed, downloadable once within 24 h after step-up; no re-issue (client's choice) | a lost or expired print file means making a new batch |
 | Email (13) | Nodemailer + client SMTP | **Resend** HTTP API (brief); every email is an encrypted pg-boss job, sent by the worker | approval codes and reset links must exist only in the email |
 | Gaadi Hatao (8 row 23, 9; 6b of the security doc) | relayed alerts; owner's number never sent to the browser | alerts are **emailed** to the owner's sign-in address through Resend (`AlertDelivery` = email, at most 50 alert emails per UTC day across all cars, dropped when older than 1 hour); the page shows the **owner's name and number with a Call driver button** (`noindex`), prefilled from the sign-up | client decision, 24 Dec 2026; Resend's free plan allows 100 emails a day for everything |
 
@@ -333,7 +333,7 @@ REVOKE DELETE ON qr_codes FROM app_user;
 | Password storage | Argon2id, m = 19 MiB, t = 2, p = 1 (OWASP minimum), unique salt per hash | same |
 | Forgot password | Email link, 1 hour, single use, token stored hashed; all sessions revoked after the reset | Owner recovery codes (shown once at setup) |
 | Session cookie | `__Secure-` prefixed, `HttpOnly`, `Secure`, `SameSite=Strict` (built; the plan said Lax, section 0) | same, `SameSite=Strict` |
-| Session length | 7 days absolute, 24 h idle | 2 h absolute, 30 min idle |
+| Session length | 30 days | 7 days (sensitive actions still need a fresh code) |
 | Sensitive actions | Change password needs the current password | Step-up: fresh authenticator code within 10 min (approve, resend code, export, replace card, change roles) |
 | Revocation | All sessions revoked on password reset, suspend or email change; other sessions on password change | Sign out everywhere button |
 
@@ -402,8 +402,8 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
   - built in memory and encrypted with AES-256-GCM at rest while waiting;
   - downloadable **once**, within 24 hours, after step-up 2FA; then deleted, and only the HMACs stay;
   - the console never shows card codes on screen. The plain *Export list* (IDs and links) has no codes.
-- Lost print file before printing: *Re-issue card codes* for the in-stock cards of that batch (new codes, old ones
-  stop working).
+- Lost or expired print file: make a new batch. The unused cards of the old batch are never printed, so they can
+  never be set up.
 - Approval codes are never in a print file; they are created one at a time at approval and exist in plain text only
   in the approval email.
 
@@ -634,7 +634,7 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | POST | `/api/owner/step-up` | owner | TOTP → 10-minute step-up for this session |
 | GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit`, `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never card codes or approval codes |
 | POST | `/api/owner/batches` | owner | new batch (1–5,000 cards), generated by the worker |
-| POST | `/api/owner/batches/{id}/print-file`, `/reissue-codes`; GET `/export` | owner + step-up | one-time ZIP (PDF + CSV with card codes); new codes; ID/link list without codes |
+| POST | `/api/owner/batches/{id}/print-file`; GET `/export` | owner + step-up | one-time ZIP (PDF + CSV with card codes); ID/link list without codes |
 | POST | `/api/owner/users/{id}/approve`, `/resend-code` | owner + step-up | approval code emailed (never returned) |
 | POST | `/api/owner/users/{id}/cancel-approval` | owner + step-up | approved account that never entered its code deleted; card back to Sold (or On hold after its last sign-up) |
 | POST | `/api/webhooks/resend` | Resend (Svix signature with `RESEND_WEBHOOK_SECRET`) | hard bounces, complaints and Resend suppressions put the address on the suppression list (emails skipped, "Email bounced" in the console); 64 KB, 5-minute timestamp window, 120/min per IP, each delivery id once |
@@ -786,16 +786,16 @@ and the production build contains no demo logins, demo password, demo TOTP or on
 - **Database** (`web/drizzle/`): the section 11 tables, the section 5 binding trigger, immutable public ids, an
   insert-only audit log, RLS on user data, `SECURITY DEFINER` functions for public reads, two roles (`dtt_migrator`,
   `dtt_app`).
-- **Worker** (`npm run worker`): encrypted email jobs through Resend, batch generation and re-issue, hourly clean-ups,
+- **Worker** (`npm run worker`): encrypted email jobs through Resend, batch generation, hourly clean-ups,
   nightly analytics roll-up, salt rotation, 90-day event purge, media clean-up.
 - **Card flow**: `/q/{id}` and `/t/{id}` → `/setup/{id}` (server-rendered state) → card code with Turnstile → sign-up
   → "Waiting for approval" → owner approves with step-up → approval code by email → `/login`: email + password, then
   the code → page type → editor → Publish → every scan opens `/p/{slug}`. Locks, On hold and sign-up counts are
   stored on the card row and re-checked on every request; the UI only shows them.
 - **Owner console** (`/ar-hq`, 404 without an owner session): password + TOTP or passkey sign-in; Sell; sign-ups
-  (approve, resend, cancel approval, reject, hold, suspend, reactivate; "Email bounced" flag); batches (one-time ZIP print file, re-issue, export without
-  codes); codes (release, replace card); businesses; a Security page (passkeys, sign out everywhere). Approve, resend,
-  cancel approval, print file, re-issue, export, replace and adding a passkey ask for a fresh authenticator code.
+  (approve, resend, cancel approval, reject, hold, suspend, reactivate; "Email bounced" flag); batches (one-time ZIP print file, export without
+  codes); cards split into Active and Not active (deactivate, activate, replace card, preview); businesses; a Security page (passkeys, sign out everywhere). Approve, resend,
+  cancel approval, print file, export, replace and adding a passkey ask for a fresh authenticator code.
 - **Pages**: `/p/{slug}` is rendered on the server from `profiles.published` only, cached in memory with a tag that
   Publish, suspend and replace expire at once; drafts never reach it. Uploads go to `/api/me/media`.
 - **Headers**: nonce CSP with `'strict-dynamic'` from `src/proxy.ts` on every page (`style-src 'unsafe-inline'` stays

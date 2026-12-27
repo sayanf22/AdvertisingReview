@@ -64,12 +64,12 @@ describe("owner: access", () => {
     ["POST", "/api/owner/batches"],
     ["GET", `/api/owner/batches/${uuid}`],
     ["POST", `/api/owner/batches/${uuid}/print-file`],
-    ["POST", `/api/owner/batches/${uuid}/reissue-codes`],
     ["GET", `/api/owner/batches/${uuid}/export`],
     ["GET", "/api/owner/users"],
     ...["approve", "resend-code", "cancel-approval", "reject", "hold", "suspend", "reactivate"].map((a): [string, string] => ["POST", `/api/owner/users/${uuid}/${a}`]),
     ["GET", "/api/owner/codes"],
     ["POST", "/api/owner/codes/0123456789AB/release"],
+    ["POST", "/api/owner/codes/0123456789AB/deactivate"],
     ["POST", "/api/owner/codes/0123456789AB/replace"],
     ["GET", "/api/owner/overview"],
     ["GET", "/api/owner/businesses"],
@@ -338,6 +338,40 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect((await cardRow(card.publicId)).status).toBe("claim_pending");
   });
 
+  it("deactivate puts an unsold or sold card On hold; release puts it back where it was", async () => {
+    const stock = await makeCard("in_stock");
+    const sold = await makeCard("sold");
+    secrets.push(stock.code, sold.code);
+    for (const [card, back] of [[stock, "in_stock"], [sold, "sold"]] as const) {
+      const off = await session.client.post(`/api/owner/codes/${card.publicId}/deactivate`);
+      expect(off.body).toEqual({ ok: true, card: { publicId: card.publicId, status: "held" } });
+      // Nobody can sell it or set it up while it is off.
+      expect((await session.client.post("/api/staff/sell", { publicId: card.publicId })).status).not.toBe(200);
+      expect((await enterCode(new Client(), card.publicId, card.code)).status).not.toBe(200);
+      expect((await session.client.post(`/api/owner/codes/${card.publicId}/deactivate`)).status).toBe(409);
+      const on = await session.client.post(`/api/owner/codes/${card.publicId}/release`);
+      expect(on.body).toEqual({ ok: true, card: { publicId: card.publicId, status: back } });
+    }
+    const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `qr:${stock.publicId}`)));
+    expect(audits.map((a) => a.action)).toEqual(expect.arrayContaining(["card.deactivate", "card.release"]));
+    // A card that opens a page is suspended through its account, not here.
+    const active = await makeUserAccount("active");
+    expect((await session.client.post(`/api/owner/codes/${active.publicId}/deactivate`)).status).toBe(409);
+    expect((await cardRow(active.publicId)).status).toBe("active");
+  });
+
+  it("the card list separates active cards from the rest and names the set-up and waiting ones", async () => {
+    const active = await makeUserAccount("active");
+    const card = await makeCard("sold");
+    secrets.push(card.code);
+    const signup = await signUp(card);
+    const list = async (query: string) =>
+      (await session.client.get<{ codes: { publicId: string; status: string; title: string | null }[] }>(`/api/owner/codes?${query}`)).body.codes;
+    expect(await list(`group=active&q=${active.publicId}`)).toEqual([expect.objectContaining({ publicId: active.publicId, title: active.businessName })]);
+    expect(await list(`group=inactive&q=${active.publicId}`)).toEqual([]);
+    expect(await list(`group=inactive&q=${card.publicId}`)).toEqual([expect.objectContaining({ status: "claim_pending", title: signupBody(signup.email).businessName })]);
+    expect((await session.client.get("/api/owner/codes?group=everything")).status).toBe(400);
+  });
   it("suspend ends every session and stops the card opening the page; reactivate brings both back", async () => {
     const user = await makeUserAccount("active");
     const profile = await makeProfile({ id: user.id, cardId: user.cardId, businessName: user.businessName });

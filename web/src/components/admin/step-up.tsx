@@ -8,7 +8,7 @@ import { CodeInput } from "@/components/ui/code-input";
 import { api, ApiError, errorText } from "@/lib/api";
 
 /**
- * Owner step-up (D21). Sensitive console actions (approve, resend code, print file, export, re-issue,
+ * Owner step-up (D21). Sensitive console actions (approve, resend code, print file, export,
  * replace card, add passkey) answer 403 {code: "step_up_required"} without a fresh authenticator code.
  * `withStepUp(fn)` runs the action; on that answer it asks for the code, posts it to
  * /api/owner/step-up (valid 10 minutes for this session) and runs the action once more.

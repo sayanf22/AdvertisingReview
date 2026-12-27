@@ -186,8 +186,9 @@ test.describe("card journey", () => {
 
     await page.goto("/ar-hq/codes");
     await page.getByRole("button", { name: /^On hold/ }).click();
-    const row = page.getByRole("row").filter({ hasText: card.printedId });
-    await row.getByRole("button", { name: "Release" }).click();
+    const row = page.getByRole("listitem").filter({ hasText: card.printedId });
+    await row.getByRole("button", { name: "Activate" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Activate" }).click();
     await expect(row).toBeHidden();
 
     await buyerC.page.goto(`/q/${card.publicId}`);

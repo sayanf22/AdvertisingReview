@@ -9,7 +9,7 @@ import { MAINTENANCE_QUEUES, startMaintenanceWorker } from "./jobs/maintenance";
 
 /**
  * Background worker process (D3): `npm run worker` (systemd unit designtotap-worker in production).
- * Runs pg-boss jobs as dtt_app: email sending, batch generation and code re-issue, hourly print-file
+ * Runs pg-boss jobs as dtt_app: email sending, batch generation, hourly print-file
  * and claim-ticket clean-ups, and the daily maintenance jobs (src/worker/jobs/maintenance.ts). Stops
  * gracefully on SIGTERM/SIGINT (active jobs finish first).
  */

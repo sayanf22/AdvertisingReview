@@ -6,8 +6,7 @@ import { ensureQueue, getBoss } from "../boss";
  */
 
 export const BATCH_GENERATE = "batch.generate";
-export const BATCH_REISSUE = "batch.reissue";
-/** Hourly: deletes print files past their 24 hours (the cards stay `generated`; re-issue makes a new file). */
+/** Hourly: deletes print files past their 24 hours (the cards stay `generated`; make a new batch). */
 export const PRINT_FILE_CLEANUP = "print-file.cleanup";
 /** Hourly: deletes claim tickets past their 30 minutes. */
 export const CLAIM_TICKET_CLEANUP = "claim-ticket.cleanup";
@@ -27,7 +26,7 @@ export const CLEANUP_QUEUE_OPTIONS = { retryLimit: 1, expireInSeconds: 10 * 60, 
 
 export type BatchJob = { batchId: string };
 
-export async function sendBatchJob(queue: typeof BATCH_GENERATE | typeof BATCH_REISSUE, data: BatchJob): Promise<string | null> {
+export async function sendBatchJob(queue: typeof BATCH_GENERATE, data: BatchJob): Promise<string | null> {
   const boss = await getBoss();
   await ensureQueue(boss, queue, BATCH_QUEUE_OPTIONS);
   // The endpoints only send a job after moving the batch to `generating` under a row lock, so one

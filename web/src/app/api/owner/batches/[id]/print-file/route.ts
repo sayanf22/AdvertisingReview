@@ -18,7 +18,7 @@ export const POST = ownerRoute<{ params: Promise<{ id: string }> }>({ stepUp: tr
       return json({ error: "The print file is still being made. Try again in a minute.", state: "generating" }, { status: 409 });
     case "gone":
       return json(
-        { error: "The print file was already downloaded or has expired. Re-issue the card codes to make a new one.", state: result.state },
+        { error: "The print file was already downloaded or has expired. If you don't have it, make a new batch.", state: result.state },
         { status: 410 },
       );
     case "ok":

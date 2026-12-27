@@ -28,8 +28,8 @@ const PAGE = 100;
  * Codes from /api/owner/codes with server-side filters, loaded page by page ("Show more").
  * Changing a filter starts again from the first page.
  */
-export function useCodes(filters: { status?: CodeStatus; q?: string; batch?: string }, pageSize = PAGE) {
-  const key = `${filters.status ?? ""}|${filters.q ?? ""}|${filters.batch ?? ""}|${pageSize}`;
+export function useCodes(filters: { status?: CodeStatus; group?: "active" | "inactive"; q?: string; batch?: string }, pageSize = PAGE) {
+  const key = `${filters.status ?? ""}|${filters.group ?? ""}|${filters.q ?? ""}|${filters.batch ?? ""}|${pageSize}`;
   const [state, setState] = useState<{ key: string; rows: OwnerCodeRow[]; total: number; counts?: CodeCounts; error?: string }>({ key: "", rows: [], total: 0 });
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
@@ -42,7 +42,7 @@ export function useCodes(filters: { status?: CodeStatus; q?: string; batch?: str
   useEffect(() => {
     let live = true;
     const { filters: f, pageSize: size } = current.current;
-    listCodes({ status: f.status, q: f.q?.trim() || undefined, batch: f.batch, limit: size, offset: 0 })
+    listCodes({ status: f.status, group: f.group, q: f.q?.trim() || undefined, batch: f.batch, limit: size, offset: 0 })
       .then((r) => live && setState({ key, rows: r.codes, total: r.total, counts: r.counts }))
       .catch((error: unknown) => live && setState((s) => ({ ...s, key, error: error instanceof Error ? error.message : "Couldn't load the codes." })));
     return () => {
@@ -54,7 +54,7 @@ export function useCodes(filters: { status?: CodeStatus; q?: string; batch?: str
     const { filters: f, pageSize: size } = current.current;
     setBusy(true);
     try {
-      const r = await listCodes({ status: f.status, q: f.q?.trim() || undefined, batch: f.batch, limit: size, offset: state.rows.length });
+      const r = await listCodes({ status: f.status, group: f.group, q: f.q?.trim() || undefined, batch: f.batch, limit: size, offset: state.rows.length });
       setState((s) => (s.key === key ? { ...s, rows: [...s.rows, ...r.codes], total: r.total, counts: r.counts } : s));
     } finally {
       setBusy(false);

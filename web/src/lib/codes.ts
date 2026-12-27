@@ -59,6 +59,6 @@ export const statusLabel: Record<CodeStatus, string> = {
   approved: "Approved",
   active: "Active",
   held: "On hold",
-  suspended: "Suspended",
+  suspended: "Deactivated",
   retired: "Retired",
 };

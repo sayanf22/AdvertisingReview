@@ -148,7 +148,7 @@ sudo cat /etc/designtotap/env /etc/designtotap/migrate.env
 | `CARD_PEPPER` | every printed card code stops working |
 | `BETTER_AUTH_SECRET` | everyone is signed out and the owner's two-factor secret can no longer be read |
 | `APP_SECRET` | queued emails cannot be read; visitor counting restarts |
-| `PRINT_FILE_KEY` | a print file that was not downloaded yet cannot be opened (re-issue the codes) |
+| `PRINT_FILE_KEY` | a print file that was not downloaded yet cannot be opened (make a new batch) |
 | database passwords | needed to restore on a new server |
 
 ## 6. Email: Resend

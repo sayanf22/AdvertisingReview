@@ -22,7 +22,7 @@ import { isStaffRole } from "./session-policy";
  *   sign-in or step-up (replay protection). The claim is one atomic upsert, so two parallel requests
  *   with the same code cannot both pass.
  * - Step-up: a fresh code within the last LIMITS.ownerLogin.stepUpSeconds for this session.
- *   Required for approve, resend code, export, print file, re-issue codes, replace card, add passkey.
+ *   Required for approve, resend code, export, print file, replace card, add passkey.
  */
 
 const PERIOD = 30;

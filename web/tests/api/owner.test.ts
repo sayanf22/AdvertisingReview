@@ -75,9 +75,20 @@ describe("owner: access", () => {
     ["GET", "/api/owner/businesses"],
     ["GET", "/api/owner/audit"],
     ["GET", "/api/owner/me"],
+    ["GET", "/api/owner/guide/o-overview-d.webp"],
     ["GET", "/api/owner/sales/recent"],
     ["POST", "/api/staff/sell"],
   ];
+
+  it("guide screenshots are served only to the owner, and only by their exact name", async () => {
+    const session = await signedInOwner();
+    const shot = await session.client.get("/api/owner/guide/o-overview-d.webp");
+    expect(shot.status).toBe(200);
+    expect(shot.headers.get("content-type")).toBe("image/webp");
+    for (const name of ["..%2Fpackage.json", "c-scan-m.webp", "o-nothing-d.webp"]) {
+      expect((await session.client.get(`/api/owner/guide/${name}`)).status, name).toBe(404);
+    }
+  });
 
   it("every owner endpoint answers 404 without a session and with a user session", async () => {
     const user = await makeUserAccount("active");

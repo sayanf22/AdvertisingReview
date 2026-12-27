@@ -268,3 +268,15 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
 | Database schema, RLS, binding trigger | `src/server/db/schema.ts`, `drizzle/0002_security.sql` |
 | Security headers | `next.config.ts` |
 | Server deployment | `deploy/` |
+
+## Added after the first build
+
+- **In-app guides** (owner console *How to use*, and *Watch how it works* on the card set-up screen) are scripted
+  replays of real screenshots. Record them again after changing a screen: `npm run guide:capture`. Customer screens
+  are public files in `public/guide`; console screens are in `guide-assets` and served only to a signed-in owner by
+  `GET /api/owner/guide/{file}`.
+- **Car alerts**: at most 10 alert emails per car per UTC day (`LIMITS.gaadiHatao.emailsPerCarDay`), on top of the
+  50 a day across all cars; the owner is emailed once when a car reaches it.
+- **Owner sign-in without the phone**: the sign-in screen takes one of the backup codes (each works once).
+- **New pages start blank**: no sample text, photos or menu. Visitors only see buttons with a link, real photos and
+  real dishes (`src/lib/live-view.ts`).

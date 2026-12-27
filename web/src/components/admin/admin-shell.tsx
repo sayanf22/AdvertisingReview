@@ -1,6 +1,6 @@
 "use client";
 
-import { Boxes, Building2, KeyRound, LayoutDashboard, LogOut, PackageCheck, QrCode, ShieldCheck, Users } from "lucide-react";
+import { Boxes, Building2, CirclePlay, KeyRound, LayoutDashboard, LogOut, PackageCheck, QrCode, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -19,6 +19,17 @@ const nav = [
   { href: `${OWNER_BASE}/codes`, label: "Codes", icon: QrCode },
   { href: `${OWNER_BASE}/businesses`, label: "Businesses", icon: Building2 },
 ];
+
+/** The guide step that explains each console page. */
+const GUIDE_STEP: Record<string, string> = {
+  [OWNER_BASE]: "o-overview",
+  [`${OWNER_BASE}/sell`]: "o-sell",
+  [`${OWNER_BASE}/users`]: "o-approve",
+  [`${OWNER_BASE}/batches`]: "o-generate",
+  [`${OWNER_BASE}/codes`]: "o-active",
+  [`${OWNER_BASE}/businesses`]: "o-businesses",
+  [`${OWNER_BASE}/security`]: "o-security",
+};
 
 /**
  * The console frame. Rendered only for an owner session (src/app/ar-hq/(panel)/layout.tsx checks it on
@@ -61,6 +72,7 @@ export function AdminShell({ email, children }: { email: string; children: React
     ) : null;
 
   const securityOn = isActive(`${OWNER_BASE}/security`);
+  const helpOn = isActive(`${OWNER_BASE}/help`);
 
   return (
     <StepUpProvider>
@@ -89,6 +101,12 @@ export function AdminShell({ email, children }: { email: string; children: React
               );
             })}
           </nav>
+          <Link
+            href={`${OWNER_BASE}/help`}
+            className={cn("mt-4 flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold", helpOn ? "border-ink bg-ink text-paper" : "border-line hover:border-ink")}
+          >
+            <CirclePlay className="size-[1.1rem]" /> How to use
+          </Link>
           <div className="mt-auto flex items-center gap-3 rounded-2xl border border-line p-3">
             <span className="grid size-9 place-items-center rounded-full bg-ink text-xs font-bold text-paper">OW</span>
             <span className="min-w-0 flex-1">
@@ -119,6 +137,13 @@ export function AdminShell({ email, children }: { email: string; children: React
           <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-paper/90 px-4 backdrop-blur lg:hidden">
             <Logo href={OWNER_BASE} />
             <div className="flex items-center gap-2">
+              <Link
+                href={`${OWNER_BASE}/help`}
+                aria-label="How to use"
+                className={cn("grid size-10 shrink-0 place-items-center rounded-full border", helpOn ? "border-ink bg-ink text-paper" : "border-line")}
+              >
+                <CirclePlay className="size-4" />
+              </Link>
               <Link
                 href={`${OWNER_BASE}/security`}
                 aria-label="Security"
@@ -172,11 +197,17 @@ export function PageHead({
   line?: string;
   children?: React.ReactNode;
 }) {
+  const guide = GUIDE_STEP[usePathname()];
   return (
     <div className="no-print mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between md:mb-10">
       <div>
         <h1 className="text-3xl font-extrabold tracking-[-0.03em] md:text-4xl">{title}</h1>
         {line && <p className="mt-1.5 text-[0.9375rem] text-slate">{line}</p>}
+        {guide && (
+          <Link href={`${OWNER_BASE}/help?v=dashboard&at=${guide}`} className="mt-2 inline-flex items-center gap-1.5 text-sm font-bold underline underline-offset-4">
+            <CirclePlay className="size-4" /> Watch how this works
+          </Link>
+        )}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>

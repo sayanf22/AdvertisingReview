@@ -7,6 +7,7 @@ import { createBatch, getOverview, useLoad } from "@/lib/owner-api";
 import { OWNER_BASE } from "@/lib/brand";
 import { formatDate } from "@/lib/admin-store";
 import { PageHead } from "./admin-shell";
+import { GuideBanner } from "./guide-banner";
 import { GenerateBatchButton } from "./generate-batch";
 
 /** Counts and the newest batches and sign-ups, from GET /api/owner/overview. */
@@ -39,6 +40,7 @@ export function Overview() {
       <PageHead title="Overview" line="Codes, batches and businesses at a glance.">
         <GenerateBatchButton onCreate={add} />
       </PageHead>
+      <GuideBanner />
 
       {error && (
         <p className="mb-4 rounded-2xl bg-paper px-4 py-3 text-sm font-semibold" role="alert">

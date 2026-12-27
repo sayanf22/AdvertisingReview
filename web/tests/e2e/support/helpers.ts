@@ -3,7 +3,7 @@ import { createHmac, randomInt } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import type { StackInfo } from "../../support/stack";
 
@@ -127,8 +127,8 @@ export type Ctx = { context: BrowserContext; page: Page; cspErrors: string[] };
  * A browser context with its own client address (or `ip`, to put several on one network), the fake
  * widget, and CSP violations collected.
  */
-export async function newContext(browser: Browser, ip = freshIp()): Promise<Ctx> {
-  const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": ip }, acceptDownloads: true });
+export async function newContext(browser: Browser, ip = freshIp(), options: BrowserContextOptions = {}): Promise<Ctx> {
+  const context = await browser.newContext({ ...options, extraHTTPHeaders: { "x-real-ip": ip }, acceptDownloads: true });
   await context.route("https://challenges.cloudflare.com/**", (route) =>
     route.request().url().includes("/turnstile/v0/api.js")
       ? route.fulfill({ status: 200, contentType: "application/javascript", body: FAKE_TURNSTILE })

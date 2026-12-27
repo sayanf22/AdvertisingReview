@@ -1,0 +1,176 @@
+[
+  {
+    "key": "c-scan",
+    "who": "customer",
+    "caption": "Scan the QR on your card, or tap it with your phone. Then tap Start setup.",
+    "m": {
+      "src": "/guide/c-scan-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.10256410256410256,
+        "y": 0.7848684210526315,
+        "w": 0.7948717948717948,
+        "h": 0.06842105263157895
+      }
+    }
+  },
+  {
+    "key": "c-code",
+    "who": "customer",
+    "caption": "Scratch the panel on the back of the card. Type the code and tap Continue.",
+    "m": {
+      "src": "/guide/c-code-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.10256410256410256,
+        "y": 0.7414473684210526,
+        "w": 0.7948717948717948,
+        "h": 0.06842105263157895
+      }
+    }
+  },
+  {
+    "key": "c-signup",
+    "who": "customer",
+    "caption": "Enter your email, a password, your name and shop name. Tap Send for approval.",
+    "m": {
+      "src": "/guide/c-signup-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.10256410256410256,
+        "y": 0.7315789473684211,
+        "w": 0.7948717948717948,
+        "h": 0.06842105263157895
+      }
+    }
+  },
+  {
+    "key": "c-waiting",
+    "who": "customer",
+    "caption": "The shop checks your details. There is nothing to do until their email arrives.",
+    "m": {
+      "src": "/guide/c-waiting-m.webp",
+      "w": 390,
+      "h": 760
+    }
+  },
+  {
+    "key": "c-email",
+    "who": "customer",
+    "caption": "When the shop approves, you get an email with a 6-digit code.",
+    "m": {
+      "src": "/guide/c-email-m.webp",
+      "w": 390,
+      "h": 760
+    }
+  },
+  {
+    "key": "c-signin",
+    "who": "customer",
+    "caption": "Open Sign in and type your email and password.",
+    "m": {
+      "src": "/guide/c-signin-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.10256410256410256,
+        "y": 0.6717105263157894,
+        "w": 0.7948717948717948,
+        "h": 0.06842105263157895
+      }
+    }
+  },
+  {
+    "key": "c-approval",
+    "who": "customer",
+    "caption": "Type the 6-digit code from the email. The card is now yours for good.",
+    "m": {
+      "src": "/guide/c-approval-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.10256410256410256,
+        "y": 0.5524671052631579,
+        "w": 0.7948717948717948,
+        "h": 0.06842105263157895
+      }
+    }
+  },
+  {
+    "key": "c-type",
+    "who": "customer",
+    "caption": "Pick what your card should open.",
+    "m": {
+      "src": "/guide/c-type-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.041025641025641026,
+        "y": 0.2325657894736842,
+        "w": 0.9179487179487179,
+        "h": 0.534375
+      }
+    }
+  },
+  {
+    "key": "c-template",
+    "who": "customer",
+    "caption": "Pick a design, then tap Start editing.",
+    "m": {
+      "src": "/guide/c-template-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.49607371794871796,
+        "y": 0.8688322368421053,
+        "w": 0.46290064102564105,
+        "h": 0.06842105263157895
+      }
+    }
+  },
+  {
+    "key": "c-details",
+    "who": "customer",
+    "caption": "Add your details, such as your phone number.",
+    "m": {
+      "src": "/guide/c-details-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.08461538461538462,
+        "y": 0.4342105263157895,
+        "w": 0.8307692307692308,
+        "h": 0.06315789473684211
+      }
+    }
+  },
+  {
+    "key": "c-publish",
+    "who": "customer",
+    "caption": "Tap Publish to put your page live.",
+    "m": {
+      "src": "/guide/c-publish-m.webp",
+      "w": 390,
+      "h": 760,
+      "target": {
+        "x": 0.7078525641025641,
+        "y": 0.09473684210526316,
+        "w": 0.25112179487179487,
+        "h": 0.04736842105263158
+      }
+    }
+  },
+  {
+    "key": "c-live",
+    "who": "customer",
+    "caption": "Done. Anyone who scans or taps your card sees your page.",
+    "m": {
+      "src": "/guide/c-live-m.webp",
+      "w": 390,
+      "h": 760
+    }
+  }
+]

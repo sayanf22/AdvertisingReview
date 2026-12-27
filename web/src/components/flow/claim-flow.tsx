@@ -8,10 +8,12 @@ import { Field, Input } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Qr } from "@/components/ui/qr";
 import { Turnstile } from "@/components/ui/turnstile";
+import { WatchButton } from "@/components/guide/watch-button";
 import { brand } from "@/lib/brand";
 import { checkCardCode, requestSignup, SIGNUPS_PER_CARD } from "@/lib/claims";
 import { cn } from "@/lib/cn";
 import { CARD_CODE_LENGTH, formatCardCode, formatId, normalizeCode, qrUrl } from "@/lib/codes";
+import { customerGuide } from "@/lib/guide/customer";
 import { passwordProblem } from "@/lib/password";
 import { CardNotice } from "./card-notice";
 
@@ -137,6 +139,9 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
         <Button size="lg" className="mt-8 w-full" onClick={() => setStep("code")}>
           Start setup <ArrowRight className="size-4" />
         </Button>
+        <div className="mt-2">
+          <WatchButton steps={customerGuide} from="c-scan" />
+        </div>
         <p className="mt-4 text-center text-xs font-medium text-slate">Only use this page on {brand.domain}</p>
       </div>
     );
@@ -263,6 +268,9 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
               <ButtonLink href="/login" variant="secondary" size="lg" className="mt-6 w-full">
                 Go to sign in <ArrowRight className="size-4" />
               </ButtonLink>
+              <div className="mt-2 w-full">
+                <WatchButton steps={customerGuide} from="c-waiting" label="See what happens next" variant="ghost" />
+              </div>
             </div>
           )}
         </m.div>

@@ -20,7 +20,7 @@ type CardState = { status: string; locked_until: Date | string | null; business_
  * What a scanned card shows (docs/qr-claim-implementation-plan.md section 4 step 1, D19). /q and /t
  * send every card that doesn't open a page here. The state is read on the server through
  * public_card_state (no row for unknown ids; business name and slug only for active cards), and the
- * card-code form is sent only for a Sold card.
+ * sign-up form is sent only for a card In stock (FEAT-0: no card code; the owner approves each request).
  *
  * After 20 unknown ids from one network in 10 minutes every card screen asks for a robot check first;
  * unknown ids opened here count toward the same limits as /q and /t, once per scan (a scan /q or /t
@@ -43,10 +43,11 @@ export default async function SetupPage({ params }: PageProps<"/setup/[id]">) {
 
   const notice = (kind: CardNoticeKind, title?: string) => screen(<CardNotice kind={kind} qrId={publicId} title={title} />);
   switch (state.status) {
-    case "sold":
-      return screen(<ClaimFlow qrId={publicId} lockedFor={state.lockedFor} />);
-    case "generated":
+    // `sold` is legacy (cards sold before FEAT-0) and works like in stock.
     case "in_stock":
+    case "sold":
+      return screen(<ClaimFlow qrId={publicId} />);
+    case "generated":
       return notice("unsold");
     case "claim_pending":
     case "approved":
@@ -65,13 +66,10 @@ export default async function SetupPage({ params }: PageProps<"/setup/[id]">) {
   }
 }
 
-/** The card's public state, with the seconds left on a wrong-code lock (0 when not locked). */
-async function cardState(publicId: string): Promise<(CardState & { lockedFor: number }) | null> {
+/** The card's public state (its `locked_until` column is no longer used: cards have no card code). */
+async function cardState(publicId: string): Promise<CardState | null> {
   const res = await withPublic((tx) => tx.execute<CardState>(sql`select * from public_card_state(${publicId})`));
-  const row = res.rows[0];
-  if (!row) return null;
-  const until = row.locked_until ? new Date(row.locked_until).getTime() : 0;
-  return { ...row, lockedFor: Math.max(0, Math.ceil((until - Date.now()) / 1000)) };
+  return res.rows[0] ?? null;
 }
 
 function screen(children: React.ReactNode) {

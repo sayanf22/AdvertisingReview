@@ -16,8 +16,9 @@ export function Overview() {
   const by = data?.cards.byStatus;
   const total = data?.cards.total ?? 0;
   const active = by?.active ?? 0;
+  // The server counts legacy `sold` cards as in stock.
   const awaiting = by?.in_stock ?? 0;
-  const sold = (by?.sold ?? 0) + (by?.claim_pending ?? 0) + (by?.approved ?? 0);
+  const waiting = (by?.claim_pending ?? 0) + (by?.approved ?? 0);
   const disabled = total - active - awaiting;
   const pending = data?.pending ?? [];
   const batches = data?.recentBatches ?? [];
@@ -32,7 +33,7 @@ export function Overview() {
     { label: "QR codes", value: total, icon: QrCode },
     { label: "Active", value: active, icon: Building2 },
     { label: "In stock", value: awaiting, icon: Clock },
-    { label: "Sold, not set up", value: sold, icon: Boxes },
+    { label: "Being set up", value: waiting, icon: Boxes },
   ];
 
   return (

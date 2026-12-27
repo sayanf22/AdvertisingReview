@@ -151,43 +151,28 @@ test("record the guide screens", async ({ browser }) => {
   const download = o.waitForEvent("download");
   await ready.getByRole("button", { name: "Download print file" }).click();
   const { cards } = readPrintFile(await (await download).path());
-  const [first, second, third] = [cards[0]!, cards[1]!, cards[2]!];
+  const [first, third] = [cards[0]!, cards[2]!];
   await expect(ready.getByText("Print file downloaded.")).toBeVisible();
   await ready.getByRole("link", { name: "Open batch" }).click();
   await expect(o.getByRole("button", { name: "Mark 4 as in stock" })).toBeVisible();
   await both(o, "o-stock", (p) => p.getByRole("button", { name: "Mark 4 as in stock" }));
   await o.getByRole("button", { name: "Mark 4 as in stock" }).click();
-  await expect(o.getByText("Done. These cards are on the shelf and can be sold.")).toBeVisible();
+  await expect(o.getByText("Done. These cards are on the shelf.", { exact: false })).toBeVisible();
   await both(o, "o-export", (p) => p.getByRole("button", { name: "Export list" }));
 
-  // ---- Sell at the counter
-  await o.goto("/ar-hq/sell");
-  await both(o, "o-sell-scan", (p) => p.getByRole("button", { name: "Scan with camera" }));
-  await o.getByLabel("QR ID or scanned link").fill(first.printedId);
-  await both(o, "o-sell", (p) => p.getByRole("button", { name: "Mark as sold" }));
-  await o.getByRole("button", { name: "Mark as sold" }).click();
-  await expect(o.getByText("Marked as sold")).toBeVisible();
-  await o.getByLabel("QR ID or scanned link").fill(second.printedId);
-  await o.getByRole("button", { name: "Mark as sold" }).click();
-  await expect(o.getByText("Marked as sold")).toBeVisible();
-
-  // ---- Customer: scan, card code, sign-up
+  // ---- Customer: scan, sign-up (no card code, no sale step)
   const buyer = { email: "asha.verma@example.com", name: "Asha Verma", business: "Verma Sweet House" };
   const customer = await newContext(browser, undefined, { viewport: PHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const c = customer.page;
   await c.goto(`/q/${first.publicId}`);
   await phone(c, "c-scan", c.getByRole("button", { name: "Start setup" }));
   await c.getByRole("button", { name: "Start setup" }).click();
-  await c.getByLabel("Card code").fill(first.code);
-  await expect(c.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await phone(c, "c-code", c.getByRole("button", { name: "Continue" }));
-  await c.getByRole("button", { name: "Continue" }).click();
   await c.getByLabel("Email", { exact: true }).fill(buyer.email);
   await c.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await c.getByLabel("Type the password again").fill(PASSWORD);
   await c.getByLabel("Your name").fill(buyer.name);
-  await c.getByLabel("Business or page name").fill(buyer.business);
-  await c.getByLabel("Phone").fill("98765 43210");
+  await c.getByLabel("Mobile number").fill("98765 43210");
+  await c.getByLabel("Business name").fill(buyer.business);
   await expect(c.getByRole("button", { name: "Send for approval" })).toBeEnabled();
   await phone(c, "c-signup", c.getByRole("button", { name: "Send for approval" }));
   await c.getByRole("button", { name: "Send for approval" }).click();
@@ -202,6 +187,7 @@ test("record the guide screens", async ({ browser }) => {
   await o.goto("/ar-hq/users");
   const row = (p: Page) => p.getByRole("listitem").filter({ hasText: buyer.email });
   await expect(row(o)).toBeVisible();
+  await both(o, "o-review", (p) => row(p).getByRole("link", { name: "+919876543210" }));
   await both(o, "o-reject", (p) => row(p).getByRole("button", { name: "Reject" }));
   await both(o, "o-approve", (p) => row(p).getByRole("button", { name: "Approve" }));
   await row(o).getByRole("button", { name: "Approve" }).click();
@@ -314,25 +300,24 @@ function writeManifests() {
 
   const dashboard = [
     step("o-overview", "Overview is your home screen.", "It shows how many cards you have, how many are active or in stock, your latest batches, and anyone waiting for your approval."),
-    step("o-generate", "To make new cards, tap Generate batch.", "A batch is one print run, from 1 to 5,000 cards. Each card gets its own QR and its own secret code."),
+    step("o-generate", "To make new cards, tap Generate batch.", "A batch is one print run, from 1 to 5,000 cards. Each card gets its own QR and ID."),
     step("o-generate-form", "Name the batch, choose how many cards, then tap Generate.", "Use a name you'll recognise later, such as the month or the market you're printing for."),
     step("o-code", "Type the 6-digit code from your authenticator app.", "Generating cards and other important actions ask for it, so nobody else can use your account. It then stays valid for 10 minutes."),
-    step("o-batch-ready", "Tap Download print file.", "It has every card's QR and secret code. It downloads only once, so send it straight to your printer and delete your copy after printing."),
-    step("o-stock", "When the printed cards arrive, tap Mark as in stock.", "Until then the cards show as Not in stock yet. Only cards in stock can be sold, and only sold cards can be set up."),
-    step("o-export", "Export list downloads the batch's card IDs and links.", "It never contains the secret codes, so it's safe to keep for your records."),
-    step("o-sell-scan", "When a customer buys a card, open Sell. Tap Scan to use the camera.", "Point the camera at the card's QR. You can also type the ID printed on the card."),
-    step("o-sell", "Check the ID, then tap Mark as sold.", "A card that wasn't sold can't be set up, so a card taken from the shelf without paying is useless."),
-    step("o-waiting", "When a customer sets up their card, they show under Waiting for approval.", "The Users button in the menu also shows a number. You get an email too."),
-    step("o-approve", "In Users, check the name, shop and card, then tap Approve.", "The customer is emailed a 6-digit code to finish setting up. You never see that code."),
-    step("o-reject", "Something not right? Tap Reject or Hold card.", "Reject deletes the sign-up so the buyer can try again. Hold card blocks the card if it looks like someone else's."),
+    step("o-batch-ready", "Tap Download print file and send it to your printer.", "It has the front of every card and a list of the card links. You can download it again from the batch page."),
+    step("o-stock", "When the printed cards arrive, tap Mark as in stock.", "Until then the cards show as Not in stock yet. Only cards in stock can be set up, and you approve every sign-up."),
+    step("o-export", "Export list downloads the batch's card IDs, links and statuses.", "Keep it for your records, or use the links to write NFC tags."),
+    step("o-waiting", "When someone sets up a card, they show under Waiting for approval.", "The Users button in the menu also shows a number. You get an email too."),
+    step("o-review", "In Users, check who sent the request: name, mobile number and email.", "Anyone holding a card in stock can send a request, so call the number if you're not sure it's really them."),
+    step("o-approve", "All good? Tap Approve.", "The customer is emailed a 6-digit code to finish setting up. You never see that code."),
+    step("o-reject", "Something not right? Tap Reject or Hold card.", "Reject deletes the request and puts the card back in stock. Hold card blocks the card if it looks like someone else's."),
     step("o-users-active", "The Active tab lists every shop. Tap Deactivate to switch one off.", "Their page goes offline and they are signed out. Tap Activate later to bring everything back."),
-    step("o-active", "Codes lists every card. Active cards come first, with the shop's name.", "Cards that aren't set up yet, are waiting for you, or are switched off are listed under Not active."),
-    step("o-status", "Not sure what a status means? Tap What do the statuses mean?", "Each status gets one plain sentence, for example In stock: on the shelf, ready to sell."),
+    step("o-active", "Codes lists every card. Active cards come first, with the shop's name and email.", "Search by email, phone number, name or card ID. Cards that aren't set up yet, are waiting for you, or are switched off are under Not active."),
+    step("o-status", "Not sure what a status means? Tap What do the statuses mean?", "Each status gets one plain sentence, for example In stock: ready, whoever has it can send a sign-up request."),
     step("o-preview", "The arrow button shows what a scan of that card opens.", "It opens in a new tab, so you stay in the console. Your preview isn't counted as a scan."),
     step("o-replace", "A shop's card is damaged or lost? Tap Replace.", "Type the ID of a new card that's in stock and a short reason. The old card stops working for good; the shop keeps its page and numbers."),
-    step("o-deactivate", "Lost or stolen cards? Tap Deactivate.", "Works on any card that isn't set up yet, so it can't be sold or set up by anyone."),
+    step("o-deactivate", "Lost or stolen cards? Tap Deactivate.", "Works on any card in stock, so nobody can set it up."),
     step("o-deactivate-ok", "Confirm with Deactivate.", "The card goes On hold. Nothing else changes."),
-    step("o-activate", "Tap Activate to bring it back.", "A card that was never sold goes back to In stock; a sold one goes back to its buyer."),
+    step("o-activate", "Tap Activate to bring it back.", "The card goes back In stock and can be set up again."),
     step("o-batches", "Batches lists every print run.", "Open one to download its print file, mark it in stock, or see its cards."),
     step("o-pages", "Live pages shows every shop page that's online.", "Open a page to check it, or tap Manage account to go straight to that shop in Users."),
     step("o-security", "Security: add a passkey, or sign out on every device.", "Use Sign out everywhere if you think someone else knows your password, then change it."),
@@ -340,14 +325,13 @@ function writeManifests() {
   ];
 
   const activate = [
-    step("o-stock", "First, the card's batch must be in stock.", "After printing, open the batch and tap Mark as in stock."),
-    step("o-sell", "At the counter, open Sell, scan or type the card ID and tap Mark as sold.", "Only sold cards can be set up."),
+    step("o-stock", "First, the card's batch must be in stock.", "After printing, open the batch and tap Mark as in stock. There is no sale step."),
     step("c-scan", "The customer scans the card, or taps it with their phone, then taps Start setup.", "The page shows which card it is, so they know it's the right one."),
-    step("c-code", "They scratch the panel on the back and type the card code.", "Five wrong codes lock the card for 30 minutes; ten put it On hold for you to check."),
-    step("c-signup", "They type their email, a password, their name and shop name, and tap Send for approval.", "Nothing goes live yet. The request comes to you."),
+    step("c-signup", "They type their email, a password, their name, mobile number and shop name, and tap Send for approval.", "Nothing goes live yet. The request comes to you."),
     step("c-waiting", "Their screen says Waiting for approval.", "They can close it. They'll get an email when you approve."),
     step("o-waiting", "You see them under Waiting for approval.", "Tap Users, or the shop's name, to open the request."),
-    step("o-approve", "Check the details and tap Approve.", "The card number, when it was sold and how many sign-ups it has had are shown to help you spot anything odd."),
+    step("o-review", "Check the name, mobile number and email.", "Anyone holding a card in stock can send a request. Call the number if you're not sure it's really them."),
+    step("o-approve", "Then tap Approve.", "The card ID, the time of the request, the device and how many requests the card has had are shown to help you spot anything odd."),
     step("o-code", "If asked, type the code from your authenticator app.", "It's asked once and then stays valid for 10 minutes."),
     step("o-approved", "Done on your side. The customer is emailed a 6-digit code.", "Only their inbox has the code, and it works only with their password."),
     step("c-email", "The customer opens the email with the code.", "The code works for 7 days."),
@@ -360,9 +344,8 @@ function writeManifests() {
 
   const customer = [
     step("c-scan", "Scan the QR on your card, or tap it with your phone. Then tap Start setup.", "Check that the page says designtotap.in at the top."),
-    step("c-code", "Scratch the panel on the back of the card. Type the code and tap Continue.", "It's 8 letters and numbers. Five wrong tries lock the card for 30 minutes."),
-    step("c-signup", "Enter your email, a password, your name and shop name. Tap Send for approval.", "Use a long password of at least 15 characters. A few words with spaces works well."),
-    step("c-waiting", "The shop checks your details.", "There's nothing to do until their email arrives."),
+    step("c-signup", "Enter your email, a password, your name, mobile number and shop name. Tap Send for approval.", "Use a long password of at least 15 characters. Leave the shop name empty for a personal page."),
+    step("c-waiting", "The shop checks your details and may call your number.", "There's nothing to do until their email arrives."),
     step("c-email", "When the shop approves, you get an email with a 6-digit code.", "Check your spam folder if you don't see it. The code works for 7 days."),
     step("c-signin", "Open Sign in and type your email and password.", "Use the email and password you chose at set-up."),
     step("c-approval", "Type the 6-digit code from the email and tap Verify and continue.", "Your card is now linked to your account for good."),

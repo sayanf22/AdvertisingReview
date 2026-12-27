@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ALPHABET, CARD_CODE_LENGTH, ID_LENGTH, normalizeCode } from "@/lib/codes";
+import { ALPHABET, ID_LENGTH, normalizeCode } from "@/lib/codes";
 import {
   decrypt,
   encrypt,
@@ -27,9 +27,6 @@ describe("random ids and codes", () => {
     }
   });
 
-  it("card codes are 8 Crockford characters", () => {
-    expect(randomCrockford(CARD_CODE_LENGTH)).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
-  });
 
   it("uses every one of the 32 symbols roughly equally", () => {
     const counts = new Map<string, number>();

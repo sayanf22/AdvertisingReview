@@ -7,8 +7,9 @@ import { listUsers, USER_STATUSES } from "@/server/owner/users";
 /**
  * GET /api/owner/users?status=pending|approved|suspended|rejected&q=&limit=&offset=
  * → {users: OwnerUserRow[], total, counts: {pending, approved, suspended, rejected}}
- * Each row carries the review signals of plan section 4 step 4 (card, batch, sale, seller, sign-up
- * N of 3, device, time between sale and sign-up, approval code emailed but not entered). Owner only.
+ * Each row carries what the owner checks before approving (plan section 4 step 4; FEAT-0): name,
+ * phone, email, card, batch, request time, device, sign-up N of 3 on the card, approval code emailed
+ * but not entered. `q` matches the email, name, business name or phone number. Owner only.
  */
 
 const query = z.strictObject({

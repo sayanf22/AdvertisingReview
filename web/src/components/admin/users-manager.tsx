@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, KeyRound, LoaderCircle, Mail, MailWarning, Search, ShieldCheck, UserRound } from "lucide-react";
+import { Check, KeyRound, LoaderCircle, Mail, MailWarning, Phone, Search, ShieldCheck, UserRound } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/admin-store";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatId } from "@/lib/codes";
+import { phoneHref } from "@/lib/link-href";
 import { approveClaim, cancelApproval, holdClaim, rejectClaim, resendByOwner, useDebounced, type OwnerUserRow } from "@/lib/owner-api";
 import type { AccountStatus } from "@/lib/types";
 import { PageHead } from "./admin-shell";
@@ -22,18 +23,15 @@ const tabs: { id: AccountStatus; label: string }[] = [
   { id: "rejected", label: "Rejected" },
 ];
 
-/** "12 min", "3 h", "2 days" between the sale and the sign-up (a review signal). */
-function since(seconds: number) {
-  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
-  if (seconds < 172_800) return `${Math.round(seconds / 3600)} h`;
-  return `${Math.round(seconds / 86_400)} days`;
-}
+/** Date and time in India, for the moment a request was sent. */
+const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
 
 /**
  * Sign-ups from cards and account control (GET /api/owner/users). There is no "create user": every
- * account starts from the card code on a sold card. Approve, resend and cancel approval need a fresh
- * authenticator code (step-up); the approval code goes only into the email, never to this screen.
- * Every action is written to the audit log on the server.
+ * account starts from a sign-up request sent from a card in stock. Cards have no card code, so the
+ * owner's check of the name, phone number and email (for example by calling the number) is the gate.
+ * Approve, resend and cancel approval need a fresh authenticator code (step-up); the approval code
+ * goes only into the email, never to this screen. Every action is written to the audit log on the server.
  */
 /** `initial` opens a tab with a search already typed (the Live pages "Manage account" link). */
 export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?: string } } = {}) {
@@ -92,7 +90,7 @@ export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?:
         </div>
         <div className="relative min-w-0 flex-1 md:ml-auto md:max-w-sm">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-slate" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, name or business" aria-label="Search users" className={cn(inputClass, "pl-11")} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, phone or name" aria-label="Search users" className={cn(inputClass, "pl-11")} />
         </div>
       </div>
 
@@ -105,39 +103,33 @@ export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?:
       <ul className="mt-4 space-y-3">
         <AnimatePresence initial={false}>
           {accounts.map((a) => {
-            const business = a.businessName || a.name;
+            const business = a.displayName;
             const pending = a.status === "pending";
             const working = busy === a.id;
             return (
               <m.li key={a.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24 }} className="flex flex-col gap-4 rounded-3xl bg-paper p-5 md:flex-row md:items-center">
-                <div className="flex min-w-0 flex-1 items-center gap-4">
+                <div className="flex min-w-0 flex-1 items-start gap-4">
                   <span className="grid size-12 shrink-0 place-items-center rounded-full bg-mist text-sm font-bold">
                     {business.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || <UserRound className="size-5" />}
                   </span>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-[0.9375rem] font-bold">{business}</p>
-                    <p className="truncate text-sm text-slate">
-                      {a.name} · {a.email}
-                      {a.phone && ` · ${a.phone}`}
-                    </p>
-                    <p className="mt-1 text-xs font-medium text-slate">
-                      Signed up from a card · {formatDate(a.createdAt)}
-                      {a.card && <span className="font-mono"> · {formatId(a.card.publicId)}</span>}
-                    </p>
-                    {pending && a.card && (
-                      <p className="mt-1 text-xs font-medium text-slate">
-                        Batch {a.card.batch.code}
-                        {a.card.soldAt && ` · sold ${formatDate(a.card.soldAt)}${a.card.soldBy ? ` by ${a.card.soldBy}` : ""}`}
-                        {a.signup?.secondsSinceSale != null && ` · signed up ${since(a.signup.secondsSinceSale)} after the sale`}
-                        {a.signup?.device && ` · ${a.signup.device}`}
-                      </p>
+                    <p className="text-sm break-all text-graphite">{a.email}</p>
+                    {pending ? (
+                      <ReviewDetails account={a} />
+                    ) : (
+                      <>
+                        <p className="truncate text-sm text-slate">
+                          {a.name}
+                          {a.phone && ` · ${a.phone}`}
+                        </p>
+                        <p className="mt-1 text-xs font-medium text-slate">
+                          Signed up from a card · {formatDate(a.createdAt)}
+                          {a.card && <span className="font-mono"> · {formatId(a.card.publicId)}</span>}
+                        </p>
+                      </>
                     )}
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {pending && a.card && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
-                          <ShieldCheck className="size-3.5" /> Card code checked · sign-up {a.card.signupsUsed} of {a.card.signupLimit} on this card
-                        </span>
-                      )}
                       {a.awaitingCode && (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
                           <KeyRound className="size-3.5" /> Approval code emailed, not entered yet
@@ -158,10 +150,10 @@ export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?:
                   {working && <LoaderCircle className="size-5 animate-spin self-center text-slate" aria-label="Working" />}
                   {pending && (
                     <>
-                      <Button size="sm" disabled={working} onClick={() => void approve(a)} title="Approve and email a 6-digit approval code">
+                      <Button size="sm" disabled={working} onClick={() => void approve(a)} title="Approve after checking the person, and email a 6-digit approval code">
                         <Check className="size-4" strokeWidth={3} /> Approve
                       </Button>
-                      <Button size="sm" variant="secondary" disabled={working} title="Delete this sign-up and put the card back on sale for its buyer" onClick={() => void act(a.id, () => rejectClaim(a.id))}>
+                      <Button size="sm" variant="secondary" disabled={working} title="Delete this request and put the card back in stock" onClick={() => void act(a.id, () => rejectClaim(a.id))}>
                         Reject
                       </Button>
                       <Button size="sm" variant="ghost" disabled={working} title="Reject as fraud and hold the card" onClick={() => void act(a.id, () => holdClaim(a.id))}>
@@ -182,7 +174,7 @@ export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?:
                           variant="ghost"
                           disabled={working}
                           onClick={() => setCancelling(a)}
-                          title="Delete this account (wrong email, or password forgotten before the first sign-in) and put the card back on sale"
+                          title="Delete this account (wrong email, or password forgotten before the first sign-in) and put the card back in stock"
                         >
                           Cancel approval
                         </Button>
@@ -211,6 +203,47 @@ export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?:
   );
 }
 
+/**
+ * What the owner checks before approving a request: who sent it (name, mobile number, email), for which
+ * card, when and from what device. Anyone holding a card in stock can send a request, so call the
+ * number before approving.
+ */
+function ReviewDetails({ account: a }: { account: OwnerUserRow }) {
+  const rows: [string, React.ReactNode][] = [
+    ["Name", a.name],
+    [
+      "Mobile",
+      a.phone ? (
+        <a href={phoneHref(a.phone)} className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
+          <Phone className="size-3.5 shrink-0" /> {a.phone}
+        </a>
+      ) : (
+        "Not given"
+      ),
+    ],
+    ["Email", <span key="e" className="break-all">{a.email}</span>],
+    ["Card", a.card ? <span key="c" className="font-mono">{formatId(a.card.publicId)} · {a.card.batch.code}</span> : "None"],
+    ["Sent", a.signup ? when(a.signup.createdAt) : when(a.createdAt)],
+    ["Device", a.signup?.device ?? "Unknown"],
+    ["Requests", a.card ? `${a.card.signupsUsed} of ${a.card.signupLimit} on this card` : "–"],
+  ];
+  return (
+    <div className="mt-3 rounded-2xl bg-mist p-3 md:p-4">
+      <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr]">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-xs font-semibold text-slate sm:pt-0.5">{label}</dt>
+            <dd className="min-w-0 font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 flex items-start gap-1.5 text-xs font-semibold text-graphite">
+        <ShieldCheck className="mt-0.5 size-3.5 shrink-0" /> Anyone with a card in stock can send a request. Call the number to check it&apos;s really them before you approve.
+      </p>
+    </div>
+  );
+}
+
 function CancelDialog({ account, onConfirm, onClose }: { account: OwnerUserRow; onConfirm: () => void; onClose: () => void }) {
   const last = !!account.card && account.card.signupsUsed >= account.card.signupLimit;
   return (
@@ -236,7 +269,7 @@ function CancelDialog({ account, onConfirm, onClose }: { account: OwnerUserRow; 
         <p className="mt-2 text-sm text-graphite">
           {last
             ? "This was the card's last allowed sign-up, so the card goes On hold. Release it in Codes after checking with the buyer."
-            : "The card goes back to Sold, so its buyer can sign up again with the card code."}
+            : "The card goes back in stock, so they can scan it and sign up again with the right email."}
         </p>
         <div className="mt-6 grid gap-2 sm:grid-cols-2">
           <Button variant="secondary" onClick={onClose}>

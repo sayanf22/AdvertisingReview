@@ -36,6 +36,10 @@ Where the build differs from the text below, the build wins. The differences, wi
 | Batches (7) | up to 5,000 codes | up to **5,000**; cards start `generated` and become `in_stock` when the print file is downloaded; the print file is **one ZIP** (vector PDF + CSV), AES-256-GCM sealed, downloadable once within 24 h after step-up; no re-issue (client's choice) | a lost or expired print file means making a new batch |
 | Email (13) | Nodemailer + client SMTP | **Resend** HTTP API (brief); every email is an encrypted pg-boss job, sent by the worker | approval codes and reset links must exist only in the email |
 | Gaadi Hatao (8 row 23, 9; 6b of the security doc) | relayed alerts; owner's number never sent to the browser | alerts are **emailed** to the owner's sign-in address through Resend (`AlertDelivery` = email, at most 50 alert emails per UTC day across all cars, dropped when older than 1 hour); the page shows the **owner's name and number with a Call driver button** (`noindex`), prefilled from the sign-up | client decision, 24 Dec 2026; Resend's free plan allows 100 emails a day for everything |
+| Sale step (4 step 0, 2, 9) | staff mark a card Sold at the counter; only Sold cards can be set up | **removed (FEAT-0)**: no Sell screen, no `POST /api/staff/sell`, no `GET /api/owner/sales/recent`. A card **In stock** is ready to set up. The `sold` enum value stays (Postgres can't drop it); `drizzle/0005_no_card_code.sql` moves existing `sold` cards to `in_stock`, and the code treats any `sold` card exactly like `in_stock`. Reject, cancel approval and release put a card back **In stock** | client decision: "the Sell should be removed" |
+| Card code (3.1, 3.4, 4 step 2, 9) | 8-character code under a scratch-off panel, checked before the sign-up form, claim ticket cookie | **removed (FEAT-0)**: a normal printed card. Scan → sign-up form → the **owner approves after checking the name, phone number and email** (for example by calling). No `POST /api/claim/code`, no `dtt_claim` ticket, no card-code lock or limits, no scratch-panel copy. `POST /api/claim/signup` takes the card's `publicId`. Every other control stays (see the trade-off in security-and-backend-flow.md section 2.1). `card_code_hmac` is now nullable and unused; it, `card_code_version`, `code_fails_*`, `locked_until`, `claim_tickets` and `print_files` stay one release for rollback | client decision; owner approval is the gate |
+| Phone and names (4 step 3, 11) | phone optional; card named after the business | **phone required**: an Indian mobile (`+91` and 10 digits starting 6–9, stored E.164). Business name may be empty (a personal page; `claims.business` nullable). A card is named after its business, or the person for a personal page. The account's email is its main ID and is shown on every card; Users, Codes and Live pages search by **email, phone number or name** | client decision |
+| Print file (7) | one-time download within 24 h after step-up, AES-256-GCM sealed, PDF front + back with the card code, CSV with codes | holds nothing secret, so it is **built on request and never stored**: PDF of the card fronts only (one page per card) + CSV `Printed ID, QR link, NFC link`; owner session and same origin, **no step-up** (making the batch already asked for one), downloadable again, 30 per owner per hour, every download audited `batch.print_file`. The first download lets the batch go in stock | nothing to protect; one less way to lose a batch |
 
 Versions checked with `npm view` on 22 Dec 2026 and pinned: `next` 16.5.3, `react` 19.3.1, `better-auth` and
 `@better-auth/passkey` 1.7.31, `drizzle-orm` 0.45.4, `pg` 8.23.1, `zod` 4.6.7, `@node-rs/argon2` 2.2.2,
@@ -179,7 +183,7 @@ stateDiagram-v2
 Every step is a server action or route handler that checks everything again, in one transaction with the card row
 locked (`SELECT … FOR UPDATE`). The browser is never trusted.
 
-### Step 0 · Sale (`POST /api/staff/sell`)
+### Step 0 · Sale (removed in FEAT-0, see section 0)
 
 - Staff or owner session. Lock the card row, check `in_stock`, set `sold`, `sold_at`, `sold_by`, audit log.
 - Only a Sold card accepts its card code, so a scratched card on the shelf is useless.
@@ -197,7 +201,7 @@ locked (`SELECT … FOR UPDATE`). The browser is never trusted.
 | `active` + not published | "Coming soon" with the business name |
 | `suspended`, `retired` | "This card no longer opens a page." |
 
-### Step 2 · Card code (`POST /api/claim/code`)
+### Step 2 · Card code (removed in FEAT-0, see section 0)
 
 - Turnstile (Siteverify on the server), then: card `sold`, not locked, sign-up limit not reached, compare the HMAC.
 - **Wrong code**: count it per card, per IP and globally. 5 wrong in a row → card locked 30 minutes; 10 wrong in total
@@ -457,10 +461,6 @@ config file.
 | `GET /q/:id`, `/t/:id` | IP | 120 / min (Nginx) | 429 |
 | unknown QR IDs | IP | 20 / 10 min | Turnstile page, then 429 |
 | unknown page addresses (`/p`, `/go`, alerts together, as built) | IP | 60 / 10 min | until the window ends: `/p` shows a Turnstile check for every address, `/go` and alerts answer 404; card scans are exempt (page marker) and a passed check opens one address |
-| `POST /api/claim/code` | card | 5 wrong in a row | card locked 30 min |
-| | card | 10 wrong total | card `held`, owner emailed |
-| | IP | 10 / hour, 30 / day | 429 |
-| | global | 200 wrong / hour | Turnstile forced for everyone, owner alerted |
 | `POST /api/claim/signup` | card | 1 waiting at a time, 3 in total | "being set up" screen; then card `held` |
 | | IP | 5 / hour, 20 / day | 429 |
 | | email | 3 / day | same answer, nothing recorded |
@@ -608,12 +608,12 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET, HEAD | `/q/{id}`, `/t/{id}` | anyone | 302 to `/p/{slug}` with the page marker (active + published) or to `/setup/{id}` (everything else, unknown ids too); counts scans and taps; 429 after 60 unknown ids per IP in 10 min |
-| GET | `/setup/{id}` | anyone | server-rendered state screen (section 4 step 1); the card-code form only for a Sold card; an active, published card goes on to `/setup/{id}/open` |
+| GET | `/setup/{id}` | anyone | server-rendered state screen (section 4 step 1); the sign-up form only for a card In stock; an active, published card goes on to `/setup/{id}/open` |
 | GET, HEAD | `/setup/{id}/open` | anyone | the same answers as `/q/{id}` (302 to `/p/{slug}` with the page marker, or to `/setup/{id}`), unknown ids counted the same way; counts no scan |
 | POST | `/api/scan/verify` | anyone + Turnstile | clears the unknown-id soft limit for this IP |
 | POST | `/api/pages/verify` | anyone + Turnstile | `{slug}`: sets the page marker for that slug and this IP (the `/p` check after 60 unknown page addresses); the same `{ok: true}` for every slug; the counter stays |
 | POST | `/api/claim/code` | anyone + Turnstile | card code on a sold card → `dtt_claim` ticket cookie (30 min, HttpOnly, SameSite=Strict) |
-| POST | `/api/claim/signup` | claim ticket + Turnstile | email, password, name, business, phone → `{ok:true}` padded to ≥ 1.2 s, same answer for every email |
+| POST | `/api/claim/signup` | anyone + Turnstile | `publicId` of a card in stock, email, password, name, phone (required), business (optional) → `{ok:true}` padded to ≥ 1.2 s, same answer for every email; 409 with one text for any card that can't take a request |
 | POST | `/api/auth/sign-in/account` | anyone | **user** sign-in: `{ok}` + session, or `{state: pending \| blocked \| needs-code}` after the right password only; Turnstile after 3 failures |
 | POST | `/api/auth/verify-approval`, `/api/auth/resend-approval` | pending-verification cookie | 6-digit approval code → card active, permanent binding, full session; resend once a minute, 5 a day |
 | POST | `/api/auth/request-password-reset` | anyone + Turnstile (header) | always the same answer; only activated user accounts get the 1-hour link |
@@ -634,9 +634,9 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | POST | `/api/owner/step-up` | owner | TOTP → 10-minute step-up for this session |
 | GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit`, `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never card codes or approval codes |
 | POST | `/api/owner/batches` | owner | new batch (1–5,000 cards), generated by the worker |
-| POST | `/api/owner/batches/{id}/print-file`; GET `/export` | owner + step-up | one-time ZIP (PDF + CSV with card codes); ID/link list without codes |
+| POST | `/api/owner/batches/{id}/print-file` | owner | ZIP (PDF of the card fronts + CSV of ids and links), built on request, downloadable again, 30 per hour |
 | POST | `/api/owner/users/{id}/approve`, `/resend-code` | owner + step-up | approval code emailed (never returned) |
-| POST | `/api/owner/users/{id}/cancel-approval` | owner + step-up | approved account that never entered its code deleted; card back to Sold (or On hold after its last sign-up) |
+| POST | `/api/owner/users/{id}/cancel-approval` | owner + step-up | approved account that never entered its code deleted; card back In stock (or On hold after its last sign-up) |
 | POST | `/api/webhooks/resend` | Resend (Svix signature with `RESEND_WEBHOOK_SECRET`) | hard bounces, complaints and Resend suppressions put the address on the suppression list (emails skipped, "Email bounced" in the console); 64 KB, 5-minute timestamp window, 120/min per IP, each delivery id once |
 | POST | `/api/owner/users/{id}/reject`, `/hold`, `/suspend`, `/reactivate` | owner | sign-up decisions and account state |
 | POST | `/api/owner/codes/{publicId}/release`; `/replace` | owner; replace + step-up | release a held card; replace a damaged card (old one retired) |

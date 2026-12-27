@@ -3,14 +3,14 @@ import { clientIp } from "../http/ip";
 import { assertSameOrigin } from "../http/origin";
 import { readJson } from "../http/request";
 import { fail, route } from "../http/response";
-import { requireOwner, requireStaffOrOwner, requireUser, type AppSession } from "./session";
+import { requireOwner, requireUser, type AppSession } from "./session";
 import { requireStepUp } from "./step-up";
 
 /**
- * Wrapper for owner-console and staff route handlers (plan section 7, D21):
+ * Wrapper for owner-console route handlers (plan section 7, D21):
  *
- * 1. the session must be an owner's (or staff, for the Sell screen): everyone else gets 404, so the
- *    console can't even be confirmed to exist;
+ * 1. the session must be an owner's: everyone else gets 404, so the console can't even be confirmed
+ *    to exist;
  * 2. state-changing methods must come from our own origin (403);
  * 3. sensitive actions need a fresh authenticator code (403 {code: "step_up_required"}).
  *
@@ -18,11 +18,11 @@ import { requireStepUp } from "./step-up";
  */
 
 export type OwnerContext = { session: AppSession; ip: string };
-type Options = { staff?: boolean; stepUp?: boolean };
+type Options = { stepUp?: boolean };
 
 export function ownerRoute<C = unknown>(options: Options, handler: (req: Request, ctx: C, owner: OwnerContext) => Promise<Response>) {
   return route<C>(async (req, ctx) => {
-    const session = options.staff ? await requireStaffOrOwner(req.headers) : await requireOwner(req.headers);
+    const session = await requireOwner(req.headers);
     assertSameOrigin(req);
     if (options.stepUp) await requireStepUp(session);
     return handler(req, ctx, { session, ip: clientIp(req) });

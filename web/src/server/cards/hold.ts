@@ -9,14 +9,13 @@ import { assertMove } from "./states";
 
 /**
  * On hold (plan section 2): the card accepts nothing until the owner checks it and releases it.
- * Reached by 10 wrong card codes, the sign-up limit, the 3rd rejection, cancelling the approval of the
- * 3rd sign-up, or the owner's "Hold card".
+ * Reached by the sign-up limit, the 3rd rejection, cancelling the approval of the 3rd sign-up, or the
+ * owner's "Hold card".
  */
 
 export type HeldNotice = { publicId: string; reason: string };
 
 export const HOLD_REASONS = {
-  wrongCodes: "too many wrong card codes",
   signupLimit: "sign-up limit reached",
   thirdRejection: "third sign-up rejected",
   lastApprovalCancelled: "approval of the last allowed sign-up cancelled",

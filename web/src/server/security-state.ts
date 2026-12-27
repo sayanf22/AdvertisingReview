@@ -12,15 +12,13 @@ import { limiter } from "./ratelimit";
  * LIMITS.circuits.forceSeconds, and the owner gets one email per circuit per hour.
  *
  * - sign_in: wrong user passwords (500/h)
- * - card_code: wrong card codes (200/h)
  * - signup: sign-up requests (100/h)
  */
 
-export type Circuit = "sign_in" | "card_code" | "signup";
+export type Circuit = "sign_in" | "signup";
 
 const RULES = {
   sign_in: LIMITS.signIn.globalWrongPerHour,
-  card_code: LIMITS.cardCode.globalWrongPerHour,
   signup: LIMITS.signup.globalPerHour,
 } as const;
 

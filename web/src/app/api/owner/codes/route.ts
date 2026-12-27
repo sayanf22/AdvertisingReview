@@ -8,8 +8,9 @@ import { readQuery } from "@/server/owner/respond";
  * GET /api/owner/codes?status=&group=&q=&batch=&limit=&offset=
  * → {codes: OwnerCodeRow[], total, counts: {all, generated, in_stock, ...}}
  * `group` is "active" or "inactive" (every other state);
- * `q` matches the QR id (any form), the batch number (B-0001), the batch name, business or person name;
- * `batch` (uuid) limits the list and the counts to one batch. Never returns a card code. Owner only.
+ * `q` matches the QR id (any form), the batch number (B-0001), the batch name, the business or person
+ * name, the email or the phone number of the account or of a waiting sign-up;
+ * `batch` (uuid) limits the list and the counts to one batch. Owner only.
  */
 
 const query = z.strictObject({

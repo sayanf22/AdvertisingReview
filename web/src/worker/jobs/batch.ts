@@ -14,9 +14,9 @@ import {
 import { log } from "@/server/log";
 
 /**
- * Card jobs (D3, D24): batch generation (CPU-heavy PDF builds stay out of request
- * handling), and the hourly clean-ups. Job data holds ids only; card codes exist only in memory here
- * and in the sealed print file.
+ * Card jobs (D3): batch generation (up to 5,000 card rows per batch), and the hourly clean-ups of
+ * print files and claim tickets left from before FEAT-0 (cards have no card code any more). Job data
+ * holds ids only.
  */
 
 const batchJob = z.strictObject({ batchId: z.uuid() });

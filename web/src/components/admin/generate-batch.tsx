@@ -32,10 +32,9 @@ export function GenerateBatchButton({ onCreate }: { onCreate: (name: string, cou
 }
 
 /**
- * POST /api/owner/batches starts a background job that creates the ids and card codes (only HMACs are
- * stored) and builds the one-time print file; this dialog polls the batch until it is ready, then offers
- * the download. Generating asks for the authenticator code once (step-up, valid 10 minutes), which also
- * covers the download straight after.
+ * POST /api/owner/batches starts a background job that creates the card ids; this dialog polls the
+ * batch until it is ready, then offers the print file (card fronts, built on request, nothing secret).
+ * Generating asks for the authenticator code once (step-up); the download needs no code.
  */
 function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, count: number) => Promise<Created> }) {
   const id = useId();
@@ -117,7 +116,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
     }
   };
 
-  /** The only time card codes leave the server. Once; then the file is deleted. */
+  /** The card fronts for the printer. It can be downloaded again from the batch page. */
   const download = async () => {
     if (!batch || busy) return;
     setBusy(true);
@@ -186,7 +185,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
               </div>
             </Field>
             <p className="rounded-2xl bg-mist px-4 py-3 text-sm text-graphite">
-              Each card gets its own secret card code. You&apos;ll be asked for the code from your authenticator app once, then you can download the print file.
+              You&apos;ll be asked for the code from your authenticator app once. Then download the print file and send it to your printer.
             </p>
             {error && (
               <p className="text-sm font-semibold" role="alert">
@@ -249,7 +248,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
             </div>
             {saved ? (
               <p className="mt-6 flex items-center gap-2 rounded-2xl bg-mist px-4 py-3 text-sm font-semibold" role="status">
-                <Check className="size-4 shrink-0" strokeWidth={3} /> Print file downloaded. Send it straight to your printer, then delete your copy.
+                <Check className="size-4 shrink-0" strokeWidth={3} /> Print file downloaded. Send it to your printer. You can download it again from the batch page.
               </p>
             ) : (
               <>
@@ -261,7 +260,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
                 >
                   {busy ? <LoaderCircle className="size-5 animate-spin" /> : <Printer className="size-5" />} Download print file
                 </button>
-                <p className="mt-2 text-center text-xs font-medium text-slate">It has every card&apos;s secret code and downloads only once.</p>
+                <p className="mt-2 text-center text-xs font-medium text-slate">The front of every card, ready for the printer.</p>
               </>
             )}
             {error && (

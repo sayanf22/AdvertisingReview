@@ -1,4 +1,5 @@
-import { and, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, like, or, sql, type SQL } from "drizzle-orm";
+import { displayName } from "@/lib/codes";
 import { audit } from "../audit";
 import { deviceLabel } from "../auth/device";
 import { batchCode } from "../cards/codes";
@@ -14,6 +15,7 @@ import { sendEmailLater } from "../email/queue";
 import { LIMITS } from "../limits";
 import { limiter } from "../ratelimit";
 import { uniqueSlug } from "../profiles/slug";
+import { likeEscape, phonePattern } from "./search";
 
 /**
  * Owner decisions on sign-ups and accounts (plan section 4 step 4, section 6). Every action runs in one
@@ -63,22 +65,21 @@ export type OwnerUserRow = {
   createdAt: Date;
   approvedAt: Date | null;
   activatedAt: Date | null;
+  /** Business name, or the person's name for a personal page (or when no business name was given). */
+  displayName: string;
   card: {
     publicId: string;
     status: string;
     batch: { id: string; code: string; name: string };
-    soldAt: Date | null;
-    soldBy: string | null;
     signupsUsed: number;
     signupLimit: number;
   } | null;
+  /** The sign-up request the owner checks before approving: who sent it, from what, and when. */
   signup: {
     claimId: string;
     status: string;
     createdAt: Date;
-    cardCodeChecked: true;
     device: string;
-    secondsSinceSale: number | null;
   } | null;
   /** "Approval code emailed, not entered yet". */
   awaitingCode: boolean;
@@ -87,8 +88,6 @@ export type OwnerUserRow = {
   emailProblem: "bounce" | "complaint" | "manual" | null;
 };
 
-const likeEscape = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-
 export async function listUsers(opts: { status?: UserStatus; q?: string; limit: number; offset: number }) {
   return withOwner(async (tx) => {
     const filters: SQL[] = [eq(users.role, "user")];
@@ -96,7 +95,10 @@ export async function listUsers(opts: { status?: UserStatus; q?: string; limit: 
     const needle = opts.q?.trim();
     if (needle) {
       const pattern = likeEscape(needle);
-      filters.push(or(ilike(users.email, pattern), ilike(users.name, pattern), ilike(users.businessName, pattern))!);
+      const phone = phonePattern(needle);
+      filters.push(
+        or(ilike(users.email, pattern), ilike(users.name, pattern), ilike(users.businessName, pattern), ...(phone ? [like(users.phone, phone)] : []))!,
+      );
     }
     const where = and(...filters);
     const [rows, [total], countRows] = await Promise.all([
@@ -131,11 +133,8 @@ async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): Promise
   const claimCards = claimCardIds.length ? await tx.select().from(qrCodes).where(inArray(qrCodes.id, claimCardIds)) : [];
   const cards = [...bound, ...claimCards];
   const batchRows = cards.length ? await tx.select().from(batches).where(inArray(batches.id, [...new Set(cards.map((c) => c.batchId))])) : [];
-  const sellerIds = [...new Set(cards.map((c) => c.soldBy).filter((s): s is string => !!s))];
-  const sellers = sellerIds.length ? await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, sellerIds)) : [];
 
   const batchOf = new Map(batchRows.map((b) => [b.id, b]));
-  const sellerOf = new Map(sellers.map((s) => [s.id, s.name]));
   const codeOf = new Map(codeRows.map((c) => [c.userId, c]));
   const slugOf = new Map(profileRows.map((p) => [p.userId, p.slug]));
 
@@ -159,28 +158,18 @@ async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): Promise
       createdAt: u.createdAt,
       approvedAt: u.approvedAt,
       activatedAt: u.activatedAt,
+      displayName: displayName(u),
       card:
         card && batch
           ? {
               publicId: card.publicId,
-              status: card.status,
+              status: card.status === "sold" ? "in_stock" : card.status,
               batch: { id: batch.id, code: batchCode(batch.seq), name: batch.name },
-              soldAt: card.soldAt,
-              soldBy: card.soldBy ? (sellerOf.get(card.soldBy) ?? null) : null,
               signupsUsed: card.signupsUsed,
               signupLimit: LIMITS.signup.perCard,
             }
           : null,
-      signup: claim
-        ? {
-            claimId: claim.id,
-            status: claim.status,
-            createdAt: claim.createdAt,
-            cardCodeChecked: true,
-            device: deviceLabel(claim.userAgent),
-            secondsSinceSale: card?.soldAt ? Math.max(0, Math.round((claim.createdAt.getTime() - card.soldAt.getTime()) / 1000)) : null,
-          }
-        : null,
+      signup: claim ? { claimId: claim.id, status: claim.status, createdAt: claim.createdAt, device: deviceLabel(claim.userAgent) } : null,
       awaitingCode,
       approvalCode: awaitingCode && code ? { sentAt: code.sentAt, expiresAt: code.expiresAt, tries: code.tries } : null,
       emailProblem: problemOf.get(u.email.toLowerCase()) ?? null,
@@ -290,23 +279,23 @@ export async function resendApprovalCode(actor: Actor, userId: string): Promise<
 export type CardResult = Fail | { kind: "ok"; card: { publicId: string; status: string } };
 
 /**
- * Reject (plan section 4): the pending user, its credential and claim are deleted, so the buyer can sign
- * up again from the card; the card goes back to Sold, or On hold when this was its last allowed sign-up.
+ * Reject (plan section 4): the pending user, its credential and claim are deleted, so whoever has the
+ * card can sign up again; the card goes back In stock, or On hold when this was its last allowed sign-up.
  */
 export function rejectUser(actor: Actor, userId: string): Promise<CardResult> {
   return withOwner(async (tx): Promise<CardResult> => {
     const locked = await lockPendingSignup(tx, userId);
     if ("fail" in locked) return locked.fail!;
     const { user, card } = locked;
-    let status: "sold" | "held";
+    let status: "in_stock" | "held";
     if (signupLimitReached(card)) {
       await holdCard(tx, card, HOLD_REASONS.thirdRejection, { actorId: actor.ownerId, ip: actor.ip });
       await tx.update(qrCodes).set({ claimId: null }).where(eq(qrCodes.id, card.id));
       status = "held";
     } else {
-      assertMove(card.status, "sold");
-      await tx.update(qrCodes).set({ status: "sold", claimId: null }).where(eq(qrCodes.id, card.id));
-      status = "sold";
+      assertMove(card.status, "in_stock");
+      await tx.update(qrCodes).set({ status: "in_stock", claimId: null }).where(eq(qrCodes.id, card.id));
+      status = "in_stock";
     }
     // Cascades to the claim, the credential, sessions and any approval code.
     await tx.delete(users).where(eq(users.id, user.id));
@@ -320,8 +309,8 @@ export function rejectUser(actor: Actor, userId: string): Promise<CardResult> {
  * mistyped email (the code goes to the wrong inbox) or a password forgotten before the first sign-in
  * (reset links work only for activated accounts). The account is deleted like a rejected sign-up
  * (claim, credential, sessions, approval code and pending verification cascade; the empty page row is
- * deleted first), so the emailed code stops working and the email is free again. The card goes back to
- * Sold for its buyer, or On hold when this was its last allowed sign-up.
+ * deleted first), so the emailed code stops working and the email is free again. The card goes back
+ * In stock, or On hold when this was its last allowed sign-up.
  */
 export function cancelApproval(actor: Actor, userId: string): Promise<CardResult> {
   return withOwner(async (tx): Promise<CardResult> => {
@@ -338,15 +327,15 @@ export function cancelApproval(actor: Actor, userId: string): Promise<CardResult
     if (!claim || !card || card.status !== "approved" || card.claimId !== claim.id || card.accountId) {
       return { kind: "state", error: TEXT.cardChanged };
     }
-    let status: "sold" | "held";
+    let status: "in_stock" | "held";
     if (signupLimitReached(card)) {
       await holdCard(tx, card, HOLD_REASONS.lastApprovalCancelled, { actorId: actor.ownerId, ip: actor.ip });
       await tx.update(qrCodes).set({ claimId: null }).where(eq(qrCodes.id, card.id));
       status = "held";
     } else {
-      assertMove(card.status, "sold");
-      await tx.update(qrCodes).set({ status: "sold", claimId: null }).where(eq(qrCodes.id, card.id));
-      status = "sold";
+      assertMove(card.status, "in_stock");
+      await tx.update(qrCodes).set({ status: "in_stock", claimId: null }).where(eq(qrCodes.id, card.id));
+      status = "in_stock";
     }
     // Approval created the page row; nothing can be on it before the first sign-in.
     await tx.delete(profiles).where(eq(profiles.userId, user.id));

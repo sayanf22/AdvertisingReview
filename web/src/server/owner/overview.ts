@@ -1,10 +1,12 @@
-import { and, asc, count, desc, eq, ilike, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
 import type { Profile } from "@/lib/types";
 import { listBatches } from "../cards/batches";
+import { foldLegacySold } from "../cards/states";
 import { withOwner } from "../db/context";
 import { auditLog, profiles, qrCodes, users } from "../db/schema";
 import { emailPauseInfo } from "../email/quota";
 import { CARD_STATUSES } from "./codes";
+import { likeEscape, phonePattern } from "./search";
 
 /** Read-only owner screens: Overview, Businesses, the audit log. */
 
@@ -25,6 +27,7 @@ export async function overview() {
       ]);
       const counts = Object.fromEntries(CARD_STATUSES.map((s) => [s, 0])) as Record<(typeof CARD_STATUSES)[number], number>;
       for (const r of byStatus) counts[r.status] = Number(r.n);
+      foldLegacySold(counts);
       return { counts, pendingSignups: Number(pendingCount?.n ?? 0), pending };
     }),
     listBatches(RECENT),
@@ -39,16 +42,28 @@ export async function overview() {
   };
 }
 
-const likeEscape = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-
-/** Shopkeepers with a published page (owner view of the published version, never the draft). */
+/**
+ * Shopkeepers with a published page (owner view of the published version, never the draft).
+ * `q` matches the page name or category, the account's email (its main ID), name, business name or
+ * phone number.
+ */
 export async function businesses(opts: { q?: string; limit: number; offset: number }) {
   return withOwner(async (tx) => {
     const filters: SQL[] = [isNotNull(profiles.published)];
     const needle = opts.q?.trim();
     if (needle) {
       const pattern = likeEscape(needle);
-      filters.push(or(ilike(sql`${profiles.published}->>'name'`, pattern), ilike(sql`${profiles.published}->>'category'`, pattern))!);
+      const phone = phonePattern(needle);
+      filters.push(
+        or(
+          ilike(sql`${profiles.published}->>'name'`, pattern),
+          ilike(sql`${profiles.published}->>'category'`, pattern),
+          ilike(users.email, pattern),
+          ilike(users.name, pattern),
+          ilike(users.businessName, pattern),
+          ...(phone ? [like(users.phone, phone)] : []),
+        )!,
+      );
     }
     const rows = await tx
       .select({

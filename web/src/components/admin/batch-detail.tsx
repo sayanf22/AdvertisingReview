@@ -15,10 +15,10 @@ import { CardBoard, ViewToggle, type CardView } from "./card-board";
 import { isStepUpCancelled, useStepUp } from "./step-up";
 
 /**
- * One batch. Card codes are never on this screen or in any console answer: they exist only in the
- * one-time print file (ZIP with the PDF and CSV), downloadable once within 24 hours, then deleted on
- * the server. The page walks the owner through the three steps from a new batch to cards on the shelf:
- * download the print file, print the cards, mark the batch in stock. Only In stock cards can be sold.
+ * One batch. The page walks the owner through the three steps from a new batch to cards on the shelf:
+ * download the print file (the card fronts and a list of links; nothing secret, so it can be
+ * downloaded again), print the cards, mark the batch in stock. Only In stock cards can be set up, and
+ * every sign-up request waits for the owner's approval.
  */
 export function BatchDetail({ id }: { id: string }) {
   const withStepUp = useStepUp();
@@ -65,14 +65,14 @@ export function BatchDetail({ id }: { id: string }) {
     }
   };
 
-  /** Public list for the shop: ids and links, no card codes. */
+  /** List for the shop: ids, links and statuses. */
   const exportList = () =>
     run("export", async () => {
       const file = await exportBatch(batch.id);
       saveBlob(file.blob, file.filename);
     });
 
-  /** The only time card codes leave the server. Once; then the file is deleted. */
+  /** The card fronts for the printer, built on request. */
   const printFile = () =>
     run("print", async () => {
       const file = await downloadPrintFile(batch.id);
@@ -96,7 +96,7 @@ export function BatchDetail({ id }: { id: string }) {
         <ArrowLeft className="size-4" /> Batches
       </Link>
       <PageHead title={batch.name} line={`${batch.code} · ${formatDate(batch.createdAt)} · ${batch.size} cards`}>
-        <Button variant="secondary" onClick={() => void exportList()} disabled={busy !== null} title="A list of card IDs and links, without the secret codes">
+        <Button variant="secondary" onClick={() => void exportList()} disabled={busy !== null} title="A list of card IDs, links and statuses">
           {busy === "export" ? <LoaderCircle className="size-4 animate-spin" /> : <Download className="size-4" />} Export list
         </Button>
       </PageHead>
@@ -112,8 +112,8 @@ export function BatchDetail({ id }: { id: string }) {
       <div className="no-print mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(
           [
-            ["In stock", counts("in_stock")],
-            ["Sold", counts("sold")],
+            ["Not in stock yet", counts("generated")],
+            ["In stock", counts("in_stock") + counts("sold")],
             ["Waiting approval", counts("claim_pending") + counts("approved")],
             ["Active", counts("active")],
           ] as const
@@ -146,21 +146,22 @@ function Steps({ batch, busy, waiting, onPrint, onStock }: { batch: BatchSummary
   const generating = batch.status === "generating" || file === "generating";
   const downloaded = file === "downloaded";
   const stocked = downloaded && waiting === 0;
-  const lost = file === "expired" || file === "failed";
+  const lost = file === "failed";
   const at = stocked ? 3 : downloaded ? 2 : 0;
 
   const steps = [
     {
       title: "Download the print file",
       line: lost
-        ? "It wasn't downloaded within 24 hours, so it's gone. These cards can never be set up. Make a new batch."
+        ? "This batch couldn't be made. Make a new batch."
         : downloaded
-          ? "Downloaded. It has every card's secret code, so delete your copy once the cards are printed."
-          : "One file with every card and its secret code. It downloads only once, so send it straight to your printer.",
+          ? "Downloaded. You can download it again at any time."
+          : "One file with the front of every card, plus a list of the card links. Send it to your printer.",
       action:
-        file === "ready" ? (
-          <Button onClick={onPrint} disabled={busy !== null}>
-            {busy === "print" ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />} Download print file
+        file === "ready" || file === "downloaded" ? (
+          <Button variant={downloaded ? "secondary" : undefined} onClick={onPrint} disabled={busy !== null}>
+            {busy === "print" ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}{" "}
+            {downloaded ? "Download again" : "Download print file"}
           </Button>
         ) : generating ? (
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate">
@@ -170,14 +171,14 @@ function Steps({ batch, busy, waiting, onPrint, onStock }: { batch: BatchSummary
     },
     {
       title: "Print the cards",
-      line: "The printer puts the QR on the front and the secret code under a scratch-off panel on the back.",
+      line: "The printer puts the QR and the card ID on the front. If you add NFC, write each card's NFC link from the list and lock the tag.",
       action: null,
     },
     {
       title: "Mark as in stock",
       line: stocked
-        ? "Done. These cards are on the shelf and can be sold."
-        : "When the printed cards arrive, mark them in stock. Only cards in stock can be sold and set up.",
+        ? "Done. These cards are on the shelf. Whoever has one can scan it and send you a sign-up request."
+        : "When the printed cards arrive, mark them in stock. Only cards in stock can be set up, and you approve every request.",
       action:
         downloaded && !stocked ? (
           <Button onClick={onStock} disabled={busy !== null}>

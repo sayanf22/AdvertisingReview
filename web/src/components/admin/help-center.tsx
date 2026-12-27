@@ -9,7 +9,7 @@ import { activateGuide, dashboardGuide, ownerLoginGuide } from "@/lib/guide/owne
 import { PageHead } from "./admin-shell";
 
 export const HELP_TABS = [
-  { id: "dashboard", label: "Use the dashboard", line: "Make cards, sell them, approve shops and switch cards off", steps: dashboardGuide },
+  { id: "dashboard", label: "Use the dashboard", line: "Make cards, approve sign-ups and switch cards off", steps: dashboardGuide },
   { id: "activate", label: "Activate a card", line: "Your screen and the customer's phone, in order", steps: activateGuide },
   { id: "login", label: "Sign in", line: "Password, authenticator code, backup code or passkey", steps: ownerLoginGuide },
   { id: "customer", label: "What the customer sees", line: "Scan, sign up, build and publish their page", steps: customerGuide },

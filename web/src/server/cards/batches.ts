@@ -5,44 +5,43 @@ import { config } from "../config";
 import { withOwner, withSystem, type Tx } from "../db/context";
 import { isUniqueViolation } from "../db/errors";
 import { batches, claimTickets, printFiles, qrCodes } from "../db/schema";
+import { LIMITS } from "../limits";
 import { log } from "../log";
-import { batchCode, cardCodeHmac, newCardCode, newPublicId } from "./codes";
+import { limiter } from "../ratelimit";
+import { batchCode, newPublicId } from "./codes";
 import { toCsv } from "./csv";
 import { BATCH_GENERATE, sendBatchJob } from "./jobs";
-import { buildPrintFile, openPrintFile, printFileNames, sealPrintFile, type PrintCard } from "./print-file";
-import type { CardStatus } from "./states";
+import { buildPrintFile, printFileNames } from "./print-file";
+import { foldLegacySold, type CardStatus } from "./states";
 
 /**
- * Batches and the one-time print file (plan section 7, D24).
+ * Batches and the print file (plan section 7; FEAT-0).
  *
- *   owner creates a batch → worker `batch.generate`: random public ids + card codes, HMACs into
- *   qr_codes (status `generated`), the sealed print file into print_files, all in one transaction →
- *   owner downloads the print file once within 24 h (step-up) → the row is deleted and the cards
- *   become `in_stock` → only HMACs remain.
+ *   owner creates a batch (step-up) → worker `batch.generate`: random public ids into qr_codes
+ *   (status `generated`), in one transaction → owner downloads the print file and prints the cards →
+ *   owner marks the batch in stock → anyone holding one of those cards can send a sign-up request.
  *
- * A print file that was lost or not downloaded in time can't be re-made: the owner creates a new batch.
+ * Cards have no card code, so the print file holds nothing secret: it is built on request from the
+ * batch's ids, never stored, and can be downloaded again (owner session, rate limited, audited).
  */
 
 export const BATCH_MAX = 5000;
-export const PRINT_FILE_HOURS = 24;
 const PREVIEW_LIST = 3;
 const PREVIEW_DETAIL = 8;
 const INSERT_CHUNK = 500;
-/** Statuses that get new codes when the print file is rebuilt. */
-const REISSUABLE: CardStatus[] = ["generated", "in_stock"];
 
 export { batchCode };
 
-export type PrintFileState = "generating" | "ready" | "downloaded" | "expired" | "failed";
+/** `ready`: not downloaded yet; `downloaded`: downloaded at least once (it can be downloaded again). */
+export type PrintFileState = "generating" | "ready" | "downloaded" | "failed";
 export type StatusCounts = Partial<Record<CardStatus, number>>;
 
 type BatchRow = typeof batches.$inferSelect;
 
-function printFileState(batch: Pick<BatchRow, "status" | "printFileDownloadedAt">, file: { expiresAt: Date } | undefined): PrintFileState {
+function printFileState(batch: Pick<BatchRow, "status" | "printFileDownloadedAt">): PrintFileState {
   if (batch.status === "generating") return "generating";
   if (batch.status === "failed") return "failed";
-  if (file && file.expiresAt.getTime() > Date.now()) return "ready";
-  return batch.printFileDownloadedAt ? "downloaded" : "expired";
+  return batch.printFileDownloadedAt ? "downloaded" : "ready";
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -62,6 +61,7 @@ async function countsByBatch(tx: Tx, batchIds: string[]): Promise<Map<string, St
     counts[r.status] = Number(r.n);
     out.set(r.batchId, counts);
   }
+  for (const counts of out.values()) foldLegacySold(counts);
   return out;
 }
 
@@ -84,34 +84,25 @@ export type BatchSummary = {
   size: number;
   status: BatchRow["status"];
   createdAt: Date;
-  printFile: { state: PrintFileState; expiresAt: Date | null; downloadedAt: Date | null };
+  printFile: { state: PrintFileState; downloadedAt: Date | null };
   counts: StatusCounts;
   preview: string[];
 };
 
 async function summaries(tx: Tx, rows: BatchRow[], previewCount: number): Promise<BatchSummary[]> {
   const ids = rows.map((b) => b.id);
-  const [counts, files] = await Promise.all([
-    countsByBatch(tx, ids),
-    ids.length ? tx.select({ batchId: printFiles.batchId, expiresAt: printFiles.expiresAt }).from(printFiles).where(inArray(printFiles.batchId, ids)) : [],
-  ]);
-  const preview = await previewIds(tx, ids, previewCount);
-  const fileOf = new Map(files.map((f) => [f.batchId, f]));
-  return rows.map((b) => {
-    const file = fileOf.get(b.id);
-    const state = printFileState(b, file);
-    return {
-      id: b.id,
-      code: batchCode(b.seq),
-      name: b.name,
-      size: b.size,
-      status: b.status,
-      createdAt: b.createdAt,
-      printFile: { state, expiresAt: state === "ready" ? file!.expiresAt : null, downloadedAt: b.printFileDownloadedAt },
-      counts: counts.get(b.id) ?? {},
-      preview: preview.get(b.id) ?? [],
-    };
-  });
+  const [counts, preview] = await Promise.all([countsByBatch(tx, ids), previewIds(tx, ids, previewCount)]);
+  return rows.map((b) => ({
+    id: b.id,
+    code: batchCode(b.seq),
+    name: b.name,
+    size: b.size,
+    status: b.status,
+    createdAt: b.createdAt,
+    printFile: { state: printFileState(b), downloadedAt: b.printFileDownloadedAt },
+    counts: counts.get(b.id) ?? {},
+    preview: preview.get(b.id) ?? [],
+  }));
 }
 
 /** Newest first; `limit` for the Overview's recent batches. */
@@ -156,15 +147,16 @@ async function queueOrFail(batchId: string) {
   }
 }
 
-export type TakeResult =
-  | { kind: "ok"; zip: Buffer; filename: string }
+export type PrintResult =
+  | { kind: "ok"; zip: Uint8Array; filename: string }
   | { kind: "not_found" }
   | { kind: "generating" }
-  | { kind: "gone"; state: PrintFileState };
+  | { kind: "failed" }
+  | { kind: "limited"; retryAfter: number };
 
 /**
- * The printed cards have arrived: the batch's waiting (`generated`) cards go In stock. Only after the
- * print file was downloaded (the codes exist only on the printed cards). Audited.
+ * The printed cards have arrived: the batch's waiting (`generated`) cards go In stock, ready to be
+ * set up. Only after the print file was downloaded at least once. Audited.
  */
 export function stockBatch(actor: Actor, batchId: string): Promise<{ kind: "ok"; cards: number } | { kind: "not_found" } | { kind: "state"; error: string }> {
   return withOwner(async (tx) => {
@@ -183,27 +175,31 @@ export function stockBatch(actor: Actor, batchId: string): Promise<{ kind: "ok";
 }
 
 /**
- * The single download: decrypts, deletes the stored file and audits it, in one transaction. A second
- * call finds nothing. The cards stay waiting until the owner marks the printed batch in stock.
+ * The print file for every card of the batch (ids and links only, nothing secret), built now. The
+ * first download is recorded (the batch can then go in stock); every download is audited. Limited
+ * per owner, because a 5,000-card PDF takes a few seconds of CPU.
  */
-export function takePrintFile(actor: Actor, batchId: string): Promise<TakeResult> {
-  return withOwner(async (tx): Promise<TakeResult> => {
-    const [batch] = await tx.select().from(batches).where(eq(batches.id, batchId)).for("update");
-    if (!batch) return { kind: "not_found" };
-    if (batch.status === "generating") return { kind: "generating" };
-    const [file] = await tx.select().from(printFiles).where(eq(printFiles.batchId, batchId)).for("update");
-    if (!file || file.expiresAt.getTime() <= Date.now()) return { kind: "gone", state: printFileState(batch, undefined) };
+export async function printBatch(actor: Actor, batchId: string): Promise<PrintResult> {
+  const [batch] = await withOwner((tx) => tx.select().from(batches).where(eq(batches.id, batchId)));
+  if (!batch) return { kind: "not_found" };
+  if (batch.status === "generating") return { kind: "generating" };
+  if (batch.status === "failed") return { kind: "failed" };
+  const allowed = await limiter("print_file_owner_1h", LIMITS.printFile.perOwnerHour).consume(actor.ownerId);
+  if (!allowed.allowed) return { kind: "limited", retryAfter: allowed.retryAfter };
 
-    // Decrypt before deleting: a bad key fails the request and keeps the file.
-    const zip = openPrintFile(batch.id, file.cardCodeVersion, file.ciphertext);
-    await tx.delete(printFiles).where(eq(printFiles.id, file.id));
-    await tx.update(batches).set({ printFileDownloadedAt: sql`now()` }).where(eq(batches.id, batchId));
-    await audit(tx, { actorId: actor.ownerId, action: "batch.print_file", target: `batch:${batchId}`, ip: actor.ip });
-    return { kind: "ok", zip, filename: printFileNames({ code: batchCode(batch.seq) }).zip };
+  const cards = await withOwner((tx) => tx.select({ publicId: qrCodes.publicId }).from(qrCodes).where(eq(qrCodes.batchId, batchId)).orderBy(asc(qrCodes.publicId)));
+  const zip = await buildPrintFile({ id: batch.id, code: batchCode(batch.seq), name: batch.name }, cards, config().APP_URL);
+  await withOwner(async (tx) => {
+    await tx
+      .update(batches)
+      .set({ printFileDownloadedAt: sql`coalesce(${batches.printFileDownloadedAt}, now())` })
+      .where(eq(batches.id, batchId));
+    await audit(tx, { actorId: actor.ownerId, action: "batch.print_file", target: `batch:${batchId}`, ip: actor.ip, meta: { cards: cards.length } });
   });
+  return { kind: "ok", zip, filename: printFileNames({ code: batchCode(batch.seq) }).zip };
 }
 
-/** The shop's list: Printed ID, QR link, NFC link, status. Never any card code. */
+/** The shop's list: Printed ID, QR link, NFC link, status. */
 export function exportBatch(actor: Actor, batchId: string): Promise<{ filename: string; csv: string } | null> {
   return withOwner(async (tx) => {
     const [batch] = await tx.select().from(batches).where(eq(batches.id, batchId));
@@ -216,7 +212,8 @@ export function exportBatch(actor: Actor, batchId: string): Promise<{ filename: 
     const origin = new URL(config().APP_URL).origin;
     const csv = toCsv([
       ["Printed ID", "QR link", "NFC link", "Status"],
-      ...cards.map((c) => [formatId(c.publicId), `${origin}/q/${c.publicId}`, `${origin}/t/${c.publicId}`, c.status]),
+      // `sold` is legacy and means in stock.
+      ...cards.map((c) => [formatId(c.publicId), `${origin}/q/${c.publicId}`, `${origin}/t/${c.publicId}`, c.status === "sold" ? "in_stock" : c.status]),
     ]);
     await audit(tx, { actorId: actor.ownerId, action: "batch.export", target: `batch:${batchId}`, ip: actor.ip, meta: { cards: cards.length } });
     return { filename: `${batchCode(batch.seq)}-codes.csv`, csv };
@@ -260,45 +257,31 @@ async function freshPublicIds(size: number): Promise<string[]> {
   return [...ids];
 }
 
-const expiry = () => new Date(Date.now() + PRINT_FILE_HOURS * 3600_000);
-
 export type JobOutcome = "done" | "skipped";
 
 /** Worker `batch.generate`. Safe to retry: nothing is stored unless the whole batch is. */
 export async function generateBatch(batchId: string): Promise<JobOutcome> {
   const [batch] = await withSystem((tx) => tx.select().from(batches).where(eq(batches.id, batchId)));
   if (!batch || batch.status !== "generating") return "skipped";
-  const [existing] = await withSystem((tx) => tx.select({ n: count() }).from(qrCodes).where(eq(qrCodes.batchId, batchId)));
-  if (Number(existing?.n ?? 0) > 0) return rebuildPrintFile(batchId);
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     const ids = await freshPublicIds(batch.size);
-    const cards: PrintCard[] = ids.map((publicId) => ({ publicId, code: newCardCode() }));
-    const started = Date.now();
-    const zip = await buildPrintFile({ id: batch.id, code: batchCode(batch.seq), name: batch.name }, cards, config().APP_URL);
-    const sealed = sealPrintFile(batch.id, 1, zip);
-    const buildMs = Date.now() - started;
     try {
       const stored = await withSystem(async (tx) => {
         const [locked] = await tx.select({ status: batches.status }).from(batches).where(eq(batches.id, batchId)).for("update");
         if (locked?.status !== "generating") return false;
-        for (let i = 0; i < cards.length; i += INSERT_CHUNK) {
-          await tx.insert(qrCodes).values(
-            cards.slice(i, i + INSERT_CHUNK).map((c) => ({
-              publicId: c.publicId,
-              batchId,
-              status: "generated" as const,
-              cardCodeHmac: cardCodeHmac(c.publicId, c.code),
-              cardCodeVersion: 1,
-            })),
-          );
+        // A retry after an attempt that stored the cards but not the status: just finish it.
+        const [existing] = await tx.select({ n: count() }).from(qrCodes).where(eq(qrCodes.batchId, batchId));
+        if (Number(existing?.n ?? 0) === 0) {
+          for (let i = 0; i < ids.length; i += INSERT_CHUNK) {
+            await tx.insert(qrCodes).values(ids.slice(i, i + INSERT_CHUNK).map((publicId) => ({ publicId, batchId, status: "generated" as const })));
+          }
         }
-        await tx.insert(printFiles).values({ batchId, ciphertext: sealed, cardCodeVersion: 1, expiresAt: expiry() });
         await tx.update(batches).set({ status: "ready" }).where(eq(batches.id, batchId));
-        await audit(tx, { actorId: null, action: "batch.generated", target: `batch:${batchId}`, meta: { cards: cards.length, bytes: sealed.length, buildMs } });
+        await audit(tx, { actorId: null, action: "batch.generated", target: `batch:${batchId}`, meta: { cards: ids.length } });
         return true;
       });
-      log.info("batch generated", { batchId, cards: cards.length, bytes: sealed.length, buildMs });
+      log.info("batch generated", { batchId, cards: ids.length });
       return stored ? "done" : "skipped";
     } catch (error) {
       if (isUniqueViolation(error, "qr_codes_public_id_unique") && attempt < 3) continue;
@@ -308,64 +291,7 @@ export async function generateBatch(batchId: string): Promise<JobOutcome> {
   throw new Error("batch.generate: no free public ids");
 }
 
-/**
- * A `batch.generate` retry after its cards already exist: the plain codes are gone with the failed
- * attempt, so unsold cards get new ones (card_code_version + 1) and a new print file.
- */
-async function rebuildPrintFile(batchId: string): Promise<JobOutcome> {
-  const [batch] = await withSystem((tx) => tx.select().from(batches).where(eq(batches.id, batchId)));
-  if (!batch || batch.status !== "generating") return "skipped";
-  const current = await withSystem((tx) =>
-    tx
-      .select({ id: qrCodes.id, publicId: qrCodes.publicId, version: qrCodes.cardCodeVersion })
-      .from(qrCodes)
-      .where(and(eq(qrCodes.batchId, batchId), inArray(qrCodes.status, REISSUABLE)))
-      .orderBy(asc(qrCodes.publicId)),
-  );
-  if (current.length === 0) {
-    await withSystem((tx) => tx.update(batches).set({ status: "ready" }).where(and(eq(batches.id, batchId), eq(batches.status, "generating"))));
-    return "done";
-  }
-  const cards = current.map((c) => ({ ...c, code: newCardCode() }));
-  const version = Math.max(...current.map((c) => c.version)) + 1;
-  const started = Date.now();
-  const zip = await buildPrintFile({ id: batch.id, code: batchCode(batch.seq), name: batch.name }, cards, config().APP_URL);
-  const sealed = sealPrintFile(batch.id, version, zip);
-  const buildMs = Date.now() - started;
-
-  const stored = await withSystem(async (tx) => {
-    const [locked] = await tx.select({ status: batches.status }).from(batches).where(eq(batches.id, batchId)).for("update");
-    if (locked?.status !== "generating") return false;
-    let changed = 0;
-    for (let i = 0; i < cards.length; i += INSERT_CHUNK) {
-      const chunk = cards.slice(i, i + INSERT_CHUNK);
-      const values = sql.join(
-        chunk.map((c) => sql`(${c.id}::uuid, ${cardCodeHmac(c.publicId, c.code)}::bytea, ${c.version}::int)`),
-        sql`, `,
-      );
-      const res = await tx.execute(sql`
-        update qr_codes q set card_code_hmac = v.h, card_code_version = v.ver + 1, updated_at = now()
-        from (values ${values}) as v(id, h, ver)
-        where q.id = v.id and q.card_code_version = v.ver
-          and q.status in ('generated', 'in_stock')`);
-      changed += res.rowCount ?? 0;
-    }
-    // A card sold while the file was being built keeps its printed code: start again.
-    if (changed !== cards.length) throw new Error("batch.generate: cards changed while building, retrying");
-    await tx.delete(claimTickets).where(inArray(claimTickets.qrId, cards.map((c) => c.id)));
-    await tx
-      .insert(printFiles)
-      .values({ batchId, ciphertext: sealed, cardCodeVersion: version, expiresAt: expiry() })
-      .onConflictDoUpdate({ target: printFiles.batchId, set: { ciphertext: sealed, cardCodeVersion: version, expiresAt: expiry(), createdAt: sql`now()` } });
-    await tx.update(batches).set({ status: "ready" }).where(eq(batches.id, batchId));
-    await audit(tx, { actorId: null, action: "batch.codes_reissued", target: `batch:${batchId}`, meta: { cards: cards.length, version, buildMs } });
-    return true;
-  });
-  log.info("batch print file rebuilt", { batchId, cards: cards.length, buildMs });
-  return stored ? "done" : "skipped";
-}
-
-/** Hourly: print files older than 24 h are deleted unread. */
+/** Hourly: stored print files from before FEAT-0 (none are made any more) are deleted after their 24 h. */
 export async function cleanupPrintFiles(): Promise<number> {
   return withSystem(async (tx) => {
     const gone = await tx.delete(printFiles).where(lte(printFiles.expiresAt, sql`now()`)).returning({ batchId: printFiles.batchId });
@@ -374,7 +300,7 @@ export async function cleanupPrintFiles(): Promise<number> {
   });
 }
 
-/** Hourly: claim tickets past their 30 minutes. */
+/** Hourly: claim tickets from before FEAT-0 (none are made any more) past their 30 minutes. */
 export async function cleanupClaimTickets(): Promise<number> {
   return withSystem(async (tx) => {
     const gone = await tx.delete(claimTickets).where(lte(claimTickets.expiresAt, sql`now()`)).returning({ qrId: claimTickets.qrId });

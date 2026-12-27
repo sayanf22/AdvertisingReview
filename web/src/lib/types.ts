@@ -118,7 +118,8 @@ export type Profile = {
 
 /**
  * QR lifecycle (see docs/qr-claim-implementation-plan.md section 2).
- * Only `sold` codes can be claimed. `active` codes are bound to one account forever.
+ * Only `in_stock` codes can be set up (`sold` is legacy and means the same). `active` codes are bound
+ * to one account forever.
  */
 export type CodeStatus = "generated" | "in_stock" | "sold" | "claim_pending" | "approved" | "active" | "held" | "suspended" | "retired";
 

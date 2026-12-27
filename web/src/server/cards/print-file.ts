@@ -3,28 +3,24 @@ import { strToU8, zipSync } from "fflate";
 import { PDFDocument, type PDFFont, PDFName, StandardFonts } from "pdf-lib";
 import QRCode from "qrcode";
 import { brand } from "@/lib/brand";
-import { formatCardCode, formatId } from "@/lib/codes";
-import { decrypt, encrypt, printFileKey } from "../crypto";
+import { formatId } from "@/lib/codes";
 import { toCsv } from "./csv";
 
 /**
- * The one-time print file (plan sections 2, 3.3, 3.4, 7; D24): a ZIP with
+ * The print file (plan sections 2, 3.3, 3.4, 7): a ZIP with
  *
- *   B-0001-cards.pdf  one page per card side at card size (CR80, 85.6 × 54 mm), front then back:
- *                     front = vector QR (error correction Q, 4-module quiet zone) + AR-XXXX-XXXX-XXXX
- *                     + domain; back = card code for the scratch-off panel + "Don't buy if the panel is
- *                     scratched" + the printed id (so fronts and backs can be matched).
- *   B-0001-codes.csv  Printed ID, QR link, NFC link, Card code.
+ *   B-0001-cards.pdf  one page per card at card size (CR80, 85.6 × 54 mm): the front, a vector QR
+ *                     (error correction Q, 4-module quiet zone) + AR-XXXX-XXXX-XXXX + domain.
+ *   B-0001-cards.csv  Printed ID, QR link, NFC link (for the NFC writer).
  *
- * This is the only place plain card codes ever exist. The ZIP is sealed with AES-256-GCM
- * (PRINT_FILE_KEY, AAD = batch id + code version) before it is stored, and deleted on download or
- * after 24 hours.
+ * Cards are normal printed cards with no secret on them (FEAT-0: no card code, no scratch panel), so
+ * the file is built on request from the batch's ids and never stored.
  *
  * QR modules are written as raw PDF rectangles (one `re` per horizontal run of dark modules) into a
  * deflated content stream: a 5,000-card batch stays a few MB and builds in seconds.
  */
 
-export type PrintCard = { publicId: string; code: string };
+export type PrintCard = { publicId: string };
 export type PrintBatch = { id: string; code: string; name: string };
 
 const MM = 72 / 25.4;
@@ -68,7 +64,7 @@ export function qrOperators(text: string, x: number, y: number, size: number): s
 type FontKey = "F1" | "F2" | "F3";
 type Fonts = Record<FontKey, PDFFont>;
 
-/** A PDF literal string. Only ASCII reaches here (ids, codes, fixed copy, the domain). */
+/** A PDF literal string. Only ASCII reaches here (ids, fixed copy, the domain). */
 const literal = (text: string) => `(${text.replace(/[^\x20-\x7e]/g, "?").replace(/([\\()])/g, "\\$1")})`;
 
 /** Raw text operators (one BT/ET block); `centre` centres the line on the card. */
@@ -102,21 +98,6 @@ function front(fonts: Fonts, card: PrintCard, links: Links, domain: string): str
   ].join("\n");
 }
 
-function back(fonts: Fonts, card: PrintCard, domain: string): string {
-  const panelW = 52 * MM;
-  const panelH = 14 * MM;
-  return [
-    text(fonts, "F2", 9, "centre", 41 * MM, "Card code"),
-    // Where the scratch-off panel goes.
-    `q ${GREY_RG} RG 0.75 w ${pt((CARD_W - panelW) / 2)} ${pt(22 * MM)} ${pt(panelW)} ${pt(panelH)} re S Q`,
-    text(fonts, "F3", 18, "centre", 26.5 * MM, formatCardCode(card.code)),
-    text(fonts, "F2", 8, "centre", 15 * MM, "Don't buy if the panel is scratched."),
-    text(fonts, "F1", 5.5, "centre", 10.5 * MM, `Set up your card after you buy it: scan the front. ${domain}`, true),
-    text(fonts, "F3", 6.5, "centre", 5 * MM, formatId(card.publicId), true),
-    "",
-  ].join("\n");
-}
-
 type Links = { qr: (id: string) => string; nfc: (id: string) => string };
 
 function linksFor(appUrl: string): Links {
@@ -127,7 +108,7 @@ function linksFor(appUrl: string): Links {
 export const printFileNames = (batch: Pick<PrintBatch, "code">) => ({
   zip: `${batch.code}-print-file.zip`,
   pdf: `${batch.code}-cards.pdf`,
-  csv: `${batch.code}-codes.csv`,
+  csv: `${batch.code}-cards.csv`,
 });
 
 /** Builds the ZIP (PDF + CSV) in memory. */
@@ -145,28 +126,14 @@ export async function buildPrintFile(batch: PrintBatch, cards: readonly PrintCar
     F2: await doc.embedFont(StandardFonts.HelveticaBold),
     F3: await doc.embedFont(StandardFonts.CourierBold),
   };
-  for (const card of cards) {
-    addPage(doc, fonts, front(fonts, card, links, domain));
-    addPage(doc, fonts, back(fonts, card, domain));
-  }
+  for (const card of cards) addPage(doc, fonts, front(fonts, card, links, domain));
   const pdf = await doc.save({ useObjectStreams: false, objectsPerTick: Infinity });
 
   const csv = toCsv([
-    ["Printed ID", "QR link", "NFC link", "Card code"],
-    ...cards.map((c) => [formatId(c.publicId), links.qr(c.publicId), links.nfc(c.publicId), formatCardCode(c.code)]),
+    ["Printed ID", "QR link", "NFC link"],
+    ...cards.map((c) => [formatId(c.publicId), links.qr(c.publicId), links.nfc(c.publicId)]),
   ]);
   const names = printFileNames(batch);
   // The PDF streams are already deflated; only the CSV is worth compressing.
   return zipSync({ [names.pdf]: [pdf, { level: 0 }], [names.csv]: [strToU8(csv), { level: 6 }] });
-}
-
-const aad = (batchId: string, version: number) => `print-file:${batchId}:${version}`;
-
-export function sealPrintFile(batchId: string, version: number, zip: Uint8Array): Buffer {
-  return encrypt(printFileKey(), zip, aad(batchId, version));
-}
-
-/** Throws when the key, the batch, the version or any byte is wrong. */
-export function openPrintFile(batchId: string, version: number, sealed: Uint8Array): Buffer {
-  return decrypt(printFileKey(), sealed, aad(batchId, version));
 }

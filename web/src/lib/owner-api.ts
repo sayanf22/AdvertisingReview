@@ -6,14 +6,15 @@ import { OWNER_BASE } from "./brand";
 import type { AccountStatus, CodeStatus, LinkKind, ProfileKind } from "./types";
 
 /**
- * Owner console calls (/api/owner/*, /api/staff/sell). Every endpoint checks the owner session on the
+ * Owner console calls (/api/owner/*). Every endpoint checks the owner session on the
  * server, answers 404 to anyone else, and asks for a fresh authenticator code (403 step_up_required)
  * before sensitive actions; wrap those in `withStepUp` from components/admin/step-up.tsx.
- * Card codes and approval codes are never in any answer.
+ * Approval codes are never in any answer. Cards have no card code (FEAT-0).
  */
 
 export type BatchRef = { id: string; code: string; name: string };
-export type PrintFileState = "generating" | "ready" | "downloaded" | "expired" | "failed";
+/** `ready`: not downloaded yet; `downloaded`: downloaded at least once (it can be downloaded again). */
+export type PrintFileState = "generating" | "ready" | "downloaded" | "failed";
 
 export type BatchSummary = {
   id: string;
@@ -23,7 +24,7 @@ export type BatchSummary = {
   size: number;
   status: "generating" | "ready" | "failed";
   createdAt: string;
-  printFile: { state: PrintFileState; expiresAt: string | null; downloadedAt: string | null };
+  printFile: { state: PrintFileState; downloadedAt: string | null };
   counts: Partial<Record<CodeStatus, number>>;
   /** A few public ids for the thumbnails. */
   preview: string[];
@@ -41,16 +42,17 @@ export type OwnerUserRow = {
   createdAt: string;
   approvedAt: string | null;
   activatedAt: string | null;
+  /** Business name, or the person's name for a personal page (or when no business name was given). */
+  displayName: string;
   card: {
     publicId: string;
     status: CodeStatus;
     batch: BatchRef;
-    soldAt: string | null;
-    soldBy: string | null;
     signupsUsed: number;
     signupLimit: number;
   } | null;
-  signup: { claimId: string; status: string; createdAt: string; cardCodeChecked: true; device: string; secondsSinceSale: number | null } | null;
+  /** The request the owner checks before approving: when it was sent and from what device. */
+  signup: { claimId: string; status: string; createdAt: string; device: string } | null;
   awaitingCode: boolean;
   approvalCode: { sentAt: string; expiresAt: string; tries: number } | null;
   /** Resend reported the address as bounced or as marking our email spam; emails to it are skipped. */
@@ -64,13 +66,12 @@ export type OwnerCodeRow = {
   status: CodeStatus;
   batch: BatchRef;
   createdAt: string;
-  soldAt: string | null;
-  lockedUntil: string | null;
-  codeFailsTotal: number;
   signupsUsed: number;
   account: { id: string; businessName: string | null; email: string } | null;
-  /** Business or person behind a set-up or waiting card; null for blank cards. */
+  /** Business, or the person for a personal page, behind a set-up or waiting card; null for blank cards. */
   title: string | null;
+  /** The account's email (or the waiting sign-up's): its main ID. Null for blank cards. */
+  email: string | null;
   slug: string | null;
 };
 
@@ -103,8 +104,6 @@ export type Business = {
   accountStatus: AccountStatus;
   card: { publicId: string; status: CodeStatus };
 };
-
-export type Sale = { publicId: string; status: CodeStatus; soldAt: string | null; batch: BatchRef };
 
 export type OwnerMe = { user: { id: string; email: string; name: string; role: string }; session: { expiresAt: string }; stepUp: { fresh: boolean; until: string | null } };
 
@@ -147,22 +146,20 @@ export const getBatch = (id: string) => owner<{ batch: BatchSummary }>(`/api/own
 export const listUsers = (p: { status?: AccountStatus; q?: string; limit?: number; offset?: number }) => owner<UserList>(`/api/owner/users${query(p)}`);
 export const listCodes = (p: { status?: CodeStatus; group?: "active" | "inactive"; q?: string; batch?: string; limit?: number; offset?: number }) => owner<CodeList>(`/api/owner/codes${query(p)}`);
 export const listBusinesses = (q?: string) => owner<{ businesses: Business[] }>(`/api/owner/businesses${query({ q })}`);
-export const recentSales = () => owner<{ sales: Sale[] }>("/api/owner/sales/recent");
 
 /* ---------- batches ---------- */
 
 export const createBatch = (name: string, count: number) => post<{ id: string; code: string; status: "generating" }>("/api/owner/batches", { name, count });
-/** The one-time print file (ZIP with the PDF and the CSV of card codes). Step-up. */
+/** The print file (ZIP: a PDF of the card fronts and a CSV of ids and links). Can be downloaded again. */
 export const downloadPrintFile = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/print-file`, { method: "POST", body: {} });
 /** The printed cards have arrived: the batch's waiting cards go In stock. */
 export const stockBatch = (id: string) => post<{ ok: true; cards: number }>(`/api/owner/batches/${encodeURIComponent(id)}/stock`);
-/** The list of ids and links (no card codes). Step-up. */
+/** The list of ids, links and statuses. Step-up. */
 export const exportBatch = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/export`);
 /* ---------- cards ---------- */
 
-export const sellCard = (publicId: string) => post<{ ok: true; card: Sale }>("/api/staff/sell", { publicId });
-export const releaseCard = (publicId: string) => post<{ ok: true; card: { publicId: string; status: "sold" | "in_stock" } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/release`);
-/** Puts an In stock or Sold card On hold so it can't be sold or set up. */
+export const releaseCard = (publicId: string) => post<{ ok: true; card: { publicId: string; status: "in_stock" } }>(`/api/owner/codes/${encodeURIComponent(publicId)}/release`);
+/** Puts an In stock card On hold so it can't be set up. */
 export const deactivateCard = (publicId: string) => post<{ ok: true }>(`/api/owner/codes/${encodeURIComponent(publicId)}/deactivate`);
 /** Retires a damaged card and binds a new in-stock card to the same account. Step-up. */
 export const replaceCard = (publicId: string, newPublicId: string, reason: string) =>
@@ -174,9 +171,9 @@ export const replaceCard = (publicId: string, newPublicId: string, reason: strin
 export const approveClaim = (userId: string) => post<{ ok: true; slug: string }>(`/api/owner/users/${encodeURIComponent(userId)}/approve`);
 /** Emails a new approval code; the old one stops working. Step-up. */
 export const resendByOwner = (userId: string) => post<{ ok: true; waitFor: number }>(`/api/owner/users/${encodeURIComponent(userId)}/resend-code`);
-/** Deletes the sign-up; the card goes back to Sold (or On hold after the 3rd). */
+/** Deletes the sign-up; the card goes back In stock (or On hold after the 3rd). */
 export const rejectClaim = (userId: string) => post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/reject`);
-/** Deletes an approved account that never entered its code; the card goes back to Sold (or On hold). Step-up. */
+/** Deletes an approved account that never entered its code; the card goes back In stock (or On hold). Step-up. */
 export const cancelApproval = (userId: string) =>
   post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/cancel-approval`);
 /** Rejects as suspected fraud and puts the card On hold. */

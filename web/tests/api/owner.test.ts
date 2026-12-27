@@ -1,18 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { formatCardCode, formatId } from "@/lib/codes";
+import { formatId } from "@/lib/codes";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
 import { accounts, approvalCodes, auditLog, profiles, qrCodes, users } from "@/server/db/schema";
 import {
   cardRow,
   download,
-  enterCode,
   makeCard,
   makeProfile,
   readPrintFile,
   scan,
+  sendSignup,
   signedInOwner,
   signupBody,
   stepUp,
@@ -37,10 +37,16 @@ type UserRow = {
   status: string;
   slug: string | null;
   activatedAt: string | null;
-  card: { publicId: string; status: string; batch: { code: string }; soldBy: string | null; signupsUsed: number; signupLimit: number } | null;
-  signup: { cardCodeChecked: boolean; device: string; secondsSinceSale: number | null } | null;
+  name: string;
+  phone: string | null;
+  displayName: string;
+  createdAt: string;
+  card: { publicId: string; status: string; batch: { code: string }; signupsUsed: number; signupLimit: number } | null;
+  signup: { createdAt: string; device: string } | null;
   awaitingCode: boolean;
 };
+
+const NOT_SETTABLE = { error: "This card can't be set up right now. Please contact the shop." };
 
 async function findUser(session: OwnerSession, email: string, status?: string): Promise<UserRow | undefined> {
   const res = await session.client.get<{ users: UserRow[] }>(`/api/owner/users?${status ? `status=${status}&` : ""}q=${encodeURIComponent(email)}`);
@@ -48,11 +54,9 @@ async function findUser(session: OwnerSession, email: string, status?: string): 
   return res.body.users.find((u) => u.email === email);
 }
 
-/** Card code + sign-up for a new email on `card`; returns the new user's id. */
-async function signUp(card: { publicId: string; code: string }, email = uniqueEmail("signup")) {
-  const client = new Client();
-  expect((await enterCode(client, card.publicId, card.code)).status).toBe(200);
-  expect((await client.post("/api/claim/signup", signupBody(email))).status).toBe(200);
+/** A sign-up request for a new email from `card`'s set-up screen; returns the new user's id. */
+async function signUp(card: { publicId: string }, email = uniqueEmail("signup")) {
+  expect((await sendSignup(new Client(), card.publicId, email)).status).toBe(200);
   const [row] = await withSystem((tx) => tx.select({ id: users.id }).from(users).where(eq(users.email, email)));
   return { id: row!.id, email };
 }
@@ -76,6 +80,7 @@ describe("owner: access", () => {
     ["GET", "/api/owner/audit"],
     ["GET", "/api/owner/me"],
     ["GET", "/api/owner/guide/o-overview-d.webp"],
+    // Removed with Sell (FEAT-0): 404 for everyone, owners included (tests/api/cards.test.ts).
     ["GET", "/api/owner/sales/recent"],
     ["POST", "/api/staff/sell"],
   ];
@@ -107,10 +112,10 @@ describe("owner: access", () => {
     const session = await signedInOwner();
     const evil = { origin: "https://evil.example" };
     expect((await session.client.post("/api/owner/batches", { name: "x", count: 1 }, evil)).status).toBe(403);
-    expect((await session.client.post("/api/staff/sell", { publicId: "0123456789AB" }, evil)).status).toBe(403);
     expect((await session.client.post("/api/owner/step-up", { code: "123456" }, evil)).status).toBe(403);
+    expect((await session.client.post(`/api/owner/batches/${randomUUID()}/print-file`, {}, evil)).status).toBe(403);
     expect((await session.client.post("/api/owner/batches", { name: "x", count: 1 }, { origin: "null" })).status).toBe(403);
-    for (const path of ["/api/claim/code", "/api/claim/signup", "/api/scan/verify"]) {
+    for (const path of ["/api/claim/signup", "/api/scan/verify"]) {
       expect((await new Client().post(path, {}, evil)).status, path).toBe(403);
     }
   });
@@ -132,50 +137,48 @@ describe("owner: access", () => {
 });
 
 describe("owner: the full card journey", () => {
-  it("batch → print file → sell → scan → card code → sign-up → approve → approval code → first sign-in → bound", async () => {
+  it("batch → print file → in stock → scan → sign-up (no card code) → owner checks name, phone, email → approve → approval code → first sign-in → bound", async () => {
     const session = await signedInOwner();
     await stepUp(session);
 
-    // Batch of 10, printed once.
+    // Batch of 10, printed.
     const created = await session.client.post<{ id: string; code: string }>("/api/owner/batches", { name: "Journey batch", count: 10 });
     expect(created.status).toBe(202);
     await waitForBatch(session.client, created.body.id);
-    const file = await download(session.client, "POST", `/api/owner/batches/${created.body.id}/print-file`);
-    expect(file.status).toBe(200);
-    const rows = readPrintFile(file.bytes).rows;
-    const cards = rows.map((r) => ({ publicId: r.printedId.replace(/-/g, "").slice(2), code: r.code.replace("-", "") }));
-    secrets.push(...cards.map((c) => c.code), ...rows.map((r) => r.code));
-    expect((await download(session.client, "POST", `/api/owner/batches/${created.body.id}/print-file`)).status).toBe(410);
-    // Printed: the cards go on the shelf.
-    expect((await session.client.post(`/api/owner/batches/${created.body.id}/stock`)).status).toBe(200);
-    const card = cards[0]!;
+    const card0 = await cardRow(
+      readPrintFile((await download(session.client, "POST", `/api/owner/batches/${created.body.id}/print-file`)).bytes).rows[0]!.printedId.replace(/-/g, "").slice(2),
+    );
+    const card = { publicId: card0.publicId };
 
-    // On the shelf: a scan shows the set-up screen, and the right code is refused until the card is sold.
+    // Not in stock yet: a scan shows the set-up screen ("isn't ready yet"), and a request is refused.
     expect((await scan(`/q/${card.publicId}`)).location).toBe(`${appUrl()}/setup/${card.publicId}`);
-    expect((await enterCode(new Client(), card.publicId, card.code)).status).toBe(400);
-    expect((await session.client.post("/api/staff/sell", { publicId: formatId(card.publicId) })).status).toBe(200);
+    expect((await sendSignup(new Client(), card.publicId, uniqueEmail("early"))).body).toEqual(NOT_SETTABLE);
+    // Printed: the cards go on the shelf, ready to be set up. There is no sale step.
+    expect((await session.client.post(`/api/owner/batches/${created.body.id}/stock`)).status).toBe(200);
 
-    // The buyer: one wrong code, then the right one and the sign-up.
-    const buyer = new Client();
-    const wrong = await enterCode(buyer, card.publicId, "ZZZZZZZZ");
-    expect(wrong.body).toEqual({ error: "That code doesn't match this card. 4 tries left.", triesLeft: 4 });
-    expect((await enterCode(buyer, card.publicId, formatCardCode(card.code))).status).toBe(200);
+    // Whoever has the card sends the request.
     const email = uniqueEmail("journey");
     const password = "harbour violet sparrow candle 77";
     secrets.push(email, password);
-    expect((await buyer.post("/api/claim/signup", signupBody(email, { businessName: "Journey Sweets" }))).body).toEqual({ ok: true });
+    expect((await sendSignup(new Client(), formatId(card.publicId), email, { businessName: "Journey Sweets", phone: "+91 91234 56789" })).body).toEqual({ ok: true });
     expect((await cardRow(card.publicId)).status).toBe("claim_pending");
     expect((await scan(`/q/${card.publicId}`)).location).toBe(`${appUrl()}/setup/${card.publicId}`);
 
-    // The owner reviews it with its signals.
+    // The owner sees who it is before approving: name, phone number, email, card, time, device.
     const pending = (await findUser(session, email, "pending"))!;
     expect(pending).toMatchObject({
       status: "pending",
-      card: { publicId: card.publicId, status: "claim_pending", batch: { code: created.body.code }, soldBy: "Owner", signupsUsed: 1, signupLimit: 3 },
-      signup: { cardCodeChecked: true, device: "Other browser on other OS" },
+      name: "Rakesh Mehra",
+      phone: "+919123456789",
+      displayName: "Journey Sweets",
+      card: { publicId: card.publicId, status: "claim_pending", batch: { code: created.body.code }, signupsUsed: 1, signupLimit: 3 },
+      signup: { device: "Other browser on other OS" },
       awaitingCode: false,
     });
-    expect(pending.signup!.secondsSinceSale).toBeGreaterThanOrEqual(0);
+    expect(Date.parse(pending.signup!.createdAt)).toBeGreaterThan(Date.now() - 5 * 60_000);
+    // Found by phone number too.
+    const byPhone = await session.client.get<{ users: UserRow[] }>("/api/owner/users?status=pending&q=91234%2056789");
+    expect(byPhone.body.users.map((u) => u.email)).toContain(email);
 
     // Approve (step-up done): the code is only in the email.
     const started = Date.now();
@@ -208,14 +211,18 @@ describe("owner: the full card journey", () => {
     // Not published yet: the card still opens the set-up screen ("Coming soon"); publishing is phase D.
     expect((await scan(`/q/${card.publicId}`)).location).toBe(`${appUrl()}/setup/${card.publicId}`);
 
-    // No console answer contains a card code or the approval code.
+    // The Codes list names the card after the business and shows the account's email.
+    const listed = await session.client.get<{ codes: { publicId: string; title: string | null; email: string | null }[] }>(
+      `/api/owner/codes?q=${encodeURIComponent(email)}`,
+    );
+    expect(listed.body.codes).toEqual([expect.objectContaining({ publicId: card.publicId, title: "Journey Sweets", email })]);
+
+    // No console answer contains the approval code.
     const texts: string[] = [];
     for (const path of ["/api/owner/users?limit=200", `/api/owner/codes?batch=${created.body.id}&limit=100`, "/api/owner/overview", "/api/owner/audit?limit=200", "/api/owner/batches"]) {
       texts.push(JSON.stringify((await session.client.get(path)).body));
     }
-    const all = texts.join("\n");
-    for (const c of cards) expect(all).not.toContain(c.code);
-    expect(all).not.toContain(approvalCode);
+    expect(texts.join("\n")).not.toContain(approvalCode);
     await expectNoLeaks(secrets);
   });
 });
@@ -248,9 +255,8 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect((await session.client.post(`/api/owner/users/${active.id}/resend-code`)).status).toBe(409);
   });
 
-  it("reject deletes the sign-up and puts the card back on sale; the 3rd rejection holds the card, so a 4th sign-up is refused", async () => {
-    const card = await makeCard("sold");
-    secrets.push(card.code);
+  it("reject deletes the sign-up and puts the card back in stock; the 3rd rejection holds the card, so a 4th sign-up is refused", async () => {
+    const card = await makeCard("in_stock");
     const statuses: string[] = [];
     for (let i = 0; i < 3; i++) {
       const signup = await signUp(card);
@@ -260,18 +266,17 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
       expect(await withSystem((tx) => tx.select().from(users).where(eq(users.id, signup.id)))).toHaveLength(0);
       expect(await withSystem((tx) => tx.select().from(accounts).where(eq(accounts.userId, signup.id)))).toHaveLength(0);
     }
-    expect(statuses).toEqual(["sold", "sold", "held"]);
+    expect(statuses).toEqual(["in_stock", "in_stock", "held"]);
     expect(await cardRow(card.publicId)).toMatchObject({ status: "held", signupsUsed: 3, claimId: null });
-    const fourth = await enterCode(new Client(), card.publicId, card.code);
-    expect(fourth.status).toBe(400);
-    expect(fourth.body).toEqual({ error: "This card can't be set up right now. Please contact the shop." });
+    const fourth = await sendSignup(new Client(), card.publicId, uniqueEmail("fourth"));
+    expect(fourth.status).toBe(409);
+    expect(fourth.body).toEqual(NOT_SETTABLE);
     const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `qr:${card.publicId}`)));
     expect(audits.map((a) => a.action)).toContain("card.hold");
   });
 
-  it("cancel approval (step-up): an approved account that never entered its code is deleted and its card goes back on sale", async () => {
-    const card = await makeCard("sold");
-    secrets.push(card.code);
+  it("cancel approval (step-up): an approved account that never entered its code is deleted and its card goes back in stock", async () => {
+    const card = await makeCard("in_stock");
     // The buyer mistyped the email: the approval code goes to that inbox.
     const signup = await signUp(card);
     const started = Date.now();
@@ -292,13 +297,13 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
 
     const res = await session.client.post(`/api/owner/users/${signup.id}/cancel-approval`);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true, card: { publicId: card.publicId, status: "sold" } });
+    expect(res.body).toEqual({ ok: true, card: { publicId: card.publicId, status: "in_stock" } });
     expect(await withSystem((tx) => tx.select().from(users).where(eq(users.id, signup.id)))).toHaveLength(0);
     expect(await withSystem((tx) => tx.select().from(profiles).where(eq(profiles.userId, signup.id)))).toHaveLength(0);
     expect(await withSystem((tx) => tx.select().from(approvalCodes).where(eq(approvalCodes.userId, signup.id)))).toHaveLength(0);
-    expect(await cardRow(card.publicId)).toMatchObject({ status: "sold", claimId: null, accountId: null, signupsUsed: 1 });
+    expect(await cardRow(card.publicId)).toMatchObject({ status: "in_stock", claimId: null, accountId: null, signupsUsed: 1 });
     const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `user:${signup.id}`)));
-    expect(audits.find((a) => a.action === "user.cancel_approval")?.meta).toEqual({ qr: card.publicId, card: "sold" });
+    expect(audits.find((a) => a.action === "user.cancel_approval")?.meta).toEqual({ qr: card.publicId, card: "in_stock" });
 
     // The emailed code is dead, and the password no longer signs in.
     expect((await buyer.post("/api/auth/verify-approval", { code })).status).toBe(401);
@@ -330,9 +335,8 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect(await withSystem((tx) => tx.select().from(users).where(eq(users.id, user.id)))).toHaveLength(0);
   });
 
-  it("hold (fraud): card On hold, user rejected and unable to sign in; release resets the card for its buyer", async () => {
-    const card = await makeCard("sold");
-    secrets.push(card.code);
+  it("hold (fraud): card On hold, user rejected and unable to sign in; release puts the card back in stock", async () => {
+    const card = await makeCard("in_stock");
     const signup = await signUp(card);
     const held = await session.client.post(`/api/owner/users/${signup.id}/hold`);
     expect(held.body).toEqual({ ok: true, card: { publicId: card.publicId, status: "held" } });
@@ -343,27 +347,25 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect(signIn.status).toBe(401);
     expect((await findUser(session, signup.email, "rejected"))?.card?.status).toBe("held");
 
-    expect((await session.client.post(`/api/owner/codes/${card.publicId}/release`)).body).toEqual({ ok: true, card: { publicId: card.publicId, status: "sold" } });
-    expect(await cardRow(card.publicId)).toMatchObject({ status: "sold", signupsUsed: 0, codeFailsTotal: 0, codeFailsInRow: 0, lockedUntil: null, claimId: null });
+    expect((await session.client.post(`/api/owner/codes/${card.publicId}/release`)).body).toEqual({ ok: true, card: { publicId: card.publicId, status: "in_stock" } });
+    expect(await cardRow(card.publicId)).toMatchObject({ status: "in_stock", signupsUsed: 0, claimId: null });
     expect((await session.client.post(`/api/owner/codes/${card.publicId}/release`)).status).toBe(409);
-    // The buyer can set the card up again.
+    // The card can be set up again.
     await signUp(card);
     expect((await cardRow(card.publicId)).status).toBe("claim_pending");
   });
 
-  it("deactivate puts an unsold or sold card On hold; release puts it back where it was", async () => {
+  it("deactivate puts a card in stock (or a legacy sold one) On hold; release puts it back in stock", async () => {
     const stock = await makeCard("in_stock");
     const sold = await makeCard("sold");
-    secrets.push(stock.code, sold.code);
-    for (const [card, back] of [[stock, "in_stock"], [sold, "sold"]] as const) {
+    for (const card of [stock, sold]) {
       const off = await session.client.post(`/api/owner/codes/${card.publicId}/deactivate`);
       expect(off.body).toEqual({ ok: true, card: { publicId: card.publicId, status: "held" } });
-      // Nobody can sell it or set it up while it is off.
-      expect((await session.client.post("/api/staff/sell", { publicId: card.publicId })).status).not.toBe(200);
-      expect((await enterCode(new Client(), card.publicId, card.code)).status).not.toBe(200);
+      // Nobody can set it up while it is off.
+      expect((await sendSignup(new Client(), card.publicId, uniqueEmail("off"))).body).toEqual(NOT_SETTABLE);
       expect((await session.client.post(`/api/owner/codes/${card.publicId}/deactivate`)).status).toBe(409);
       const on = await session.client.post(`/api/owner/codes/${card.publicId}/release`);
-      expect(on.body).toEqual({ ok: true, card: { publicId: card.publicId, status: back } });
+      expect(on.body).toEqual({ ok: true, card: { publicId: card.publicId, status: "in_stock" } });
     }
     const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `qr:${stock.publicId}`)));
     expect(audits.map((a) => a.action)).toEqual(expect.arrayContaining(["card.deactivate", "card.release"]));
@@ -373,17 +375,40 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect((await cardRow(active.publicId)).status).toBe("active");
   });
 
-  it("the card list separates active cards from the rest and names the set-up and waiting ones", async () => {
-    const active = await makeUserAccount("active");
-    const card = await makeCard("sold");
-    secrets.push(card.code);
+  it("the card list separates active cards from the rest, names them by business or person and shows the email", async () => {
+    const active = await makeUserAccount("active", { phone: "+919988776655" });
+    const card = await makeCard("in_stock");
     const signup = await signUp(card);
     const list = async (query: string) =>
-      (await session.client.get<{ codes: { publicId: string; status: string; title: string | null }[] }>(`/api/owner/codes?${query}`)).body.codes;
-    expect(await list(`group=active&q=${active.publicId}`)).toEqual([expect.objectContaining({ publicId: active.publicId, title: active.businessName })]);
+      (await session.client.get<{ codes: { publicId: string; status: string; title: string | null; email: string | null }[] }>(`/api/owner/codes?${query}`)).body.codes;
+    expect(await list(`group=active&q=${active.publicId}`)).toEqual([expect.objectContaining({ publicId: active.publicId, title: active.businessName, email: active.email })]);
     expect(await list(`group=inactive&q=${active.publicId}`)).toEqual([]);
-    expect(await list(`group=inactive&q=${card.publicId}`)).toEqual([expect.objectContaining({ status: "claim_pending", title: signupBody(signup.email).businessName })]);
+    expect(await list(`group=inactive&q=${card.publicId}`)).toEqual([
+      expect.objectContaining({ status: "claim_pending", title: signupBody(signup.email).businessName, email: signup.email }),
+    ]);
+    // Found by email or phone number, the account's and the waiting sign-up's.
+    expect((await list(`q=${encodeURIComponent(active.email)}`)).map((c) => c.publicId)).toEqual([active.publicId]);
+    expect((await list("q=99887%2076655")).map((c) => c.publicId)).toContain(active.publicId);
+    expect((await list(`q=${encodeURIComponent(signup.email)}`)).map((c) => c.publicId)).toEqual([card.publicId]);
+    // A personal page is named after the person.
+    await withSystem((tx) => tx.update(users).set({ kind: "personal" }).where(eq(users.id, active.id)));
+    expect(await list(`group=active&q=${active.publicId}`)).toEqual([expect.objectContaining({ title: active.name })]);
+    // Legacy sold cards are listed and counted as in stock.
+    const legacy = await makeCard("sold");
+    const inBatch = await session.client.get<{ codes: { status: string }[]; counts: Record<string, number> }>(`/api/owner/codes?batch=${legacy.batchId}`);
+    expect(inBatch.body).toMatchObject({ codes: [{ status: "in_stock" }], counts: { in_stock: 1, sold: 0 } });
     expect((await session.client.get("/api/owner/codes?group=everything")).status).toBe(400);
+  });
+
+  it("users and live pages are found by email, phone number or name", async () => {
+    const user = await makeUserAccount("active", { phone: "+918877665544" });
+    const profile = await makeProfile({ id: user.id, cardId: user.cardId, businessName: user.businessName });
+    for (const q of [user.email, "88776 65544", "+91 88776-65544"]) {
+      const found = await session.client.get<{ users: { id: string }[] }>(`/api/owner/users?q=${encodeURIComponent(q)}`);
+      expect(found.body.users.map((u) => u.id), q).toContain(user.id);
+      const pages = await session.client.get<{ businesses: { slug: string }[] }>(`/api/owner/businesses?q=${encodeURIComponent(q)}`);
+      expect(pages.body.businesses.map((b) => b.slug), q).toContain(profile.slug);
+    }
   });
   it("suspend ends every session and stops the card opening the page; reactivate brings both back", async () => {
     const user = await makeUserAccount("active");
@@ -410,14 +435,13 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     const user = await makeUserAccount("active");
     const profile = await makeProfile({ id: user.id, cardId: user.cardId, businessName: user.businessName });
     const spare = await makeCard("in_stock");
-    const sold = await makeCard("sold");
-    secrets.push(spare.code, sold.code);
+    const notReady = await makeCard("generated");
     const body = { newPublicId: formatId(spare.publicId), reason: "Card cracked at the counter" };
 
     const fresh = await signedInOwner();
     expect((await fresh.client.post(`/api/owner/codes/${user.publicId}/replace`, body)).status).toBe(403);
     expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, reason: "no" })).status).toBe(400);
-    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, newPublicId: sold.publicId })).status).toBe(409);
+    expect((await session.client.post(`/api/owner/codes/${user.publicId}/replace`, { ...body, newPublicId: notReady.publicId })).status).toBe(409);
 
     const res = await session.client.post(`/api/owner/codes/${user.publicId}/replace`, body);
     expect(res.body).toEqual({ ok: true, old: { publicId: user.publicId, status: "retired" }, new: { publicId: spare.publicId, status: "active" } });
@@ -436,9 +460,8 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect(audits.filter((a) => a.target === `qr:${spare.publicId}`).map((a) => a.action)).toContain("card.replace");
   });
 
-  it("codes list: filters, search and counts, never a card code", async () => {
+  it("codes list: filters, search and counts", async () => {
     const held = await makeCard("held");
-    secrets.push(held.code);
     const byId = await session.client.get<{ codes: { publicId: string; status: string }[]; total: number; counts: Record<string, number> }>(
       `/api/owner/codes?q=${encodeURIComponent(formatId(held.publicId))}`,
     );
@@ -449,7 +472,6 @@ describe("owner: decisions on sign-ups, accounts and cards", () => {
     expect(onHold.body.codes.every((c) => c.status === "held")).toBe(true);
     const inBatch = await session.client.get<{ codes: unknown[]; total: number; counts: Record<string, number> }>(`/api/owner/codes?batch=${held.batchId}`);
     expect(inBatch.body).toMatchObject({ total: 1, counts: { all: 1, held: 1 } });
-    expect(JSON.stringify(inBatch.body)).not.toContain(held.code);
     expect((await session.client.get("/api/owner/codes?status=nope")).status).toBe(400);
     expect((await session.client.get("/api/owner/codes?unknown=1")).status).toBe(400);
   });

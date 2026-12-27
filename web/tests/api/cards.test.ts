@@ -1,12 +1,11 @@
 import { eq, sql } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { formatCardCode, formatId } from "@/lib/codes";
+import { formatId } from "@/lib/codes";
 import { stopBoss } from "@/server/boss";
 import { cleanupPrintFiles } from "@/server/cards/batches";
-import { hmac, safeEqual } from "@/server/crypto";
 import { withSystem } from "@/server/db/context";
-import { printFiles, scanEvents } from "@/server/db/schema";
+import { auditLog, batches, printFiles, scanEvents } from "@/server/db/schema";
 import { clearScanCheck, scanCheckRequired } from "@/server/scan/unknown-ids";
 import {
   cardRow,
@@ -36,7 +35,7 @@ type BatchBody = {
   code: string;
   status: string;
   size: number;
-  printFile: { state: string; expiresAt: string | null; downloadedAt: string | null };
+  printFile: { state: string; downloadedAt: string | null };
   counts: Record<string, number>;
   preview: string[];
 };
@@ -51,7 +50,7 @@ async function newBatch(session: OwnerSession, count: number, name = "Test batch
   return res.body;
 }
 
-/** Every response body text the console can show, to check no card code is in any of them. */
+/** Every response body text the console can show for a batch (they all answer). */
 async function consoleTexts(session: OwnerSession, batchId: string) {
   const paths = ["/api/owner/batches", `/api/owner/batches/${batchId}`, `/api/owner/codes?batch=${batchId}&limit=100`, "/api/owner/overview", "/api/owner/audit?limit=200"];
   const texts: string[] = [];
@@ -65,7 +64,7 @@ async function consoleTexts(session: OwnerSession, batchId: string) {
   return texts;
 }
 
-describe("cards: batches and the one-time print file", () => {
+describe("cards: batches and the print file", () => {
   let session: OwnerSession;
   beforeAll(async () => {
     session = await signedInOwner();
@@ -85,72 +84,79 @@ describe("cards: batches and the one-time print file", () => {
     }
   });
 
-  it("creates a 10-card batch; the worker builds the print file; download needs step-up, works once, cards go in stock", async () => {
+  it("creates a 10-card batch; the print file (fronts only, no card code) downloads without a code and again; cards go in stock", async () => {
     const created = await newBatch(session, 10);
     const ready = (await waitForBatch(session.client, created.id)) as unknown as BatchBody;
     expect(ready).toMatchObject({ size: 10, status: "ready", counts: { generated: 10 } });
     expect(ready.preview).toHaveLength(8);
-    expect(ready.printFile.state).toBe("ready");
+    expect(ready.printFile).toEqual({ state: "ready", downloadedAt: null });
 
     const list = await session.client.get<{ batches: BatchBody[] }>("/api/owner/batches");
     const listed = list.body.batches.find((b) => b.id === created.id)!;
     expect(listed.preview).toHaveLength(3);
 
-    // Sensitive: another owner session without a fresh authenticator code can't download it.
+    // Nothing secret in it: another owner session without a fresh authenticator code can download it.
     const other = await signedInOwner();
-    const noStepUp = await download(other.client, "POST", `/api/owner/batches/${created.id}/print-file`);
-    expect(noStepUp.status).toBe(403);
-    expect(JSON.parse(new TextDecoder().decode(noStepUp.bytes))).toMatchObject({ code: "step_up_required" });
-    // The code entered for Generate batch covers the download straight after it.
-    const file = await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`);
+    const file = await download(other.client, "POST", `/api/owner/batches/${created.id}/print-file`);
     expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toBe("application/zip");
     expect(file.headers.get("content-disposition")).toBe(`attachment; filename="${created.code}-print-file.zip"`);
     expect(file.headers.get("cache-control")).toBe("no-store");
+    expect(file.headers.get("x-content-type-options")).toBe("nosniff");
 
     const printed = readPrintFile(file.bytes);
-    expect(printed.names.sort()).toEqual([`${created.code}-cards.pdf`, `${created.code}-codes.csv`]);
-    expect(printed.header).toEqual(["Printed ID", "QR link", "NFC link", "Card code"]);
+    expect(printed.names.sort()).toEqual([`${created.code}-cards.csv`, `${created.code}-cards.pdf`]);
+    expect(printed.header).toEqual(["Printed ID", "QR link", "NFC link"]);
     expect(printed.rows).toHaveLength(10);
     for (const row of printed.rows) {
       const id = row.printedId.replace(/-/g, "").slice(2);
       expect(row.printedId).toBe(formatId(id));
       expect(row.qrLink).toBe(`${appUrl()}/q/${id}`);
       expect(row.nfcLink).toBe(`${appUrl()}/t/${id}`);
-      expect(row.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
     }
+    // One page per card: the front. No back with a scratch panel.
     const pdf = await PDFDocument.load(printed.pdf);
-    expect(pdf.getPageCount()).toBe(20);
+    expect(pdf.getPageCount()).toBe(10);
+    expect(new TextDecoder("latin1").decode(printed.pdf)).not.toMatch(/scratch|Card code/i);
 
-    // Exactly once.
+    // It can be downloaded again; nothing is stored.
     const again = await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`);
-    expect(again.status).toBe(410);
+    expect(again.status).toBe(200);
+    expect(readPrintFile(again.bytes).rows.map((r) => r.printedId)).toEqual(printed.rows.map((r) => r.printedId));
+    expect(await withSystem((tx) => tx.select().from(printFiles).where(eq(printFiles.batchId, created.id)))).toHaveLength(0);
+    const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `batch:${created.id}`)));
+    expect(audits.filter((a) => a.action === "batch.print_file")).toHaveLength(2);
 
     // Downloading doesn't put the cards on the shelf: the owner does that once they are printed.
     const printedOnly = (await waitForBatch(session.client, created.id, "downloaded")) as unknown as BatchBody;
     expect(printedOnly.counts).toMatchObject({ generated: 10 });
+    expect(printedOnly.printFile.downloadedAt).not.toBeNull();
     const stocked = await session.client.post<{ ok: true; cards: number }>(`/api/owner/batches/${created.id}/stock`);
     expect(stocked.body).toEqual({ ok: true, cards: 10 });
     expect((await session.client.post(`/api/owner/batches/${created.id}/stock`)).status).toBe(409);
     const after = (await waitForBatch(session.client, created.id, "downloaded")) as unknown as BatchBody;
     expect(after.counts).toMatchObject({ in_stock: 10 });
-    expect(await withSystem((tx) => tx.select().from(printFiles).where(eq(printFiles.batchId, created.id)))).toHaveLength(0);
 
-    // The database keeps only HMAC(CARD_PEPPER, publicId:code).
-    const codes = printed.rows.map((r) => ({ id: r.printedId.replace(/-/g, "").slice(2), code: r.code.replace("-", "") }));
-    for (const c of codes) {
-      const row = await cardRow(c.id);
-      expect(row.status).toBe("in_stock");
-      expect(safeEqual(row.cardCodeHmac, hmac("pepper", c.id, c.code))).toBe(true);
+    // The cards carry no card code at all.
+    for (const row of printed.rows) {
+      const card = await cardRow(row.printedId.replace(/-/g, "").slice(2));
+      expect(card).toMatchObject({ status: "in_stock", cardCodeHmac: null });
     }
+    expect(await consoleTexts(session, created.id)).toHaveLength(6);
+  });
 
-    // No console answer, export or log line ever contains a card code.
-    const texts = (await consoleTexts(session, created.id)).join("\n");
-    for (const c of codes) {
-      expect(texts).not.toContain(c.code);
-      expect(texts).not.toContain(formatCardCode(c.code));
-    }
-    secrets.push(...codes.map((c) => c.code), ...codes.map((c) => formatCardCode(c.code)));
+  it("the print file: 409 while the batch is being made, 404 for an unknown batch, 30 per owner per hour", async () => {
+    const owner = await signedInOwner();
+    await stepUp(owner);
+    const created = await owner.client.post<{ id: string }>("/api/owner/batches", { name: "Busy batch", count: 1 });
+    await waitForBatch(owner.client, created.body.id);
+    await withSystem((tx) => tx.update(batches).set({ status: "generating" }).where(eq(batches.id, created.body.id)));
+    expect((await download(owner.client, "POST", `/api/owner/batches/${created.body.id}/print-file`)).status).toBe(409);
+    await withSystem((tx) => tx.update(batches).set({ status: "ready" }).where(eq(batches.id, created.body.id)));
+    expect((await download(owner.client, "POST", "/api/owner/batches/00000000-0000-4000-8000-000000000000/print-file")).status).toBe(404);
+    let status = 0;
+    for (let i = 0; i < 31 && status !== 429; i++) status = (await download(owner.client, "POST", `/api/owner/batches/${created.body.id}/print-file`)).status;
+    expect(status).toBe(429);
   });
 
   it("export list (step-up): printed ID, QR link, NFC link and status", async () => {
@@ -167,45 +173,25 @@ describe("cards: batches and the one-time print file", () => {
     expect(lines[1]).toMatch(/^"AR-[0-9A-Z-]{14}","http:\/\/localhost:3100\/q\/[0-9A-Z]{12}","http:\/\/localhost:3100\/t\/[0-9A-Z]{12}","generated"$/);
   });
 
-  it("a print file not downloaded within 24 hours is gone for good; there is no re-issue", async () => {
-    const created = await newBatch(session, 4, "Expiry batch");
+  it("a batch whose print file was never downloaded can't go in stock; old stored print files are cleaned up", async () => {
+    const created = await newBatch(session, 4, "Not printed batch");
     await waitForBatch(session.client, created.id);
-    await withSystem((tx) => tx.update(printFiles).set({ expiresAt: sql`now() - interval '1 minute'` }).where(eq(printFiles.batchId, created.id)));
-    const gone = await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`);
-    expect(gone.status).toBe(410);
-    expect(JSON.parse(new TextDecoder().decode(gone.bytes))).toMatchObject({ state: "expired" });
-    expect(await cleanupPrintFiles()).toBeGreaterThanOrEqual(1);
-    expect((await session.client.post(`/api/owner/batches/${created.id}/reissue-codes`)).status).toBe(404);
-    // Never printed, so it can never go in stock.
     const stock = await session.client.post<{ error: string }>(`/api/owner/batches/${created.id}/stock`);
     expect(stock.status).toBe(409);
     expect(stock.body.error).toBe("Download the print file and print the cards first.");
+    // A print file stored by the previous release (with card codes) is deleted after its 24 hours.
+    await withSystem((tx) =>
+      tx.insert(printFiles).values({ batchId: created.id, ciphertext: Buffer.from("old"), cardCodeVersion: 1, expiresAt: sql`now() - interval '1 minute'` }),
+    );
+    expect(await cleanupPrintFiles()).toBeGreaterThanOrEqual(1);
+    expect(await withSystem((tx) => tx.select().from(printFiles).where(eq(printFiles.batchId, created.id)))).toHaveLength(0);
   });
-  it("sell: In stock → Sold once (printed form accepted), audited; other states refused; my recent sales", async () => {
+
+  it("Sell is gone: no sell or recent-sales endpoint", async () => {
     const stock = await makeCard("in_stock");
-    const sold = await session.client.post<{ ok: true; card: { publicId: string; status: string; soldAt: string } }>("/api/staff/sell", {
-      publicId: formatId(stock.publicId).toLowerCase(),
-    });
-    expect(sold.status).toBe(200);
-    expect(sold.body.card).toMatchObject({ publicId: stock.publicId, status: "sold" });
-    const row = await cardRow(stock.publicId);
-    expect(row).toMatchObject({ status: "sold", soldBy: session.owner.id });
-
-    const again = await session.client.post("/api/staff/sell", { publicId: stock.publicId });
-    expect(again.status).toBe(409);
-    expect(again.body).toEqual({ error: "Already sold.", status: "sold" });
-    const generated = await makeCard("generated");
-    expect((await session.client.post("/api/staff/sell", { publicId: generated.publicId })).status).toBe(409);
-    expect((await session.client.post("/api/staff/sell", { publicId: "AR-0000-0000-0000" })).body).toEqual({ error: "No card with this ID." });
-    expect((await session.client.post("/api/staff/sell", { publicId: "not an id" })).status).toBe(404);
-
-    const recent = await session.client.get<{ sales: { publicId: string }[] }>("/api/owner/sales/recent");
-    expect(recent.status).toBe(200);
-    expect(recent.body.sales[0]!.publicId).toBe(stock.publicId);
-    expect(recent.body.sales.length).toBeLessThanOrEqual(6);
-
-    const audits = await session.client.get<{ entries: { action: string; target: string; actor: { id: string } }[] }>("/api/owner/audit?limit=20");
-    expect(audits.body.entries.find((e) => e.action === "card.sell" && e.target === `qr:${stock.publicId}`)?.actor.id).toBe(session.owner.id);
+    expect((await session.client.post("/api/staff/sell", { publicId: stock.publicId })).status).toBe(404);
+    expect((await session.client.get("/api/owner/sales/recent")).status).toBe(404);
+    expect((await cardRow(stock.publicId)).status).toBe("in_stock");
   });
 });
 

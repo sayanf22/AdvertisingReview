@@ -22,11 +22,13 @@ wins there:
   `cardAuth` plugin for user sign-in, two-factor and passkey for the owner; no admin or HIBP plugin),
   `rate-limiter-flexible` (PostgreSQL store), zod, sharp, pg-boss (worker process), **Resend** for email,
   Cloudflare Turnstile.
-- There is **no sign-up page**. Users sign up only from a **sold** card: scan → enter the card code printed under the
-  scratch-off panel → sign-up screen (email, password, name, business, phone) → owner approves → a 6-digit approval
-  code is emailed → first sign-in with email + password + that code (plan section 4).
-- Per-card limits: 5 wrong card codes → 30-minute lock, 10 → On hold, 3 sign-ups per card, 1 waiting at a time, plus
-  per-IP limits and Turnstile (plan section 9). All numbers live in `web/src/server/limits.ts`.
+- There is **no sign-up page** and **no Sell step or card code** (FEAT-0, plan section 0). Users sign up only from a
+  card **in stock**: scan → sign-up screen (email, password, name, mobile number required, business name optional) →
+  the owner checks the name, phone and email and approves → a 6-digit approval code is emailed → first sign-in with
+  email + password + that code (plan section 4). Cards are named by business, or by the person for a personal page;
+  the email is the account's main ID; the owner searches by email, phone or name.
+- Per-card limits: 3 sign-ups per card, 1 waiting at a time, plus per-IP, per-email and global limits and Turnstile
+  (plan section 9). All numbers live in `web/src/server/limits.ts`.
 - Users sign in with email + password on `POST /api/auth/sign-in/account` (Argon2id, 15–128 characters, breached
   password check that fails closed, 1-hour single-use reset links, sessions revoked on reset). The owner signs in on
   `POST /api/auth/sign-in/email` + TOTP or a passkey and is created only with `npm run owner:create`.

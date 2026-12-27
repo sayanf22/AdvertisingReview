@@ -181,14 +181,14 @@ export async function userSignIn(page: Page, email: string, password: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-/** Rows of the CSV inside the one-time print file (Printed ID, QR link, NFC link, Card code). */
+/** Rows of the CSV inside the print file (Printed ID, QR link, NFC link; cards have no card code). */
 export function readPrintFile(zipPath: string) {
   const files = unzipSync(new Uint8Array(readFileSync(zipPath)));
   const names = Object.keys(files);
   const csv = strFromU8(files[names.find((n) => n.endsWith(".csv"))!]!);
   const cells = (line: string) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1]!.replace(/""/g, '"'));
   const [header, ...rows] = csv.trim().split("\n").map(cells);
-  return { names, header, cards: rows.map(([printedId, qrLink, , code]) => ({ printedId: printedId!, publicId: qrLink!.split("/q/")[1]!, code: code! })) };
+  return { names, header, cards: rows.map(([printedId, qrLink]) => ({ printedId: printedId!, publicId: qrLink!.split("/q/")[1]! })) };
 }
 
 /** A small solid-colour PNG (RGB, 8 bit), for upload tests. */

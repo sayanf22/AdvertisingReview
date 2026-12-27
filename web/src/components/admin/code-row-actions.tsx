@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { qrUrl } from "@/lib/codes";
 
-/** Copy the QR link or preview what a scan shows. Card codes are never shown in the console. */
+/** Copy the QR link or preview what a scan shows. */
 export function CodeActions({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {

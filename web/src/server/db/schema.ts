@@ -252,9 +252,14 @@ export const qrCodes = pgTable(
       .notNull()
       .references(() => batches.id),
     status: qrStatus("status").notNull().default("generated"),
-    /** HMAC-SHA256(CARD_PEPPER, "publicId:code"). The plain code exists only in the one-time print file. */
-    cardCodeHmac: bytea("card_code_hmac").notNull(),
+    /**
+     * Unused since cards have no card code (FEAT-0). Kept, now nullable, so the previous release still
+     * runs after a rollback (it reads these columns); drop it, with card_code_version, code_fails_*,
+     * locked_until, claim_tickets and print_files, in a later release.
+     */
+    cardCodeHmac: bytea("card_code_hmac"),
     cardCodeVersion: integer("card_code_version").notNull().default(1),
+    /** Set when the owner binds a card directly (replace card). There is no sale step any more. */
     soldAt: tz("sold_at"),
     soldBy: uuid("sold_by").references(() => users.id),
     claimId: uuid("claim_id").references((): AnyPgColumn => claims.id, { onDelete: "set null" }),
@@ -283,7 +288,7 @@ export const qrCodes = pgTable(
   ],
 );
 
-/** Issued after the right card code (step 2): 30 minutes, bound to one card and its code version. */
+/** Unused since FEAT-0 (no card code step). Kept for a rollback to the previous release; drop later. */
 export const claimTickets = pgTable(
   "claim_tickets",
   {
@@ -314,7 +319,9 @@ export const claims = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     email: citext("email").notNull(),
     name: text("name").notNull(),
-    business: text("business").notNull(),
+    /** Null when left empty (a personal page): the card is then named after the person. */
+    business: text("business"),
+    /** Required at sign-up since FEAT-0 (Indian mobile, E.164); older rows may have none. */
     phone: text("phone"),
     status: claimStatus("status").notNull().default("pending"),
     ipHash: bytea("ip_hash"),
@@ -352,7 +359,10 @@ export const approvalCodes = pgTable(
   (t) => [check("approval_codes_tries", sql`${t.tries} >= 0`)],
 );
 
-/** Encrypted one-time print file (AES-256-GCM with PRINT_FILE_KEY). Deleted on download or after 24 h. */
+/**
+ * Unused since FEAT-0: print files hold no secrets any more and are built on request. Old rows are
+ * deleted by the hourly clean-up. Kept for a rollback to the previous release; drop later.
+ */
 export const printFiles = pgTable("print_files", {
   id: uuid("id").primaryKey().defaultRandom(),
   batchId: uuid("batch_id")
@@ -643,7 +653,7 @@ export const emailQuota = pgTable(
   (t) => [check("email_quota_scope_check", sql`${t.scope} in ('daily', 'monthly')`)],
 );
 
-/** Global failure circuits (sign-in, card code, sign-up): Turnstile forced for everyone until a time. */
+/** Global failure circuits (sign-in, sign-up): Turnstile forced for everyone until a time. */
 export const securityState = pgTable("security_state", {
   key: text("key").primaryKey(),
   turnstileForcedUntil: tz("turnstile_forced_until"),

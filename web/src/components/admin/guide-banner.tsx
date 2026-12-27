@@ -41,7 +41,7 @@ export function GuideBanner() {
       <CirclePlay className="size-8 shrink-0" />
       <div className="min-w-[12rem] flex-1">
         <p className="font-bold">New here? Watch how it works.</p>
-        <p className="text-sm text-slate">Making cards, selling, approving and switching cards off, step by step.</p>
+        <p className="text-sm text-slate">Making cards, approving sign-ups and switching cards off, step by step.</p>
       </div>
       <ButtonLink href={`${OWNER_BASE}/help`} onClick={dismiss}>
         Watch the demo

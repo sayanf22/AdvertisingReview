@@ -17,11 +17,11 @@ import {
 
 /**
  * The full card journey in the browser (plan.md E7), against the production build, PostgreSQL 19 and
- * captured email: owner signs in with TOTP → batch → one-time print file → sell → buyer scans → wrong
- * codes and the lock countdown → right code → sign-up → sign-up limit → owner approve / reject / hold /
- * release → emailed approval code → first sign-in → onboarding → edit → publish → a second browser
- * scans the QR and sees the page → change / forgot / reset password → owner suspends → the buyer's
- * next request is signed out.
+ * captured email: owner signs in with TOTP → batch → print file (no card codes) → in stock → buyer
+ * scans → sign-up with a required mobile number (no card code, no sale step) → sign-up limit → owner
+ * checks the name, phone and email, then approve / reject / hold / release → emailed approval code →
+ * first sign-in → onboarding → edit → publish → a second browser scans the QR and sees the page →
+ * change / forgot / reset password → owner suspends → the buyer's next request is signed out.
  */
 
 const PASSWORD = "harbour violet sparrow candle 77";
@@ -35,7 +35,7 @@ test.describe("card journey", () => {
   let auth: Authenticator;
   let ownerCtx: Ctx;
   const contexts: Ctx[] = [];
-  let cards: { printedId: string; publicId: string; code: string }[] = [];
+  let cards: { printedId: string; publicId: string }[] = [];
   const buyer = { email: uniqueEmail("buyer"), name: "Asha Verma", business: "Verma Sweet House" };
   let buyerCtx: Ctx;
   let slug = "";
@@ -58,7 +58,7 @@ test.describe("card journey", () => {
     return c;
   };
 
-  test("owner signs in, creates a batch and downloads the print file once", async () => {
+  test("owner signs in, creates a batch, downloads the print file and puts the cards in stock", async () => {
     const { page } = ownerCtx;
     await ownerSignIn(page, owner, auth);
 
@@ -67,7 +67,7 @@ test.describe("card journey", () => {
     await dialog.getByLabel("Batch name").fill("E2E launch");
     await dialog.getByLabel("How many codes").fill("4");
     await dialog.getByRole("button", { name: "Generate 4 codes" }).click();
-    // Generating asks for the authenticator code once; the download right after needs nothing more.
+    // Generating asks for the authenticator code once; the print file needs no code at all.
     expect(await stepUpIfAsked(page, auth, 10_000)).toBe(true);
     await expect(dialog.getByRole("heading", { name: "Batch ready" })).toBeVisible({ timeout: 60_000 });
     const download = page.waitForEvent("download");
@@ -78,32 +78,22 @@ test.describe("card journey", () => {
     await dialog.getByRole("link", { name: "Open batch" }).click();
     await expect(page).toHaveURL(/\/ar-hq\/batches\/[0-9a-f-]{36}$/);
     const parsed = readPrintFile(await file.path());
-    expect(parsed.header).toEqual(["Printed ID", "QR link", "NFC link", "Card code"]);
+    // Normal printed cards: ids and links, no card code.
+    expect(parsed.header).toEqual(["Printed ID", "QR link", "NFC link"]);
     expect(parsed.names.some((n) => n.endsWith(".pdf"))).toBe(true);
     cards = parsed.cards;
     expect(cards).toHaveLength(4);
 
-    // Once only, and no card code anywhere in the console.
-    await expect(page.getByRole("button", { name: "Download print file" })).toHaveCount(0);
-    const html = await page.content();
-    for (const c of cards) expect(html).not.toContain(c.code);
-    // Printed cards arrive: the whole batch goes in stock.
+    // It can be downloaded again from the batch page.
+    await expect(page.getByRole("button", { name: "Download again" })).toBeVisible();
+    await expect(page.getByText(/scratch/i)).toHaveCount(0);
+    // Printed cards arrive: the whole batch goes in stock. There is no Sell step.
     await page.getByRole("button", { name: "Mark 4 as in stock" }).click();
-    await expect(page.getByText("Done. These cards are on the shelf and can be sold.")).toBeVisible();
+    await expect(page.getByText("Done. These cards are on the shelf.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sell" })).toHaveCount(0);
   });
 
-  test("staff sells the cards at the counter", async () => {
-    const { page } = ownerCtx;
-    await page.goto("/ar-hq/sell");
-    for (const c of cards) {
-      await page.getByLabel("QR ID or scanned link").fill(c.printedId);
-      await page.getByRole("button", { name: "Mark as sold" }).click();
-      await expect(page.getByText("Marked as sold")).toBeVisible();
-    }
-    await expect(page.getByRole("heading", { name: "Sold today" })).toBeVisible();
-  });
-
-  test("wrong card codes lock the card with a countdown", async ({ browser }) => {
+  test("a card in stock opens the sign-up form; the mobile number is required", async ({ browser }) => {
     const { page } = await open(browser);
     const card = cards[0]!;
     await page.goto(`/q/${card.publicId}`);
@@ -111,43 +101,39 @@ test.describe("card journey", () => {
     // The buyer can watch how set-up works first.
     await page.getByRole("button", { name: "Watch how it works" }).click();
     const guide = page.getByRole("dialog", { name: "How to set up your card" });
-    await expect(guide.getByText("Step 1 of 17")).toBeVisible();
+    await expect(guide.getByText(/^Step 1 of \d+$/)).toBeVisible();
     await guide.getByRole("button", { name: "Close" }).click();
     await expect(guide).toBeHidden();
     await page.getByRole("button", { name: "Start setup" }).click();
-    const input = page.getByLabel("Card code");
-    const wrong = card.code.startsWith("Z") ? "YYYYYYYY" : "ZZZZZZZZ";
-    for (let i = 1; i <= 5; i++) {
-      await input.fill(wrong);
-      await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
-      await page.getByRole("button", { name: "Continue" }).click();
-      if (i < 5) await expect(page.locator("main [role=alert]")).toHaveText(`That code doesn't match this card. ${5 - i} tries left.`);
-    }
-    await expect(page.locator("main [role=alert]")).toHaveText(/Too many wrong codes\. Try again in 30 min\./);
-    await expect(input).toBeDisabled();
-
-    // The lock is on the server: a reload shows it again.
-    await page.reload();
-    await page.getByRole("button", { name: "Start setup" }).click();
-    await expect(page.locator("main [role=alert]")).toHaveText(/Try again in \d+ min\./);
+    // Straight to the account form: no card code, no scratch panel.
+    await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+    await expect(page.getByLabel("Card code")).toHaveCount(0);
+    await page.getByLabel("Email", { exact: true }).fill(uniqueEmail("nophone"));
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByLabel("Type the password again").fill(PASSWORD);
+    await page.getByLabel("Your name").fill("Ravi Kumar");
+    await expect(page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(page.locator("main [role=alert]")).toHaveText("Enter your 10-digit mobile number.");
+    await page.getByLabel("Mobile number").fill("12345");
+    await expect(page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(page.locator("main [role=alert]")).toHaveText("Enter your 10-digit mobile number.");
   });
 
-  test("the right code opens the sign-up; the request waits for the owner", async ({ browser }) => {
+  test("the sign-up goes to the owner and the card waits", async ({ browser }) => {
     const { page } = await open(browser);
     const card = cards[1]!;
     await page.goto(`/q/${card.publicId}`);
     await page.getByRole("button", { name: "Start setup" }).click();
-    await page.getByLabel("Card code").fill(card.code);
-    await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
-    await page.getByRole("button", { name: "Continue" }).click();
 
     await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
     await page.getByLabel("Email", { exact: true }).fill(buyer.email);
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByLabel("Type the password again").fill(PASSWORD);
     await page.getByLabel("Your name").fill(buyer.name);
-    await page.getByLabel("Business or page name").fill(buyer.business);
-    await page.getByLabel("Phone").fill("98765 43210");
+    await page.getByLabel("Mobile number").fill("98765 43210");
+    await page.getByLabel("Business name").fill(buyer.business);
     await expect(page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
     await page.getByRole("button", { name: "Send for approval" }).click();
     await expect(page.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
@@ -163,29 +149,32 @@ test.describe("card journey", () => {
     await expect(page).toHaveURL(/\/login$/);
   });
 
+  /** Fills and sends the sign-up form on a card's set-up screen. */
+  const signUpOn = async (page: import("@playwright/test").Page, publicId: string, details: { email: string; name: string; business: string }) => {
+    await page.goto(`/q/${publicId}`);
+    await page.getByRole("button", { name: "Start setup" }).click();
+    await page.getByLabel("Email", { exact: true }).fill(details.email);
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByLabel("Type the password again").fill(PASSWORD);
+    await page.getByLabel("Your name").fill(details.name);
+    await page.getByLabel("Mobile number").fill("91234 56789");
+    await page.getByLabel("Business name").fill(details.business);
+    await expect(page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
+    await page.getByRole("button", { name: "Send for approval" }).click();
+    await expect(page.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
+  };
+
   test("three rejected sign-ups put a card on hold; the owner releases it", async ({ browser }) => {
     const buyerC = await open(browser);
     const card = cards[2]!;
     const { page } = ownerCtx;
     for (let i = 1; i <= 3; i++) {
       const email = uniqueEmail(`limit${i}`);
-      await buyerC.page.goto(`/q/${card.publicId}`);
-      await buyerC.page.getByRole("button", { name: "Start setup" }).click();
-      await buyerC.page.getByLabel("Card code").fill(card.code);
-      await expect(buyerC.page.getByRole("button", { name: "Continue" })).toBeEnabled();
-      await buyerC.page.getByRole("button", { name: "Continue" }).click();
-      await buyerC.page.getByLabel("Email", { exact: true }).fill(email);
-      await buyerC.page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-      await buyerC.page.getByLabel("Type the password again").fill(PASSWORD);
-      await buyerC.page.getByLabel("Your name").fill("Ravi Kumar");
-      await buyerC.page.getByLabel("Business or page name").fill(`Kumar Stores ${i}`);
-      await expect(buyerC.page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
-      await buyerC.page.getByRole("button", { name: "Send for approval" }).click();
-      await expect(buyerC.page.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
+      await signUpOn(buyerC.page, card.publicId, { email, name: "Ravi Kumar", business: `Kumar Stores ${i}` });
 
       await page.goto("/ar-hq/users");
       const row = page.getByRole("listitem").filter({ hasText: email });
-      await expect(row.getByText(`sign-up ${i} of 3 on this card`)).toBeVisible();
+      await expect(row.getByText(`${i} of 3 on this card`)).toBeVisible();
       await row.getByRole("button", { name: "Reject" }).click();
       await expect(row).toBeHidden();
     }
@@ -208,19 +197,7 @@ test.describe("card journey", () => {
     const buyerD = await open(browser);
     const card = cards[3]!;
     const email = uniqueEmail("fraud");
-    await buyerD.page.goto(`/q/${card.publicId}`);
-    await buyerD.page.getByRole("button", { name: "Start setup" }).click();
-    await buyerD.page.getByLabel("Card code").fill(card.code);
-    await expect(buyerD.page.getByRole("button", { name: "Continue" })).toBeEnabled();
-    await buyerD.page.getByRole("button", { name: "Continue" }).click();
-    await buyerD.page.getByLabel("Email", { exact: true }).fill(email);
-    await buyerD.page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-    await buyerD.page.getByLabel("Type the password again").fill(PASSWORD);
-    await buyerD.page.getByLabel("Your name").fill("Mohan Das");
-    await buyerD.page.getByLabel("Business or page name").fill("Das Electricals");
-    await expect(buyerD.page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
-    await buyerD.page.getByRole("button", { name: "Send for approval" }).click();
-    await expect(buyerD.page.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
+    await signUpOn(buyerD.page, card.publicId, { email, name: "Mohan Das", business: "Das Electricals" });
 
     const { page } = ownerCtx;
     await page.goto("/ar-hq/users");
@@ -237,7 +214,11 @@ test.describe("card journey", () => {
     const after = Date.now();
     await page.goto("/ar-hq/users");
     const row = page.getByRole("listitem").filter({ hasText: buyer.email });
-    await expect(row.getByText("Card code checked · sign-up 1 of 3 on this card")).toBeVisible();
+    // What the owner checks before approving: name, mobile number (to call), email, card, requests.
+    await expect(row.getByText(buyer.name, { exact: true })).toBeVisible();
+    await expect(row.getByRole("link", { name: "+919876543210" })).toHaveAttribute("href", "tel:+919876543210");
+    await expect(row.getByText(cards[1]!.printedId, { exact: false })).toBeVisible();
+    await expect(row.getByText("1 of 3 on this card")).toBeVisible();
     await row.getByRole("button", { name: "Approve" }).click();
     await stepUpIfAsked(page, auth);
     const sent = page.getByRole("dialog", { name: "Approved" });

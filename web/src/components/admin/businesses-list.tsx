@@ -31,7 +31,7 @@ export function BusinessesList() {
 
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-slate" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search shop name or category" aria-label="Search live pages" className={cn(inputClass, "pl-11 md:max-w-md")} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email, phone, name or category" aria-label="Search live pages" className={cn(inputClass, "pl-11 md:max-w-md")} />
       </div>
 
       {error && (

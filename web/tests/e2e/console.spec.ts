@@ -7,7 +7,7 @@ import { Authenticator, fixture, newContext, ownerSignIn, userSignIn, type Owner
  * without session / with user session"), and sensitive actions ask for a fresh authenticator code.
  */
 
-const CONSOLE_PAGES = ["/ar-hq", "/ar-hq/users", "/ar-hq/batches", "/ar-hq/codes", "/ar-hq/sell", "/ar-hq/security", "/ar-hq/help"];
+const CONSOLE_PAGES = ["/ar-hq", "/ar-hq/users", "/ar-hq/batches", "/ar-hq/codes", "/ar-hq/security", "/ar-hq/help"];
 
 test("the console answers 404 without a session", async ({ browser }) => {
   const { page, context } = await newContext(browser);
@@ -69,10 +69,13 @@ test("the owner can watch the guides step by step", async ({ browser }) => {
   await expect(demo.getByText("Step 1 of 6")).toBeVisible();
   await page.getByRole("tab", { name: "What the customer sees" }).click();
   await expect(demo.getByText("Step 1 of 17")).toBeVisible();
-  // A page's own link opens the guide at its step.
-  await page.goto("/ar-hq/sell");
+  // A page's own link opens the guide at its step (Users → "Check the details and tap Approve").
+  await page.goto("/ar-hq/users");
   await page.getByRole("link", { name: "Watch how this works" }).click();
-  await expect(demo.getByText("Step 8 of 24")).toBeVisible();
+  await expect(demo.getByText("Step 11 of 24")).toBeVisible();
+  // Sell was removed (FEAT-0): no nav item, and the old address is a 404 for the owner too.
+  await expect(page.getByRole("link", { name: "Sell", exact: true })).toHaveCount(0);
+  expect((await page.goto("/ar-hq/sell"))?.status()).toBe(404);
   // On a phone each demo opens full screen.
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto("/ar-hq/help");

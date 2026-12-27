@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, Clock, KeyRound, Mail, MailCheck, Nfc, ScanLine, UserRound } from "lucide-react";
+import { Check, Clock, Mail, MailCheck, Nfc, ScanLine, UserRound } from "lucide-react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProfileView } from "@/components/templates/profile-view";
 import { PhoneFrame, SMALL_DESIGN_WIDTH } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
@@ -13,17 +13,16 @@ const STEP_MS = 4800;
 const ease = [0.22, 1, 0.36, 1] as const;
 
 const steps = [
-  { title: "Scan", line: "Scan the QR or tap the NFC card you bought." },
-  { title: "Code", line: "Scratch the back of the card and enter its code." },
-  { title: "Sign up", line: "Choose your email and password. It goes to the shop for approval." },
-  { title: "Approve", line: "Once approved, sign in and enter the 6-digit code from your email." },
+  { title: "Scan", line: "Scan the QR or tap the NFC card you got from the shop." },
+  { title: "Sign up", line: "Enter your email, password, name and mobile number. It goes to the shop for approval." },
+  { title: "Approve", line: "The shop checks your details. Then sign in and enter the 6-digit code from your email." },
   { title: "Live", line: "Pick your business, build the page. Every scan now opens it." },
 ];
 
 const lanes = [
-  { who: "Owner", what: "Creates cards, approves sign-ups" },
-  { who: "Client", what: "Prints, adds NFC, sells the cards", dashed: true },
-  { who: "Shopkeeper", what: "Scans, enters the card code, signs up, goes live" },
+  { who: "Owner", what: "Creates cards, checks and approves sign-ups" },
+  { who: "Client", what: "Prints the cards and adds NFC", dashed: true },
+  { who: "Shopkeeper", what: "Scans, signs up, goes live" },
 ];
 
 export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: string }) {
@@ -63,7 +62,7 @@ export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: st
 
         <div ref={ref} className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
           {/* Steps */}
-          <ol className="order-2 grid grid-cols-5 gap-1.5 sm:gap-2 lg:order-1 lg:flex lg:flex-col lg:justify-center lg:gap-2">
+          <ol className="order-2 grid grid-cols-4 gap-1.5 sm:gap-2 lg:order-1 lg:flex lg:flex-col lg:justify-center lg:gap-2">
             {steps.map((s, i) => {
               const isActive = i === active;
               return (
@@ -139,10 +138,9 @@ export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: st
                       className="h-full"
                     >
                       {active === 0 && <ScanScene qrValue={qrValue} />}
-                      {active === 1 && <CodeScene />}
-                      {active === 2 && <SignupScene />}
-                      {active === 3 && <ApproveScene />}
-                      {active === 4 && <LiveScene profile={profile} />}
+                      {active === 1 && <SignupScene />}
+                      {active === 2 && <ApproveScene />}
+                      {active === 3 && <LiveScene profile={profile} />}
                     </m.div>
                   </AnimatePresence>
                 </PhoneFrame>
@@ -260,58 +258,9 @@ function ScanScene({ qrValue }: { qrValue: string }) {
   );
 }
 
-const cardCode = ["K", "7", "M", "2", "9", "P", "Q", "X"];
-
-/** Step 2: scratch the back of the card, type the card code. */
-function CodeScene() {
-  return (
-    <div className="flex h-full flex-col items-center px-5 pt-12 pb-6">
-      <SceneTitle icon={<KeyRound className="size-5" />} title="Enter the card code" sub="Printed on the back of your card" />
-      <div className="relative mt-5 w-full overflow-hidden rounded-2xl bg-ink p-3 text-paper">
-        <p className="text-[0.5625rem] font-semibold text-white/60">Card code</p>
-        <p className="mt-1 text-center font-mono text-base font-bold tracking-[0.2em]">K7M2-9PQX</p>
-        <m.span
-          initial={{ clipPath: "inset(0 0 0 0)" }}
-          animate={{ clipPath: "inset(0 0 0 100%)" }}
-          transition={{ delay: 0.4, duration: 0.8, ease }}
-          className="absolute inset-x-3 top-7 bottom-3 grid place-items-center rounded-lg bg-[repeating-linear-gradient(45deg,#9a9a9a_0_6px,#b5b5b5_6px_12px)] text-[0.5625rem] font-bold text-ink"
-        >
-          Scratch here
-        </m.span>
-      </div>
-      <div className="mt-5 flex w-full items-center gap-1">
-        {cardCode.map((d, i) => (
-          <Fragment key={i}>
-            {i === 4 && <span className="w-1.5 shrink-0 text-center text-xs font-bold text-slate">-</span>}
-            <m.span
-              initial={{ backgroundColor: "#ffffff", color: "#0a0a0a", borderColor: "#e3e3e3" }}
-              animate={{ backgroundColor: "#0a0a0a", color: "#ffffff", borderColor: "#0a0a0a" }}
-              transition={{ delay: 3.1, duration: 0.35 }}
-              className="grid aspect-[0.75] min-w-0 flex-1 place-items-center rounded-md border font-mono text-sm font-bold"
-            >
-              <m.span initial={{ opacity: 0, y: 8, scale: 0.6 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 1.4 + i * 0.2, type: "spring", stiffness: 420, damping: 22 }}>
-                {d}
-              </m.span>
-            </m.span>
-          </Fragment>
-        ))}
-      </div>
-      <m.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 3.4, type: "spring", stiffness: 300, damping: 18 }} className="mt-6 grid size-14 place-items-center rounded-full bg-ink text-paper">
-        <Check className="size-7" strokeWidth={3} />
-      </m.div>
-      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.6 }} className="mt-2.5 text-sm font-bold">
-        Card checked
-      </m.p>
-      <m.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 3.75 }} className="text-xs text-slate">
-        Next: create your account
-      </m.p>
-    </div>
-  );
-}
-
 const typedEmail = "you@yourshop.in";
 
-/** Step 3: email + password, sent to the shop. */
+/** Step 2: email, password, name and mobile number, sent to the shop. */
 function SignupScene() {
   return (
     <div className="flex h-full flex-col px-5 pt-12 pb-6">
@@ -338,8 +287,8 @@ function SignupScene() {
           </p>
         </div>
         <div className="rounded-xl border border-line px-3 py-2">
-          <p className="text-[0.5625rem] font-semibold text-slate">Business</p>
-          <m.span initial={{ width: 0 }} animate={{ width: "70%" }} transition={{ delay: 1.9, duration: 0.5, ease }} className="mt-1.5 block h-2 rounded-full bg-cloud" />
+          <p className="text-[0.5625rem] font-semibold text-slate">Mobile number</p>
+          <m.span initial={{ width: 0 }} animate={{ width: "55%" }} transition={{ delay: 1.9, duration: 0.5, ease }} className="mt-1.5 block h-2 rounded-full bg-cloud" />
         </div>
       </div>
       <div className="relative mt-4 h-10">
@@ -368,7 +317,7 @@ function SignupScene() {
 
 const approvalCode = ["4", "8", "2", "9", "1", "3"];
 
-/** Step 4: approval email, sign in, 6-digit code. */
+/** Step 3: approval email, sign in, 6-digit code. */
 function ApproveScene() {
   return (
     <div className="flex h-full flex-col items-center px-5 pt-12 pb-6">

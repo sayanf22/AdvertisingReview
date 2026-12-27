@@ -29,7 +29,7 @@ being sent; that is where approval codes and reset links show up locally. Turnst
 which always pass. Owner console: `http://localhost:3000/ar-hq/login` (password, then the authenticator code).
 
 There are no demo accounts. A shopkeeper account starts from a card: create a batch in the console, download the
-print file once (it holds the card codes), mark a card Sold, open `/q/<card id>`, enter its card code and sign up,
+print file, mark the batch in stock, open `/q/<card id>` and sign up (email, password, name, mobile number),
 approve the sign-up in the console, then sign in on `/login` with the approval code from `.mail/`.
 
 `.env.example` lists every variable the app reads. In production the values live in `/etc/designtotap/env` (see
@@ -73,7 +73,7 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | | `/templates` | Studio: page type → template → palette → fine-tune |
 | | `/p/[slug]` | Public page from the published version, rendered on the server |
 | | `/q/[id]`, `/t/[id]` | QR scan, NFC tap: 302 to the page, or to `/setup/[id]` |
-| | `/setup/[id]` | Card state screen; a sold card asks for its card code, then the sign-up (email, password) → waiting for approval |
+| | `/setup/[id]` | Card state screen; a card in stock shows the sign-up (email, password, name, mobile number, business name) → waiting for approval |
 | | `/login` | Email + password sign-in; the first sign-in after approval asks for the 6-digit approval code. No sign-up here |
 | | `/forgot-password`, `/reset-password` | Reset link by email (1 hour, single use) |
 | User | `/dashboard/start` | First sign-in: page type, menu style (QR Menu only) and template |
@@ -81,7 +81,7 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | | `/dashboard/editor` | Content, Design and AI pre-fill; autosaves the draft, Publish makes it live |
 | | `/dashboard/analytics` | Views, QR scans, NFC taps, clicks per button, sources, hours, devices |
 | | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account, page type, change password |
-| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator or passkey; Sell, sign-ups and approvals, batches (one-time print file), codes (release, replace), businesses, Security (passkeys, sign out everywhere) |
+| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator or passkey; sign-ups and approvals, batches (print file, in stock), codes (release, replace), businesses, Security (passkeys, sign out everywhere) |
 
 Signed-in users opening `/` go to their dashboard. The owner console answers 404 without an owner session.
 

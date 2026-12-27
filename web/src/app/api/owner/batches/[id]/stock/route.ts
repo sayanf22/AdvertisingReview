@@ -5,8 +5,8 @@ import { refusal } from "@/server/owner/respond";
 
 /**
  * POST /api/owner/batches/{id}/stock: the printed cards have arrived. Every card of the batch that is
- * still waiting goes In stock, ready to sell; only In stock cards can be sold and then set up. Allowed
- * once the print file has been downloaded. → {ok, cards}
+ * still waiting goes In stock; only In stock cards can be set up (scan → sign-up request → owner
+ * approval). Allowed once the print file has been downloaded. → {ok, cards}
  */
 export const POST = ownerRoute<{ params: Promise<{ id: string }> }>({}, async (req, ctx, owner) => {
   const batchId = await uuidParam(ctx.params);

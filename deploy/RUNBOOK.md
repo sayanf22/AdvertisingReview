@@ -145,10 +145,10 @@ sudo cat /etc/designtotap/env /etc/designtotap/migrate.env
 
 | Secret | If it is lost or changed |
 |---|---|
-| `CARD_PEPPER` | every printed card code stops working |
+| `CARD_PEPPER` | every approval code that was emailed and not entered yet stops working (send a new one) |
 | `BETTER_AUTH_SECRET` | everyone is signed out and the owner's two-factor secret can no longer be read |
 | `APP_SECRET` | queued emails cannot be read; visitor counting restarts |
-| `PRINT_FILE_KEY` | a print file that was not downloaded yet cannot be opened (make a new batch) |
+| `PRINT_FILE_KEY` | nothing today (print files hold no secrets and are not stored since FEAT-0); still required by the config |
 | database passwords | needed to restore on a new server |
 
 ## 6. Email: Resend
@@ -192,7 +192,7 @@ The sender is `EMAIL_FROM` in the env file (`Designtotap <no-reply@designtotap.i
 2. Name `Designtotap`, hostname `designtotap.in`, widget mode **Managed**, pre-clearance **No**.
 3. Copy the **site key** and the **secret key**.
 
-Turnstile protects the card code, card sign-up, forgot password, owner sign-in, the scan robot check, Gaadi Hatao
+Turnstile protects card sign-up, forgot password, owner sign-in, the scan robot check, Gaadi Hatao
 alerts from the 2nd one, and user sign-in after 3 wrong passwords. It is checked on the server every time.
 
 ## 8. Fill in the environment file
@@ -281,14 +281,14 @@ systemctl reload nginx`).
 Do this once before printing real batches, with your own second email address.
 
 1. Console → **Batches → New batch** → name `Test`, 5 cards. Wait until it says ready.
-2. **Print file (once)** → enter the authenticator code → a ZIP downloads with `…-cards.pdf` (fronts and backs) and
-   `…-codes.csv` (ID, QR link, NFC link, card code). The codes are never shown again. Keep the ZIP safe (it holds the
-   card codes) and delete it after printing.
-3. Print one page or open the PDF. Scan the first card's QR with your phone: it shows *Not activated yet*.
-4. Console → **Sell** → scan or type the card ID → *Sold*.
-5. Scan the card again → *Set up your card* → enter the card code from the CSV → sign-up form → *Waiting for
-   approval*. You get a "new sign-up" email.
-6. Console → **Users** → approve (authenticator code). The approval code arrives at the second address.
+2. **Download print file** → a ZIP downloads with `…-cards.pdf` (the card fronts) and `…-cards.csv` (ID, QR link,
+   NFC link). There is nothing secret in it; it can be downloaded again from the batch page.
+3. Print one page or open the PDF. Scan the first card's QR with your phone: it shows *This card isn't ready yet*.
+4. Console → the batch → **Mark as in stock**.
+5. Scan the card again → *Set up your card* → sign-up form (email, password, name, mobile number, business name) →
+   *Waiting for approval*. You get a "new sign-up" email.
+6. Console → **Users** → check the name, mobile number and email (call the number) → approve (authenticator code).
+   The approval code arrives at the second address.
 7. `https://designtotap.in/login` → email + password → approval code → pick a page type → editor → **Publish**.
 8. Scan the card again with another phone: it opens the page.
 9. Put that card's ID (12 characters, without `AR-` and dashes) into `UPTIME_QR_ID` in `/etc/designtotap/env`. The
@@ -504,7 +504,7 @@ the limits and Turnstile are already holding them off. If one IP keeps going, bl
 **A secret leaked** (in chat, a screenshot, a public repo): change it in `/etc/designtotap/env`
 (`openssl rand -base64 32`), then `sudo systemctl restart designtotap-web designtotap-worker`. Effects:
 `BETTER_AUTH_SECRET` signs everyone out and the owner must be created again with a new email; `CARD_PEPPER`
-invalidates every printed card code (only rotate if the database leaked too); `RESEND_API_KEY`, `TURNSTILE_SECRET`,
+invalidates every approval code not entered yet (only rotate if the database leaked too); `RESEND_API_KEY`, `TURNSTILE_SECRET`,
 `DEEPSEEK_API_KEY`: revoke the old key at the provider first.
 
 **Lost owner authenticator**: sign in with your passkey, or with the authenticator copy on your second device. If
@@ -528,7 +528,7 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 4 | Owner console without a session, and while signed in as a shopkeeper | 404 both times |
 | 5 | Test card, step 11, with real Turnstile and Resend | robot check shows, approval code and welcome email arrive, not in spam; Resend shows SPF and DKIM pass |
 | 6 | Sign up with a known breached password (e.g. `password123password`) | refused ("appeared in a data breach") |
-| 7 | 5 wrong card codes on a sold test card, then 5 more | "locked for a while", then "on hold" and a "card held" email |
+| 7 | 3 sign-up requests on one test card in stock, rejecting each, then a 4th | after the 3rd rejection the card is On hold and a 4th request is refused |
 | 8 | Sign in 3 times with a wrong password | the robot check appears on the 4th try |
 | 9 | Forgot password for your account and for an unknown email | same message; only yours gets an email; the link works once and not after 1 hour |
 | 10 | Publish a change, then scan the card on another phone within 5 seconds | the change is visible |
@@ -544,4 +544,4 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 20 | `sudo ufw status`, `sudo sshd -T \| grep -E 'permitrootlogin\|passwordauthentication'` | active with 22/80/443; `no` and `no` |
 | 21 | DNS records for the domain (step 3), and `nslookup designtotap.in 1.1.1.1` | the A/AAAA answers are the VPS addresses, not Cloudflare ones; on Cloudflare DNS the records show **DNS only** (grey cloud) |
 | 22 | Resend webhook (step 6): after row 5, Resend → Webhooks → the webhook's deliveries; and `curl -s -o /dev/null -w '%{http_code}' -X POST https://designtotap.in/api/webhooks/resend -d '{}'` | Resend shows the deliveries answered `200`; the unsigned curl gets `400` |
-| 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for the authenticator code; the card shows Sold again and the buyer can sign up again with the card code |
+| 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for the authenticator code; the card shows In stock again and the person can sign up again from the card |

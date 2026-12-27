@@ -36,7 +36,7 @@ describe("permanent binding", () => {
     const { card, user } = await boundCard();
     for (const run of [withSystem, withOwner]) {
       await expectPgError(
-        run((tx) => tx.update(qrCodes).set({ accountId: null, status: "sold" }).where(eq(qrCodes.id, card.id))),
+        run((tx) => tx.update(qrCodes).set({ accountId: null, status: "in_stock" }).where(eq(qrCodes.id, card.id))),
         { message: /is permanently bound/ },
       );
     }

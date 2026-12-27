@@ -18,7 +18,7 @@ type Step = "signin" | "pending" | "blocked" | "needs-code";
  * Email + password sign-in (POST /api/auth/sign-in/account). One generic error for an unknown email or
  * a wrong password, so the form can't be used to find accounts. The account state (waiting, paused,
  * approval code still needed) is shown only after the right password. /login never signs anyone up:
- * accounts start only from the card code on a sold card, and the owner approves each one.
+ * accounts start only from a sign-up request sent from a card in stock, and the owner approves each one.
  * The server asks for the robot check after 3 failures and pauses sign-in after 5 (per account and per
  * network); the countdown here only shows it.
  */

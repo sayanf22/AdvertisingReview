@@ -13,7 +13,7 @@ import { cn } from "@/lib/cn";
  * one. `onToken(null)` means "no valid token right now" (expired, failed or reset).
  */
 
-export type TurnstileAction = "sign_in" | "owner_sign_in" | "forgot_password" | "card_code" | "signup" | "scan_check" | "page_check" | "vehicle_alert";
+export type TurnstileAction = "sign_in" | "owner_sign_in" | "forgot_password" | "signup" | "scan_check" | "page_check" | "vehicle_alert";
 
 type TurnstileApi = {
   render: (el: HTMLElement, options: Record<string, unknown>) => string;

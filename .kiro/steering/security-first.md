@@ -21,7 +21,7 @@ expects people near the shop to try to claim QR codes, guess codes and spam sign
 - Uploads: type sniffing, size caps, re-encode with sharp, random file names, served with `nosniff`.
 - Cookies: `HttpOnly`, `Secure`, `SameSite`; sessions stored server-side and revoked on suspend.
 - Keep Next.js and dependencies on the latest patched release; check advisories before release.
-- Every owner action (approve, reject, export, sell, replace card, role change) writes to the insert-only audit log.
+- Every owner action (approve, reject, export, print file, replace card, role change) writes to the insert-only audit log.
 
 ## Frontend
 

@@ -6,8 +6,8 @@ import { cancelApproval } from "@/server/owner/users";
 /**
  * POST /api/owner/users/{id}/cancel-approval (step-up): for an approved account whose approval code
  * was never entered (mistyped email, password forgotten before the first sign-in). Deletes the account
- * so the emailed code stops working and the email is free again; the card goes back to Sold for its
- * buyer, or On hold after its last allowed sign-up. → {ok, card: {publicId, status: "sold" | "held"}}
+ * so the emailed code stops working and the email is free again; the card goes back In stock, or On
+ * hold after its last allowed sign-up. → {ok, card: {publicId, status: "in_stock" | "held"}}
  */
 export const POST = ownerRoute<{ params: Promise<{ id: string }> }>({ stepUp: true }, async (req, ctx, owner) => {
   const userId = await uuidParam(ctx.params);

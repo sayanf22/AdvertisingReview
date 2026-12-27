@@ -11,8 +11,8 @@ lists where the build differs from the original plan.
 
 | Role | Who | Can |
 |---|---|---|
-| Owner (super admin) | The site owner only, created from the server command line | Generate card batches (one-time print file with card codes), sell cards, approve/reject/hold sign-ups, suspend accounts, release and replace cards, see all codes and businesses, read the audit log |
-| Staff (optional) | Shop counter | Mark cards Sold, see today's own sales. No staff accounts can be created yet (open question) |
+| Owner (super admin) | The site owner only, created from the server command line | Generate card batches (print file with the card fronts), put batches in stock, check and approve/reject/hold sign-ups, suspend accounts, release and replace cards, find shops by email, phone or name, read the audit log |
+| Staff | Not used | The `staff` role still exists in the database, but nothing in the console is open to it since the Sell screen was removed (FEAT-0) |
 | Shopkeeper (user) | An activated account | Edit only their own page, see only their own QR and analytics |
 | Visitor | Anyone scanning | View published pages, send Gaadi Hatao alerts (emailed to the car owner), call a Gaadi Hatao owner |
 
@@ -37,8 +37,8 @@ protection; `src/proxy.ts` only does fast redirects.
   - A sign-in from a new device emails the owner.
 - Optional extra: an IP allowlist for `/ar-hq` and `/api/owner/` in Nginx (commented block in
   `deploy/nginx/designtotap.conf`).
-- Owner sessions: 7 days on the signed-in device. Approve, resend code, cancel approval, print file, 
-  export, replace card and adding a passkey need a **step-up**: an authenticator code within the last 10 minutes
+- Owner sessions: 7 days on the signed-in device. Generate batch, approve, resend code, cancel approval, export,
+  replace card and adding a passkey need a **step-up** (the print file doesn't: it holds nothing secret): an authenticator code within the last 10 minutes
   (`POST /api/owner/step-up`). The Security page has *Sign out everywhere*.
 - Every owner action writes the insert-only `audit_log` (no update or delete, enforced by triggers and grants).
 
@@ -46,24 +46,57 @@ protection; `src/proxy.ts` only does fast redirects.
 
 As built, per [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 4 and 6:
 
-- There is no sign-up page. New accounts start only from a **sold** card: card code (under the scratch-off panel) →
-  email + password + details → owner approval → 6-digit approval code by email → first sign-in. No owner-created logins.
+- There is no sign-up page. New accounts start only from a card **in stock**: scan → sign-up form (email, password,
+  name, mobile number, business name; empty for a personal page) → the owner checks the person and approves →
+  6-digit approval code by email → first sign-in. No owner-created logins. Cards are normal printed cards: no card
+  code, no scratch panel, no sale step (FEAT-0).
+- The mobile number is required (an Indian mobile, stored as E.164, `+91` and 10 digits starting 6–9).
+- A card is named after its business, or after the person for a personal page (or when no business name was
+  given). The account's email is its main ID: it is shown wherever a card or shop appears, and the owner can search
+  Users, Codes and Live pages by email, phone number or name.
 - Sign-in is email + password on `POST /api/auth/sign-in/account` (Argon2id, 15–128 characters, breached-password
   check that fails closed); forgot password by a 1-hour, single-use email link. The sign-in form answers the same for
   every email (body and timing); account state is shown only after the right password.
-- A card can be set up only after it is marked Sold, and only with its card code.
+- A card can be set up only while it is In stock (the owner marks a printed batch in stock).
 - Changing a login email is not offered (Better Auth's `change-email` is disabled). If an approved buyer mistyped
   the email or forgot the password before the first sign-in, the owner uses **Cancel approval** (step-up): the account
-  is deleted, the emailed code stops working, and the card goes back to Sold (On hold after its last sign-up) so the
-  buyer signs up again with the card code.
+  is deleted, the emailed code stops working, and the card goes back In stock (On hold after its last sign-up) so the
+  person signs up again from the card.
+
+### 2.1 Trade-off: owner approval is the gate (FEAT-0)
+
+Without a card code, **anyone who scans a card that is in stock can send a sign-up request** for it, for example
+someone who photographs a card on the shelf. Nothing goes live and no card is bound until the owner approves, so the
+owner must check the person before approving: the approval screen shows the name, the mobile number (tap to call),
+the email, the card ID and batch, when the request was sent, the device, and how many requests the card has had.
+Call the number if anything looks wrong. A wrong request is rejected and the card goes back In stock; *Hold card*
+blocks a card that looks targeted.
+
+The other controls stay as they were:
+
+- one waiting request per card (card `claim_pending`, unique index on open claims), and 3 requests per card in total,
+  then the card goes On hold until the owner releases it;
+- Turnstile on every request, 5 per hour and 20 per day per network, 3 per email per day (over it: the same answer,
+  nothing recorded), and the global sign-up circuit (100 per hour, then Turnstile is forced and the owner is emailed);
+- the same answer and timing (at least 1.2 s) for a new email and one that already has an account; the card's answer
+  (unknown, not in stock, being set up, on hold) is the same text for all and doesn't depend on the email;
+- approval needs the owner's step-up code; the 6-digit approval code is emailed, works only after the right password,
+  for 7 days and 5 tries;
+- the permanent binding trigger (`qr_binding_guard`).
+
+What is weaker than before, and accepted: a stranger can use up a card's 3 requests (the card then goes On hold and
+the owner is emailed), or keep a card "being set up" until the owner rejects the request. Both cost the stranger
+Turnstile checks and per-network requests, and the owner sees every one. Reading the card's /setup screen after a
+request also tells whether the email already had an account (the card stays In stock instead of "being set up"); the
+same per-network and per-card limits cap that, and every such request still counts against the card.
 
 ## 3. QR setup flow
 
-As built, per [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 2–5: card states
-`generated → in_stock → sold → claim_pending → approved → active` (plus `held`, `suspended`, `retired`), an
-8-character card code under a scratch-off panel (stored as an HMAC with `CARD_PEPPER`), a 6-digit approval code
-emailed after approval, per-card attempt and sign-up limits on the card row, `/q` and `/t` answering 302, and a
-permanent QR-to-account binding enforced by a database trigger.
+As built, per [qr-claim-implementation-plan.md](qr-claim-implementation-plan.md) sections 2–5 and its section 0
+(FEAT-0): card states `generated → in_stock → claim_pending → approved → active` (plus `held`, `suspended`,
+`retired`; `sold` is legacy and works like `in_stock`), no card code, a 6-digit approval code emailed after approval,
+per-card sign-up limits on the card row, `/q` and `/t` answering 302, and a permanent QR-to-account binding enforced
+by a database trigger.
 
 ## 4. Sessions and requests
 
@@ -71,8 +104,8 @@ permanent QR-to-account binding enforced by a database trigger.
   (`dtt.session_token` on http in tests): `HttpOnly; Secure; SameSite=Strict; Path=/`. Users stay signed in for 30
   days, the owner for 7 (client's choice; longer than NIST SP 800-63B-4 suggests for a 2FA account, which is why
   sensitive owner actions keep the step-up). A new session id on every sign-in.
-- Other cookies: `__Host-dtt_pv` (15-minute pending verification before the approval code), `__Host-dtt_claim`
-  (30-minute claim ticket after the right card code), `__Secure-dtt.two_factor` (owner 2FA step), `dtt_src`
+- Other cookies: `__Host-dtt_pv` (15-minute pending verification before the approval code),
+  `__Secure-dtt.two_factor` (owner 2FA step), `dtt_src`
   (60 s, `Path=/api/events`, scan source for the view beacon). All `HttpOnly`.
 - Sessions are re-checked on every page load and request (`getSession` wrapper: status, idle time, role), and revoked
   on suspend, password reset (all) and password change (all others).
@@ -204,14 +237,14 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | Frontend module | Endpoints |
 |---|---|
 | `lib/auth.ts` | `POST /api/auth/sign-in/account`, `/request-password-reset`, `/reset-token-valid`, `/reset-password`, `/change-password`, `/sign-out`, `GET /api/auth/get-session`; owner: `/sign-in/email`, `/two-factor/verify-totp` |
-| `lib/claims.ts` | `POST /api/claim/code`, `POST /api/claim/signup`, `POST /api/auth/verify-approval`, `POST /api/auth/resend-approval` |
+| `lib/claims.ts` | `POST /api/claim/signup` (with the card's `publicId`; no card code since FEAT-0), `POST /api/auth/verify-approval`, `POST /api/auth/resend-approval` |
 | `lib/draft.ts` | `GET/PUT /api/me/profile`, `POST /api/me/publish`, `POST /api/me/onboarding`, `POST /api/me/reset-kind` (rules: plan section 11.1) |
 | `lib/image.ts` | `POST /api/me/media` |
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
 | `components/editor/ai-builder.tsx` | `POST /api/me/ai-prefill` |
 | `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}` |
 | `/p/{slug}` page | server component on `public_profile_by_slug`; `POST /api/pages/verify` for the robot check |
-| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export, codes, codes/{publicId}/deactivate\|release\|replace, businesses, audit, sales/recent, step-up}`, `POST /api/staff/sell` |
+| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export, codes, codes/{publicId}/deactivate\|release\|replace, businesses, audit, step-up}` (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
 | `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |
 | `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |
 
@@ -242,7 +275,7 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
   `src/server/http/ip.ts`).
 - Secrets in `/etc/designtotap/env` (mode 600, generated by the setup script); never in git or logs. The app refuses
   to start in production with test keys, placeholders or test overrides.
-- Audit log table: owner sign-ins, approvals, rejections, holds, suspensions, batches, print files, exports, sales,
+- Audit log table: owner sign-ins, approvals, rejections, holds, suspensions, batches, print files, exports,
   releases, card replacements, publishes (who, what, when, IP as an HMAC).
 - Backups: daily `pg_dump` + media, encrypted with age, 14 kept, copied off the server with rclone to a Cloudflare
   R2 bucket (token scoped to that bucket, 30-day bucket lock so the server can't delete copies, 90-day lifecycle
@@ -278,11 +311,13 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
 - **Car alerts**: at most 10 alert emails per car per UTC day (`LIMITS.gaadiHatao.emailsPerCarDay`), on top of the
   50 a day across all cars; the owner is emailed once when a car reaches it.
 - **Owner sign-in without the phone**: the sign-in screen takes one of the backup codes (each works once).
-- **Batches**: *Generate batch* needs the step-up code (``POST /api/owner/batches``), which also covers the print-file
-  download straight after (same 10-minute window; later downloads ask again). There is no confirmation box. Downloading
-  no longer puts cards in stock: the owner taps *Mark as in stock* when the printed cards arrive
-  (``POST /api/owner/batches/{id}/stock``, only after the download, audited ``batch.stock``). Only In stock cards can be
-  sold, and only Sold cards accept their card code.
+- **Batches**: *Generate batch* needs the step-up code (``POST /api/owner/batches``). There is no confirmation box. The
+  print file (``POST /api/owner/batches/{id}/print-file``) holds only the card fronts and a CSV of ids and links (no card
+  code since FEAT-0), so it needs no step-up: it is built on request, never stored, can be downloaded again (owner
+  session, same origin, 30 per owner per hour, every download audited ``batch.print_file``). Downloading doesn't put
+  cards in stock: the owner taps *Mark as in stock* when the printed cards arrive (``POST /api/owner/batches/{id}/stock``,
+  only after the first download, audited ``batch.stock``). Only In stock cards can be set up.
+- **Sell removed, no card code (FEAT-0)**: see section 2 and the trade-off in section 2.1.
 - **Live pages** (``/ar-hq/businesses``) is look-only: every published page with its owner, card and type, with links to
   open the page or manage the account in *Users*. Accounts are managed only in *Users*, cards only in *Codes*.
 - **New pages start blank**: no sample text, photos or menu. Visitors only see buttons with a link, real photos and

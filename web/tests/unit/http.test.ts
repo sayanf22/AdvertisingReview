@@ -166,10 +166,9 @@ describe("responses", () => {
 describe("limits", () => {
   it("holds the section 9 numbers", async () => {
     const { LIMITS } = await import("@/server/limits");
-    expect(LIMITS.cardCode).toMatchObject({ failsInRow: 5, lockSeconds: 1800, failsToHold: 10 });
-    expect(LIMITS.cardCode.perIpHour).toEqual({ points: 10, duration: 3600 });
-    expect(LIMITS.cardCode.perIpDay).toEqual({ points: 30, duration: 86400 });
-    expect(LIMITS.cardCode.globalWrongPerHour.points).toBe(200);
+    // FEAT-0: no card code, so no card-code limits; the sign-up limits and owner approval stay.
+    expect("cardCode" in LIMITS).toBe(false);
+    expect(LIMITS.printFile.perOwnerHour).toEqual({ points: 30, duration: 3600 });
     expect(LIMITS.signup).toMatchObject({ perCard: 3, waitingPerCard: 1 });
     expect(LIMITS.signup.perIpHour.points).toBe(5);
     expect(LIMITS.signup.perIpDay.points).toBe(20);

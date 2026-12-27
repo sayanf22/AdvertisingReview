@@ -19,7 +19,7 @@ import { isStepUpCancelled, useStepUp } from "./step-up";
 export type CardView = "grid" | "list";
 
 /** "Not active" filter order: the cards that need the owner come first. */
-const INACTIVE: CodeStatus[] = ["claim_pending", "approved", "held", "suspended", "sold", "in_stock", "generated", "retired"];
+const INACTIVE: CodeStatus[] = ["claim_pending", "approved", "held", "suspended", "in_stock", "generated", "retired"];
 const PAGE = 24;
 
 export function ViewToggle({ view, onChange }: { view: CardView; onChange: (v: CardView) => void }) {
@@ -186,6 +186,7 @@ function CardName({ card, showBatch, compact }: { card: OwnerCodeRow; showBatch:
   return (
     <>
       <p className={cn("text-sm font-bold break-words", !compact && "mt-3 line-clamp-2", !card.title && "text-slate")}>{card.title || "Not set up yet"}</p>
+      {card.email && <p className="mt-0.5 text-xs break-all text-graphite">{card.email}</p>}
       <p className="mt-0.5 font-mono text-[11px] font-semibold break-all text-graphite">{formatId(card.publicId)}</p>
       {showBatch && <p className="text-[11px] text-slate">{card.batch.code}</p>}
     </>
@@ -209,16 +210,8 @@ function Actions({ card, className, onToggle, onReplace }: { card: OwnerCodeRow;
           </Button>
         </>
       );
+    // Ready: whoever has the card scans it and sends a sign-up request (`sold` is legacy, the same).
     case "in_stock":
-      return (
-        <>
-          {/* Selling goes through the Sell screen (scan check, audit log). */}
-          <ButtonLink size="sm" className={className} href={`${OWNER_BASE}/sell?id=${card.publicId}`}>
-            Sell
-          </ButtonLink>
-          {deactivate}
-        </>
-      );
     case "sold":
       return deactivate;
     case "held":
@@ -250,7 +243,7 @@ function Actions({ card, className, onToggle, onReplace }: { card: OwnerCodeRow;
 /** What each status means, one line each, opened on demand. */
 function StatusHelp() {
   const [open, setOpen] = useState(false);
-  const order: CodeStatus[] = ["generated", "in_stock", "sold", "claim_pending", "approved", "active", "held", "suspended", "retired"];
+  const order: CodeStatus[] = ["generated", "in_stock", "claim_pending", "approved", "active", "held", "suspended", "retired"];
   return (
     <div className="mt-6">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex items-center gap-1.5 text-sm font-bold underline underline-offset-4">
@@ -288,14 +281,14 @@ function change(card: OwnerCodeRow) {
     case "held":
       return {
         title: "Activate this card?",
-        line: `It goes back to ${card.soldAt ? "Sold, ready for its buyer" : "In stock"}, with fresh attempt limits.`,
+        line: "It goes back In stock, so it can be set up again, with its sign-up count reset.",
         label: "Activate",
         run: () => releaseCard(card.publicId),
       };
     default:
       return {
         title: "Deactivate this card?",
-        line: "It goes On hold: it can't be sold or set up until you activate it.",
+        line: "It goes On hold: nobody can set it up until you activate it.",
         label: "Deactivate",
         run: () => deactivateCard(card.publicId),
       };

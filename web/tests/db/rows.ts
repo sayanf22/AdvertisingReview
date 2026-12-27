@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { expect } from "vitest";
 import pg from "pg";
-import { CARD_CODE_LENGTH, ID_LENGTH } from "@/lib/codes";
+import { ID_LENGTH } from "@/lib/codes";
 import type { Profile } from "@/lib/types";
 import { withSystem } from "@/server/db/context";
 import { batches, profiles, qrCodes, users } from "@/server/db/schema";
-import { hmac, randomCrockford } from "@/server/crypto";
+import { randomCrockford } from "@/server/crypto";
 
 /** Small row builders for the db tests. They insert as dtt_app in the `system` context, like the app. */
 
@@ -37,7 +37,7 @@ export async function makeCard(batchId: string, values: Partial<NewCard> = {}) {
   const [row] = await withSystem((tx) =>
     tx
       .insert(qrCodes)
-      .values({ publicId, batchId, status: "in_stock", cardCodeHmac: hmac("pepper", publicId, randomCrockford(CARD_CODE_LENGTH)), ...values })
+      .values({ publicId, batchId, status: "in_stock", ...values })
       .returning(),
   );
   return row!;

@@ -1,6 +1,6 @@
 "use client";
 
-import { Boxes, Building2, CirclePlay, KeyRound, LayoutDashboard, LogOut, PackageCheck, QrCode, ShieldCheck, Users } from "lucide-react";
+import { Boxes, Building2, CirclePlay, KeyRound, LayoutDashboard, LogOut, QrCode, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -13,7 +13,6 @@ import { StepUpProvider } from "./step-up";
 
 const nav = [
   { href: OWNER_BASE, label: "Overview", icon: LayoutDashboard },
-  { href: `${OWNER_BASE}/sell`, label: "Sell", icon: PackageCheck },
   { href: `${OWNER_BASE}/users`, label: "Users", icon: Users },
   { href: `${OWNER_BASE}/batches`, label: "Batches", icon: Boxes },
   { href: `${OWNER_BASE}/codes`, label: "Codes", icon: QrCode },
@@ -23,7 +22,6 @@ const nav = [
 /** The guide step that explains each console page. */
 const GUIDE_STEP: Record<string, string> = {
   [OWNER_BASE]: "o-overview",
-  [`${OWNER_BASE}/sell`]: "o-sell-scan",
   [`${OWNER_BASE}/users`]: "o-approve",
   [`${OWNER_BASE}/batches`]: "o-generate",
   [`${OWNER_BASE}/codes`]: "o-active",
@@ -160,7 +158,7 @@ export function AdminShell({ email, children }: { email: string; children: React
         </div>
 
         <nav
-          className="no-print fixed inset-x-2 bottom-2 z-40 grid grid-cols-6 rounded-2xl border border-line bg-paper/95 p-1 shadow-lg backdrop-blur lg:hidden"
+          className="no-print fixed inset-x-2 bottom-2 z-40 grid grid-cols-5 rounded-2xl border border-line bg-paper/95 p-1 shadow-lg backdrop-blur lg:hidden"
           aria-label="Owner mobile"
         >
           {nav.map((n) => {

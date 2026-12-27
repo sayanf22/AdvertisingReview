@@ -2,7 +2,7 @@ import type { qrStatus } from "../db/schema";
 
 /**
  * Card lifecycle (docs/qr-claim-implementation-plan.md section 2, state diagram). Every status change
- * in the card code goes through `assertMove`, so a change the diagram doesn't allow fails loudly
+ * in src/server goes through `assertMove`, so a change the diagram doesn't allow fails loudly
  * instead of silently corrupting a card. The database adds its own walls (qr_binding_guard: a bound
  * card stays bound, a retired card stays retired).
  */
@@ -10,26 +10,39 @@ import type { qrStatus } from "../db/schema";
 export type CardStatus = (typeof qrStatus.enumValues)[number];
 
 const MOVES: Readonly<Record<CardStatus, readonly CardStatus[]>> = {
-  // print file downloaded
+  // the owner marks the printed batch in stock
   generated: ["in_stock"],
-  // staff sells it; owner deactivates it (lost or stolen stock)
-  in_stock: ["sold", "held"],
-  // card code + sign-up sent; 10 wrong card codes, the sign-up limit reached, or owner deactivates it
-  sold: ["claim_pending", "held"],
-  // owner rejects (sign-up deleted); owner holds or 3rd rejection; owner approves
-  claim_pending: ["sold", "held", "approved"],
+  // sign-up sent (there is no card code and no sale step: owner approval is the gate); the sign-up
+  // limit reached, or the owner deactivates it (lost or stolen stock)
+  in_stock: ["claim_pending", "held"],
+  // legacy: cards sold before FEAT-0 (drizzle/0005 moved them to in_stock); treated exactly like in_stock
+  sold: ["claim_pending", "held", "in_stock"],
+  // owner rejects (sign-up deleted): back in stock; owner holds or 3rd rejection; owner approves
+  claim_pending: ["in_stock", "held", "approved"],
   // user enters the approval code (src/server/auth/card-auth-plugin.ts); owner cancels an approval whose
-  // code was never entered (account deleted): back to sale, or On hold after the card's last sign-up
-  approved: ["active", "sold", "held"],
+  // code was never entered (account deleted): back in stock, or On hold after the card's last sign-up
+  approved: ["active", "in_stock", "held"],
   // owner suspends the account; owner replaces a damaged card
   active: ["suspended", "retired"],
   // owner reactivates
   suspended: ["active"],
-  // owner releases after checking (counters reset): back to sold, or to stock if it was never sold
-  held: ["sold", "in_stock"],
+  // owner releases after checking (counters reset): back in stock
+  held: ["in_stock"],
   // final: a retired card is never bound to anyone again
   retired: [],
 };
+
+/** Statuses in which anyone holding the card can send a sign-up request (`sold` is legacy, see above). */
+export const READY_FOR_SETUP: readonly CardStatus[] = ["in_stock", "sold"];
+
+export const isReadyForSetup = (status: CardStatus) => READY_FOR_SETUP.includes(status);
+
+/** Counts per status for the console: legacy `sold` cards are counted as `in_stock`. Changes `counts`. */
+export function foldLegacySold<T extends Partial<Record<CardStatus, number>>>(counts: T): T {
+  const sold = counts.sold ?? 0;
+  if (sold > 0) Object.assign(counts, { in_stock: (counts.in_stock ?? 0) + sold, sold: 0 });
+  return counts;
+}
 
 export function canMove(from: CardStatus, to: CardStatus): boolean {
   return MOVES[from].includes(to);
@@ -54,14 +67,14 @@ export function assertMove(from: CardStatus, to: CardStatus): void {
  * the account's new active card while the old one is retired. Only `replaceCard` uses it.
  */
 export function assertReplacementTarget(status: CardStatus): void {
-  if (status !== "in_stock") throw new CardMoveError(status, "active");
+  if (!isReadyForSetup(status)) throw new CardMoveError(status, "active");
 }
 
-/** Plain names for owner/staff messages (the console has its own labels). */
+/** Plain names for owner messages (the console has its own labels). */
 export const STATUS_NAME: Readonly<Record<CardStatus, string>> = {
   generated: "not in stock yet",
   in_stock: "in stock",
-  sold: "sold",
+  sold: "in stock",
   claim_pending: "waiting for approval",
   approved: "approved",
   active: "active",

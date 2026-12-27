@@ -11,7 +11,7 @@ export type CardNoticeKind = "invalid" | "unsold" | "busy" | "held" | "closed" |
 
 const copy: Record<CardNoticeKind, { icon: React.ReactNode; title: string; line?: string }> = {
   invalid: { icon: <Ban className="size-6" />, title: "This code isn't valid." },
-  unsold: { icon: <Store className="size-6" />, title: "Not activated yet", line: "This card hasn't been sold. Buy it at the shop to set it up." },
+  unsold: { icon: <Store className="size-6" />, title: "This card isn't ready yet", line: "It can't be set up yet. Please ask the shop." },
   busy: { icon: <Clock className="size-6" />, title: "This card is being set up", line: "If it's yours, sign in with your email and password once the shop approves it." },
   held: { icon: <ShieldAlert className="size-6" />, title: "On hold", line: "This card is on hold until the shop checks it. Please contact the shop." },
   closed: { icon: <ShieldAlert className="size-6" />, title: "No longer active", line: "This card no longer opens a page. Please contact the shop." },

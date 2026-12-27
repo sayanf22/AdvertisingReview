@@ -1,6 +1,6 @@
 import { fail } from "../http/response";
 import { getAuth } from "./auth";
-import { deleteSessionById, isStaffRole, loadSessionFacts, revokeAllSessions, sessionVerdict, touchSession, type SessionFacts } from "./session-policy";
+import { deleteSessionById, loadSessionFacts, revokeAllSessions, sessionVerdict, touchSession, type SessionFacts } from "./session-policy";
 
 /**
  * Server-side session checks for route handlers, server actions and server components (D7, D10).
@@ -57,13 +57,6 @@ export async function requireUser(headers: Headers): Promise<AppSession> {
 export async function requireOwner(headers: Headers): Promise<AppSession> {
   const s = await getSession(headers);
   if (!s || s.user.role !== "owner") throw fail.notFound();
-  return s;
-}
-
-/** Owner or shop staff (the Sell screen). 404 otherwise. */
-export async function requireStaffOrOwner(headers: Headers): Promise<AppSession> {
-  const s = await getSession(headers);
-  if (!s || !isStaffRole(s.user.role)) throw fail.notFound();
   return s;
 }
 

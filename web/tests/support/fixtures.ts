@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createOTP } from "@better-auth/utils/otp";
 import { generateRandomString, symmetricEncrypt } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
-import { CARD_CODE_LENGTH, ID_LENGTH } from "@/lib/codes";
+import { ID_LENGTH } from "@/lib/codes";
 import { hashPassword } from "@/server/auth/argon2";
 import { config } from "@/server/config";
 import { hmac, randomCrockford, randomDigits } from "@/server/crypto";
@@ -46,9 +46,6 @@ async function makeCard(status: (typeof qrCodes.$inferInsert)["status"], account
         publicId,
         batchId: batch!.id,
         status,
-        cardCodeHmac: hmac("pepper", publicId, randomCrockford(CARD_CODE_LENGTH)),
-        soldAt: new Date(),
-        soldBy: ownerId,
         accountId: accountId ?? null,
       })
       .returning();

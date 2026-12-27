@@ -36,6 +36,13 @@
       "when": 1798124062788,
       "tag": "0004_email_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798372840737,
+      "tag": "0005_no_card_code",
+      "breakpoints": true
     }
   ]
 }

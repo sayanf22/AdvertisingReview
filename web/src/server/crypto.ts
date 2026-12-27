@@ -14,10 +14,12 @@ import { config } from "./config";
 /**
  * Server crypto helpers (plan section 3.1, D14, D24).
  *
- * - Card codes and approval codes are random, so a keyed fast hash is enough:
- *   `hmac("pepper", publicId, code)` = HMAC-SHA256(CARD_PEPPER, "publicId:code").
+ * - Approval codes are random, so a keyed fast hash is enough:
+ *   `hmac("pepper", userId, code)` = HMAC-SHA256(CARD_PEPPER, "userId:code"). (Cards have no card
+ *   code since FEAT-0.)
  * - Other keyed hashes (IP, email) use keys derived from APP_SECRET with HKDF, one key per purpose.
- * - AES-256-GCM for the print file (PRINT_FILE_KEY) and encrypted job payloads (hkdf("job-payload")).
+ * - AES-256-GCM for encrypted job payloads (hkdf("job-payload")). PRINT_FILE_KEY is still required by
+ *   the config but no longer used: print files hold nothing secret and are not stored.
  * - All randomness comes from the CSPRNG; `randomInt` has no modulo bias.
  */
 
@@ -101,7 +103,7 @@ export function printFileKey(): Buffer {
   return Buffer.from(config().PRINT_FILE_KEY, "base64");
 }
 
-/** Random Crockford Base32 string (QR public ids: 12, card codes: 8). 5 bits of entropy per character. */
+/** Random Crockford Base32 string (QR public ids: 12). 5 bits of entropy per character. */
 export function randomCrockford(length: number): string {
   if (!Number.isInteger(length) || length < 1 || length > 64) throw new Error("randomCrockford: bad length");
   let out = "";

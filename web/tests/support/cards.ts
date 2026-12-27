@@ -1,17 +1,18 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { eq } from "drizzle-orm";
 import { expect } from "vitest";
-import { CARD_CODE_LENGTH, ID_LENGTH } from "@/lib/codes";
+import { ID_LENGTH } from "@/lib/codes";
 import { starterProfile } from "@/lib/profiles";
-import { hmac, randomCrockford } from "@/server/crypto";
+import { randomCrockford } from "@/server/crypto";
 import { withSystem } from "@/server/db/context";
 import { batches, profiles, qrCodes, users } from "@/server/db/schema";
 import { makeOwnerAccount, totpCode, type FixtureOwner } from "./fixtures";
 import { Client } from "./http";
 
 /**
- * Card-flow helpers for the phase C API tests: cards with a known card code, published pages, an
- * owner signed in with password + TOTP (and step-up), and print-file parsing.
+ * Card-flow helpers for the phase C API tests: cards in a given state (no card codes since FEAT-0),
+ * sign-up requests, published pages, an owner signed in with password + TOTP (and step-up), and
+ * print-file parsing.
  */
 
 export const TURNSTILE = { turnstileToken: "ok" };
@@ -30,16 +31,15 @@ async function creator() {
   return creatorId;
 }
 
-export type FixtureCard = { id: string; publicId: string; code: string; batchId: string };
+export type FixtureCard = { id: string; publicId: string; batchId: string };
 
-/** A card in `status` with a known card code (sold cards are "sold" by the fixture owner). */
+/** A card in `status` (default In stock: ready to be set up). */
 export async function makeCard(
-  status: (typeof qrCodes.$inferInsert)["status"] = "sold",
+  status: (typeof qrCodes.$inferInsert)["status"] = "in_stock",
   opts: { signupsUsed?: number; accountId?: string } = {},
 ): Promise<FixtureCard> {
   const createdBy = await creator();
   const publicId = randomCrockford(ID_LENGTH);
-  const code = randomCrockford(CARD_CODE_LENGTH);
   return withSystem(async (tx) => {
     const [batch] = await tx.insert(batches).values({ name: `Cards ${publicId.slice(0, 4)}`, size: 1, createdBy, status: "ready" }).returning();
     const [row] = await tx
@@ -48,14 +48,11 @@ export async function makeCard(
         publicId,
         batchId: batch!.id,
         status,
-        cardCodeHmac: hmac("pepper", publicId, code),
-        soldAt: status === "in_stock" || status === "generated" ? null : new Date(),
-        soldBy: status === "in_stock" || status === "generated" ? null : createdBy,
         signupsUsed: opts.signupsUsed ?? 0,
         accountId: opts.accountId ?? null,
       })
       .returning();
-    return { id: row!.id, publicId, code, batchId: batch!.id };
+    return { id: row!.id, publicId, batchId: batch!.id };
   });
 }
 
@@ -113,7 +110,7 @@ export async function download(client: Client, method: "GET" | "POST", path: str
   return { status: res.status, headers: res.headers, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
 
-export type PrintFileRow = { printedId: string; qrLink: string; nfcLink: string; code: string };
+export type PrintFileRow = { printedId: string; qrLink: string; nfcLink: string };
 
 /** The files in a print-file ZIP and the parsed CSV rows. */
 export function readPrintFile(zip: Uint8Array) {
@@ -124,7 +121,7 @@ export function readPrintFile(zip: Uint8Array) {
   const lines = strFromU8(files[csvName]!).trim().split("\n");
   const cells = (line: string) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1]!.replace(/""/g, '"'));
   const [header, ...rest] = lines.map(cells);
-  const rows: PrintFileRow[] = rest.map(([printedId, qrLink, nfcLink, code]) => ({ printedId: printedId!, qrLink: qrLink!, nfcLink: nfcLink!, code: code! }));
+  const rows: PrintFileRow[] = rest.map(([printedId, qrLink, nfcLink]) => ({ printedId: printedId!, qrLink: qrLink!, nfcLink: nfcLink! }));
   return { names, header, rows, pdf: files[pdfName]! };
 }
 
@@ -139,11 +136,6 @@ export async function waitForBatch(client: Client, batchId: string, state = "rea
   }
 }
 
-/** Card code → ticket cookie on `client`. */
-export async function enterCode(client: Client, publicId: string, code: string) {
-  return client.post<{ ok?: true; error?: string; triesLeft?: number; lockedFor?: number; held?: true }>("/api/claim/code", { publicId, code, ...TURNSTILE });
-}
-
 export const signupBody = (email: string, extra: Record<string, unknown> = {}) => ({
   email,
   password: "harbour violet sparrow candle 77",
@@ -153,6 +145,11 @@ export const signupBody = (email: string, extra: Record<string, unknown> = {}) =
   ...TURNSTILE,
   ...extra,
 });
+
+/** The sign-up request a card's /setup screen sends (POST /api/claim/signup). */
+export async function sendSignup(client: Client, publicId: string, email: string, extra: Record<string, unknown> = {}) {
+  return client.post<{ ok?: true; error?: string; held?: true; code?: string }>("/api/claim/signup", { publicId, ...signupBody(email, extra) });
+}
 
 /** A GET of /q or /t without following the redirect. */
 export async function scan(path: string, opts: { ip?: string; ua?: string; method?: "GET" | "HEAD"; headers?: Record<string, string> } = {}) {

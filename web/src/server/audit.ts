@@ -5,10 +5,10 @@ import { redact } from "./log";
 
 /**
  * Insert-only audit log (plan section 7): every owner action (approve, reject, hold, release, export,
- * print file, sell, replace card, suspend, role change) and every login. Write it in the same
+ * print file, replace card, suspend, role change) and every login. Write it in the same
  * transaction as the change, so there is never a change without its record.
  *
- * - `action`: dotted lowercase name, e.g. `card.sell`, `user.approve`, `batch.print_file`.
+ * - `action`: dotted lowercase name, e.g. `card.replace`, `user.approve`, `batch.print_file`.
  * - `target`: what was acted on, as an id (`qr:7K3M9P2QXH4T`, `user:<uuid>`), never an email.
  * - `ip`: stored only as HMAC (hkdf key "hmac:ip").
  * - `meta`: small facts; secret-looking keys are dropped and emails masked (same rules as the logger).

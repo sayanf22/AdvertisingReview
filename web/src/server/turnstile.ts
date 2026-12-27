@@ -28,7 +28,6 @@ export type TurnstileAction =
   | "sign_in"
   | "owner_sign_in"
   | "forgot_password"
-  | "card_code"
   | "signup"
   | "scan_check"
   | "page_check"

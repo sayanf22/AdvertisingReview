@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowRight, Check, Clock, KeyRound, LoaderCircle, MailCheck, PackageCheck, UserRound } from "lucide-react";
+import { ArrowRight, Check, Clock, KeyRound, LoaderCircle, MailCheck, PackageCheck, PhoneCall, UserRound } from "lucide-react";
 import { AnimatePresence, m, useAnimationControls } from "motion/react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -10,46 +10,38 @@ import { Qr } from "@/components/ui/qr";
 import { Turnstile } from "@/components/ui/turnstile";
 import { WatchButton } from "@/components/guide/watch-button";
 import { brand } from "@/lib/brand";
-import { checkCardCode, requestSignup, SIGNUPS_PER_CARD } from "@/lib/claims";
+import { requestSignup, SIGNUPS_PER_CARD } from "@/lib/claims";
 import { cn } from "@/lib/cn";
-import { CARD_CODE_LENGTH, formatCardCode, formatId, normalizeCode, qrUrl } from "@/lib/codes";
+import { formatId, qrUrl } from "@/lib/codes";
 import { customerGuide } from "@/lib/guide/customer";
 import { passwordProblem } from "@/lib/password";
 import { CardNotice } from "./card-notice";
 
-const steps = ["Card code", "Sign up", "Approval"];
-type Step = "intro" | "code" | "signup" | "sent" | "held";
+const steps = ["Sign up", "Approval"];
+type Step = "intro" | "signup" | "sent" | "held";
 
 const introSteps = [
-  { icon: KeyRound, title: "Card code", line: "Scratch the panel on the back of the card" },
-  { icon: UserRound, title: "Create your account", line: "Email and password, sent to the shop" },
+  { icon: UserRound, title: "Create your account", line: "Email, password, your name and mobile number" },
+  { icon: PhoneCall, title: "The shop checks it", line: "They may call you before they approve" },
   { icon: MailCheck, title: "Approval, then build", line: "We email a code. Sign in and set up your page" },
 ];
 
 /**
- * What a Sold card opens (/setup/{id} renders it only for Sold cards): card code (printed on the back)
- * → sign-up (email + password) → sent to the owner. There is no other way to sign up.
- * POST /api/claim/code returns a 30-minute HttpOnly claim ticket for this card; POST /api/claim/signup
- * needs that ticket (docs/qr-claim-implementation-plan.md section 4). Both need the robot check, and
- * the limits shown here are enforced on the server.
+ * What a card in stock opens (/setup/{id} renders it only for those): sign-up (email, password, name,
+ * phone, business name) → sent to the owner, who checks the person (for example by calling them)
+ * before approving. There is no card code and no other way to sign up. POST /api/claim/signup needs
+ * the robot check, and the limits shown here are enforced on the server
+ * (docs/qr-claim-implementation-plan.md section 4).
  */
-export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string; lockedFor?: number }) {
+export function ClaimFlow({ qrId }: { qrId: string }) {
   const id = useId();
   const [step, setStep] = useState<Step>("intro");
-  const [code, setCode] = useState("");
   const [form, setForm] = useState({ email: "", password: "", password2: "", ownerName: "", businessName: "", phone: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [lockedFor, setLockedFor] = useState(lockedAtStart);
   const [token, setToken] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const shake = useAnimationControls();
-
-  useEffect(() => {
-    if (lockedFor <= 0) return;
-    const t = window.setTimeout(() => setLockedFor((s) => s - 1), 1000);
-    return () => window.clearTimeout(t);
-  }, [lockedFor]);
 
   const fail = (msg: string) => {
     setError(msg);
@@ -62,46 +54,25 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
     setResetKey((k) => k + 1);
   };
 
-  const submitCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (code.length < CARD_CODE_LENGTH || lockedFor > 0 || !token || busy) return;
-    setBusy(true);
-    const r = await checkCardCode(qrId, code, token);
-    spendToken();
-    setBusy(false);
-    if ("ok" in r) {
-      setError("");
-      setStep("signup");
-      return;
-    }
-    setCode("");
-    if (r.held) return setStep("held");
-    if (r.lockedFor) setLockedFor(r.lockedFor);
-    fail(r.error);
-  };
-
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => (setForm((f) => ({ ...f, [k]: e.target.value })), setError(""));
 
   const submitSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    if (!form.phone.trim()) return fail("Enter your 10-digit mobile number.");
     const problem = passwordProblem(form.password, { email: form.email, name: form.ownerName, business: form.businessName });
     if (problem) return fail(problem);
     if (form.password !== form.password2) return fail("The two passwords don't match.");
     if (!token) return fail("Please complete the robot check and try again.");
     setBusy(true);
-    const r = await requestSignup({ ...form, turnstileToken: token });
+    const r = await requestSignup(qrId, { ...form, turnstileToken: token });
     spendToken();
     setBusy(false);
     if ("ok" in r) {
       setStep("sent");
       return;
     }
-    if (r.restart) {
-      // The claim ticket is gone (expired, used or the card changed): start again from the card code.
-      setCode("");
-      setStep(r.held ? "held" : "code");
-    }
+    if (r.held) return setStep("held");
     fail(r.error);
   };
 
@@ -136,7 +107,7 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
             </li>
           ))}
         </ol>
-        <Button size="lg" className="mt-8 w-full" onClick={() => setStep("code")}>
+        <Button size="lg" className="mt-8 w-full" onClick={() => setStep("signup")}>
           Start setup <ArrowRight className="size-4" />
         </Button>
         <div className="mt-2">
@@ -147,11 +118,11 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
     );
   }
 
-  const at = step === "code" ? 0 : step === "signup" ? 1 : 2;
+  const at = step === "signup" ? 0 : 1;
 
   return (
     <div>
-      <ol className="mb-8 grid grid-cols-3 gap-2" aria-label="Setup progress">
+      <ol className="mb-8 grid grid-cols-2 gap-2" aria-label="Setup progress">
         {steps.map((s, i) => (
           <li key={s} aria-current={i === at ? "step" : undefined}>
             <span className={cn("block h-1 rounded-full transition-colors duration-500", i <= at ? "bg-ink" : "bg-cloud")} />
@@ -164,54 +135,14 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
 
       <AnimatePresence mode="wait" initial={false}>
         <m.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.28 }}>
-          {step === "code" && (
-            <form onSubmit={submitCode}>
-              <span className="grid size-12 place-items-center rounded-full bg-mist">
-                <KeyRound className="size-5" />
-              </span>
-              <h1 className="mt-6 text-3xl leading-tight font-extrabold tracking-[-0.03em]">Enter your card code</h1>
-              <p className="mt-2 text-[0.9375rem] text-slate">Scratch the panel on the back of your card to see the 8-character code.</p>
-              <p className="mt-1 font-mono text-xs font-semibold text-graphite">{formatId(qrId)}</p>
-              <m.div animate={shake} className="mt-7">
-                <label htmlFor={`${id}-c`} className="sr-only">
-                  Card code
-                </label>
-                <input
-                  id={`${id}-c`}
-                  value={formatCardCode(code)}
-                  onChange={(e) => (setCode(normalizeCode(e.target.value).slice(0, CARD_CODE_LENGTH)), setError(""))}
-                  disabled={lockedFor > 0}
-                  inputMode="text"
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={CARD_CODE_LENGTH + 1}
-                  placeholder="XXXX-XXXX"
-                  className={cn(
-                    "h-16 w-full rounded-2xl border-2 bg-paper px-4 text-center font-mono text-2xl font-bold tracking-[0.2em] uppercase outline-none transition-colors placeholder:text-steel focus:border-ink disabled:opacity-50",
-                    error ? "border-ink/70 bg-mist" : code ? "border-ink" : "border-line",
-                  )}
-                />
-              </m.div>
-              <Turnstile action="card_code" onToken={setToken} resetKey={resetKey} className="mt-4" />
-              <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
-                {lockedFor > 0 ? `Too many wrong codes. Try again in ${Math.ceil(lockedFor / 60)} min.` : error}
-              </p>
-              <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || lockedFor > 0 || code.length < CARD_CODE_LENGTH || !token}>
-                {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Continue"}
-              </Button>
-              <p className="mt-4 text-center text-xs font-medium text-slate">Don&apos;t buy a card if its panel is already scratched.</p>
-            </form>
-          )}
-
           {step === "signup" && (
             <form onSubmit={submitSignup}>
               <span className="grid size-12 place-items-center rounded-full bg-ink text-paper">
                 <UserRound className="size-5" />
               </span>
               <h1 className="mt-6 text-3xl leading-tight font-extrabold tracking-[-0.03em]">Create your account</h1>
-              <p className="mt-2 text-[0.9375rem] text-slate">The shop checks your details. Once approved, we email you a code to finish signing in.</p>
+              <p className="mt-2 text-[0.9375rem] text-slate">The shop checks your details and may call you. Once approved, we email you a code to finish signing in.</p>
+              <p className="mt-1 font-mono text-xs font-semibold text-graphite">{formatId(qrId)}</p>
               <m.div animate={shake} className="mt-7 space-y-4">
                 <Field label="Email" htmlFor={`${id}-e`}>
                   <Input id={`${id}-e`} type="email" inputMode="email" autoComplete="username" autoCapitalize="none" maxLength={120} value={form.email} onChange={set("email")} placeholder="you@yourshop.in" autoFocus />
@@ -225,11 +156,11 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
                 <Field label="Your name" htmlFor={`${id}-n`}>
                   <Input id={`${id}-n`} autoComplete="name" maxLength={60} value={form.ownerName} onChange={set("ownerName")} />
                 </Field>
-                <Field label="Business or page name" htmlFor={`${id}-b`}>
-                  <Input id={`${id}-b`} autoComplete="organization" maxLength={60} value={form.businessName} onChange={set("businessName")} />
+                <Field label="Mobile number" htmlFor={`${id}-ph`} hint="The shop may call this number to check it's you.">
+                  <Input id={`${id}-ph`} type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={form.phone} onChange={set("phone")} placeholder="98765 43210" />
                 </Field>
-                <Field label="Phone" htmlFor={`${id}-ph`} hint="Optional">
-                  <Input id={`${id}-ph`} type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={form.phone} onChange={set("phone")} />
+                <Field label="Business name" htmlFor={`${id}-b`} hint="Leave it empty for a personal page. Your name is used then.">
+                  <Input id={`${id}-b`} autoComplete="organization" maxLength={60} value={form.businessName} onChange={set("businessName")} />
                 </Field>
               </m.div>
               <Turnstile action="signup" onToken={setToken} resetKey={resetKey} className="mt-4" />
@@ -239,7 +170,7 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
               <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || !token}>
                 {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Send for approval"}
               </Button>
-              <p className="mt-4 text-center text-xs font-medium text-slate">Each card allows {SIGNUPS_PER_CARD} sign-up requests. Use your real details.</p>
+              <p className="mt-4 text-center text-xs font-medium text-slate">Each card allows {SIGNUPS_PER_CARD} sign-up requests. Use your real details: the shop checks them.</p>
             </form>
           )}
 
@@ -250,7 +181,7 @@ export function ClaimFlow({ qrId, lockedFor: lockedAtStart = 0 }: { qrId: string
                 <Clock className="size-7" />
               </span>
               <h1 className="mt-6 text-3xl font-extrabold tracking-[-0.03em]">Waiting for approval</h1>
-              <p className="mt-2 text-[0.9375rem] text-slate">Your request has gone to the shop. You&apos;ll get an email when it&apos;s approved.</p>
+              <p className="mt-2 text-[0.9375rem] text-slate">Your request has gone to the shop. They may call you to check. You&apos;ll get an email when it&apos;s approved.</p>
               <ul className="mt-6 w-full space-y-2 text-left">
                 {[
                   { icon: Check, text: "Account request sent", done: true },

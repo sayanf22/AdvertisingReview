@@ -25,22 +25,10 @@ export const LIMITS = {
     unknownIdsHard: { points: 60, duration: 10 * MINUTE },
   },
 
-  /** POST /api/claim/code (card code on a sold card). */
-  cardCode: {
-    /** Wrong codes in a row on one card before it locks. */
-    failsInRow: 5,
-    lockSeconds: 30 * MINUTE,
-    /** Wrong codes in total on one card before it goes On hold and the owner is emailed. */
-    failsToHold: 10,
-    perIpHour: { points: 10, duration: HOUR },
-    perIpDay: { points: 30, duration: DAY },
-    /** Wrong codes across all cards per hour before Turnstile is forced for everyone. */
-    globalWrongPerHour: { points: 200, duration: HOUR },
-    /** Claim ticket issued after the right code. */
-    ticketSeconds: 30 * MINUTE,
-  },
-
-  /** POST /api/claim/signup. */
+  /**
+   * POST /api/claim/signup, sent from the card's /setup screen. Cards have no card code (FEAT-0), so
+   * these limits, Turnstile and the owner's approval (after checking the person) stop sign-up abuse.
+   */
   signup: {
     /** Sign-up requests per card in total; the next one puts the card On hold. */
     perCard: 3,
@@ -121,6 +109,11 @@ export const LIMITS = {
     touchEverySeconds: MINUTE,
   },
 
+  /**
+   * POST /api/owner/batches/{id}/print-file: built on request (no secrets in it), so it can be
+   * downloaded again; a 5,000-card PDF takes a few seconds of CPU, so it is capped per owner.
+   */
+  printFile: { perOwnerHour: { points: 30, duration: HOUR } },
   /** Global failure circuits: when tripped, Turnstile is forced for everyone for this long. */
   circuits: {
     forceSeconds: HOUR,

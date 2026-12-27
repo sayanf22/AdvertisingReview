@@ -4,7 +4,7 @@ import { HelpCenter, type HelpTab } from "@/components/admin/help-center";
 
 export const metadata: Metadata = { title: "How to use" };
 
-const TABS: HelpTab[] = ["dashboard", "activate", "customer"];
+const TABS: HelpTab[] = ["dashboard", "activate", "login", "customer"];
 
 export default function HelpPage({ searchParams }: PageProps<"/ar-hq/help">) {
   return (

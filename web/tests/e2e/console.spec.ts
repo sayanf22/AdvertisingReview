@@ -43,26 +43,42 @@ test("the owner can watch the guides step by step", async ({ browser }) => {
   await page.getByRole("link", { name: "Watch the demo" }).click();
   await expect(page).toHaveURL(/\/ar-hq\/help$/);
   const demo = page.getByRole("group", { name: "Step by step demo" });
-  await expect(demo.getByText("Step 1 of 15")).toBeVisible();
+  const screen = () => demo.locator("img").last();
+  await expect(demo.getByText("Step 1 of 24")).toBeVisible();
   await demo.getByRole("button", { name: "Next step" }).click();
-  await expect(demo.getByText("Step 2 of 15")).toBeVisible();
+  await expect(demo.getByText("Step 2 of 24")).toBeVisible();
   // The screenshot is really there, not a broken image.
-  await expect.poll(() => demo.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => screen().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  // The timeline: keys jump between steps, a click lands on that moment.
+  const timeline = demo.getByRole("slider", { name: "Demo timeline" });
+  await timeline.focus();
+  await page.keyboard.press("End");
+  await expect(demo.getByText("Step 24 of 24")).toBeVisible();
+  await page.keyboard.press("Home");
+  await expect(demo.getByText("Step 1 of 24")).toBeVisible();
+  const box = (await timeline.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+  await expect(demo.getByText(/^Step (1[0-6]) of 24/)).toBeVisible();
+  // Every step is listed and can be opened directly.
+  await demo.getByRole("button", { name: /Live pages shows every shop page/ }).click();
+  await expect(demo.getByText("Step 22 of 24")).toBeVisible();
   await page.getByRole("tab", { name: "Activate a card" }).click();
-  await expect(demo.getByText("Step 1 of 11")).toBeVisible();
-  await expect.poll(() => demo.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(demo.getByText("Step 1 of 16")).toBeVisible();
+  await expect.poll(() => screen().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole("tab", { name: "Sign in" }).click();
+  await expect(demo.getByText("Step 1 of 6")).toBeVisible();
   await page.getByRole("tab", { name: "What the customer sees" }).click();
-  await expect(demo.getByText("Step 1 of 12")).toBeVisible();
+  await expect(demo.getByText("Step 1 of 17")).toBeVisible();
   // A page's own link opens the guide at its step.
   await page.goto("/ar-hq/sell");
   await page.getByRole("link", { name: "Watch how this works" }).click();
-  await expect(demo.getByText("Step 6 of 15")).toBeVisible();
+  await expect(demo.getByText("Step 8 of 24")).toBeVisible();
   // On a phone each demo opens full screen.
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto("/ar-hq/help");
   await page.getByRole("button", { name: /Activate a card/ }).click();
   const full = page.getByRole("dialog", { name: "Activate a card" });
-  await expect(full.getByText("Step 1 of 11")).toBeVisible();
+  await expect(full.getByText("Step 1 of 16")).toBeVisible();
   await expect(full.getByRole("button", { name: "Next step" })).toBeInViewport();
   await full.getByRole("button", { name: "Close" }).click();
   await expect(full).toBeHidden();
@@ -81,31 +97,31 @@ test("sensitive actions ask for the authenticator code, and cancelling does noth
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Batch name").fill("Step-up check");
   await dialog.getByLabel("How many codes").fill("2");
+  // Generating a batch asks for the code. Cancel the prompt: no batch.
   await dialog.getByRole("button", { name: "Generate 2 codes" }).click();
-  await expect(dialog.getByRole("heading", { name: "Batch ready" })).toBeVisible({ timeout: 60_000 });
-  await dialog.getByRole("link", { name: "Open batch" }).click();
-
-  // Cancel the prompt: no file.
-  let downloads = 0;
-  page.on("download", () => downloads++);
-  await page.getByRole("button", { name: "Export list" }).click();
   const prompt = page.getByRole("dialog", { name: "Confirm it's you" });
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "Cancel" }).click();
   await expect(prompt).toBeHidden();
-  expect(downloads).toBe(0);
+  await expect(dialog.getByRole("heading", { name: "Generate batch" })).toBeVisible();
 
   // A wrong code is refused; the right one runs the action.
-  await page.getByRole("button", { name: "Export list" }).click();
+  await dialog.getByRole("button", { name: "Generate 2 codes" }).click();
   await expect(prompt).toBeVisible();
   await page.getByLabel("Authenticator code digit 1").fill("000000");
   await prompt.getByRole("button", { name: "Confirm" }).click();
   await expect(prompt.getByRole("alert")).not.toBeEmpty();
-  const download = page.waitForEvent("download");
   await page.getByLabel("Authenticator code digit 1").fill(await auth.next());
   await prompt.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("dialog", { name: "Batch ready" })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("dialog", { name: "Batch ready" }).getByRole("link", { name: "Open batch" }).click();
+
+  // The code just entered also covers the export (10 minutes): no second prompt.
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export list" }).click();
   const csv = readFileSync(await (await download).path(), "utf8");
   expect(csv.split("\n")[0]).toBe('"Printed ID","QR link","NFC link","Status"');
+  await expect(prompt).toBeHidden();
 
   // Security page: passkeys list, and "Sign out everywhere" ends this owner session too.
   await page.goto("/ar-hq/security");

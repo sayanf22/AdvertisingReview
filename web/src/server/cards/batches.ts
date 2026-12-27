@@ -163,8 +163,28 @@ export type TakeResult =
   | { kind: "gone"; state: PrintFileState };
 
 /**
- * The single download: decrypts, deletes the stored file, moves the batch's `generated` cards to
- * `in_stock` and audits it, in one transaction. A second call finds nothing.
+ * The printed cards have arrived: the batch's waiting (`generated`) cards go In stock. Only after the
+ * print file was downloaded (the codes exist only on the printed cards). Audited.
+ */
+export function stockBatch(actor: Actor, batchId: string): Promise<{ kind: "ok"; cards: number } | { kind: "not_found" } | { kind: "state"; error: string }> {
+  return withOwner(async (tx) => {
+    const [batch] = await tx.select().from(batches).where(eq(batches.id, batchId)).for("update");
+    if (!batch) return { kind: "not_found" } as const;
+    if (!batch.printFileDownloadedAt) return { kind: "state", error: "Download the print file and print the cards first." } as const;
+    const moved = await tx
+      .update(qrCodes)
+      .set({ status: "in_stock" })
+      .where(and(eq(qrCodes.batchId, batchId), eq(qrCodes.status, "generated")))
+      .returning({ id: qrCodes.id });
+    if (moved.length === 0) return { kind: "state", error: "This batch is already in stock." } as const;
+    await audit(tx, { actorId: actor.ownerId, action: "batch.stock", target: `batch:${batchId}`, ip: actor.ip, meta: { cards: moved.length } });
+    return { kind: "ok", cards: moved.length } as const;
+  });
+}
+
+/**
+ * The single download: decrypts, deletes the stored file and audits it, in one transaction. A second
+ * call finds nothing. The cards stay waiting until the owner marks the printed batch in stock.
  */
 export function takePrintFile(actor: Actor, batchId: string): Promise<TakeResult> {
   return withOwner(async (tx): Promise<TakeResult> => {
@@ -178,12 +198,7 @@ export function takePrintFile(actor: Actor, batchId: string): Promise<TakeResult
     const zip = openPrintFile(batch.id, file.cardCodeVersion, file.ciphertext);
     await tx.delete(printFiles).where(eq(printFiles.id, file.id));
     await tx.update(batches).set({ printFileDownloadedAt: sql`now()` }).where(eq(batches.id, batchId));
-    const moved = await tx
-      .update(qrCodes)
-      .set({ status: "in_stock" })
-      .where(and(eq(qrCodes.batchId, batchId), eq(qrCodes.status, "generated")))
-      .returning({ id: qrCodes.id });
-    await audit(tx, { actorId: actor.ownerId, action: "batch.print_file", target: `batch:${batchId}`, ip: actor.ip, meta: { toStock: moved.length } });
+    await audit(tx, { actorId: actor.ownerId, action: "batch.print_file", target: `batch:${batchId}`, ip: actor.ip });
     return { kind: "ok", zip, filename: printFileNames({ code: batchCode(batch.seq) }).zip };
   });
 }

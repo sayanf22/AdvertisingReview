@@ -58,6 +58,8 @@ export async function businesses(opts: { q?: string; limit: number; offset: numb
         kind: profiles.kind,
         published: profiles.published,
         publishedAt: profiles.publishedAt,
+        ownerName: users.name,
+        ownerEmail: users.email,
         accountStatus: users.status,
         publicId: qrCodes.publicId,
         cardStatus: qrCodes.status,
@@ -85,6 +87,7 @@ export async function businesses(opts: { q?: string; limit: number; offset: numb
           template: p.template ?? null,
           links: (p.links ?? []).map((l) => ({ id: l.id, kind: l.kind, label: l.label })),
           publishedAt: r.publishedAt,
+          owner: { name: r.ownerName, email: r.ownerEmail },
           accountStatus: r.accountStatus,
           card: { publicId: r.publicId, status: r.cardStatus },
         };

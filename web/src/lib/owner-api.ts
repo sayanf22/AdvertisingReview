@@ -99,6 +99,7 @@ export type Business = {
   template: string | null;
   links: { id: string; kind: LinkKind; label: string }[];
   publishedAt: string | null;
+  owner: { name: string; email: string };
   accountStatus: AccountStatus;
   card: { publicId: string; status: CodeStatus };
 };
@@ -153,6 +154,8 @@ export const recentSales = () => owner<{ sales: Sale[] }>("/api/owner/sales/rece
 export const createBatch = (name: string, count: number) => post<{ id: string; code: string; status: "generating" }>("/api/owner/batches", { name, count });
 /** The one-time print file (ZIP with the PDF and the CSV of card codes). Step-up. */
 export const downloadPrintFile = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/print-file`, { method: "POST", body: {} });
+/** The printed cards have arrived: the batch's waiting cards go In stock. */
+export const stockBatch = (id: string) => post<{ ok: true; cards: number }>(`/api/owner/batches/${encodeURIComponent(id)}/stock`);
 /** The list of ids and links (no card codes). Step-up. */
 export const exportBatch = (id: string) => download(`/api/owner/batches/${encodeURIComponent(id)}/export`);
 /* ---------- cards ---------- */

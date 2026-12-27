@@ -156,7 +156,7 @@ export async function ownerSignIn(page: Page, owner: OwnerFixture, auth: Authent
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
   await page.getByRole("button", { name: "Continue" }).click();
   await fillCode(page, "Authenticator code", await auth.next());
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 }
 

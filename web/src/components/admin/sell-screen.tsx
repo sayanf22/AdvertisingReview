@@ -65,7 +65,7 @@ export function SellScreen() {
 
   return (
     <>
-      <PageHead title="Sell" line="Scan a card when it's sold. Only sold cards can be set up, and only with the code on their back." />
+      <PageHead title="Sell" line="Scan or type a card when you sell it. Only cards in stock can be sold, and only sold cards can be set up." />
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <section className="rounded-3xl bg-paper p-5 md:p-7">
@@ -118,7 +118,7 @@ export function SellScreen() {
                     <PackageCheck className="size-4" /> Mark as sold
                   </Button>
                 ) : code.status === "generated" ? (
-                  <p className="text-sm font-semibold text-graphite">Not in stock yet: download its batch&apos;s print file first.</p>
+                  <p className="text-sm font-semibold text-graphite">Not in stock yet. Open its batch and tap Mark as in stock once the cards are printed.</p>
                 ) : (
                   <p className="text-sm font-semibold text-graphite">Already {statusLabel[code.status].toLowerCase()}.</p>
                 )}

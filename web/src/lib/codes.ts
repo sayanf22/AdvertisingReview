@@ -52,13 +52,26 @@ export const qrUrl = (id: string) => `${brand.url}/q/${id}`;
 export const nfcUrl = (id: string) => `${brand.url}/t/${id}`;
 
 export const statusLabel: Record<CodeStatus, string> = {
-  generated: "Generated",
+  generated: "Not in stock yet",
   in_stock: "In stock",
   sold: "Sold",
   claim_pending: "Waiting approval",
-  approved: "Approved",
+  approved: "Code sent",
   active: "Active",
   held: "On hold",
   suspended: "Deactivated",
-  retired: "Retired",
+  retired: "Replaced",
+};
+
+/** One plain sentence per status, for the console's status help. */
+export const statusMeaning: Record<CodeStatus, string> = {
+  generated: "Made, not on the shelf yet. Download the print file, print the cards, then mark the batch in stock.",
+  in_stock: "On the shelf, ready to sell. Mark it sold at the counter.",
+  sold: "Sold. The buyer can now set it up with the code under the scratch panel.",
+  claim_pending: "The buyer sent their details. Approve or reject them in Users.",
+  approved: "Approved. The buyer got a 6-digit code by email and hasn't entered it yet.",
+  active: "Set up. Scanning it opens the shop's page.",
+  held: "Blocked after too many wrong codes or a suspicious sign-up, or you deactivated it. Activate it after checking.",
+  suspended: "You switched it off. The page is offline until you activate it.",
+  retired: "Replaced by a new card. It never opens a page again.",
 };

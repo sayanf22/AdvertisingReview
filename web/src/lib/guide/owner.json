@@ -1,247 +1,10 @@
 {
-  "activate": [
-    {
-      "key": "o-sell",
-      "who": "owner",
-      "caption": "At the counter, open Sell. Type or scan the card ID and tap Mark as sold.",
-      "m": {
-        "src": "/api/owner/guide/o-sell-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.1358974358974359,
-          "y": 0.7302631578947368,
-          "w": 0.7282051282051282,
-          "h": 0.05789473684210526
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-sell-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.4767333984375,
-          "y": 0.441875,
-          "w": 0.12503662109375,
-          "h": 0.055
-        }
-      }
-    },
-    {
-      "key": "c-scan",
-      "who": "customer",
-      "caption": "The customer scans the card and taps Start setup.",
-      "m": {
-        "src": "/guide/c-scan-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.10256410256410256,
-          "y": 0.7848684210526315,
-          "w": 0.7948717948717948,
-          "h": 0.06842105263157895
-        }
-      }
-    },
-    {
-      "key": "c-code",
-      "who": "customer",
-      "caption": "They type the code from under the scratch panel.",
-      "m": {
-        "src": "/guide/c-code-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.10256410256410256,
-          "y": 0.7414473684210526,
-          "w": 0.7948717948717948,
-          "h": 0.06842105263157895
-        }
-      }
-    },
-    {
-      "key": "c-signup",
-      "who": "customer",
-      "caption": "They send their details for approval.",
-      "m": {
-        "src": "/guide/c-signup-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.10256410256410256,
-          "y": 0.7315789473684211,
-          "w": 0.7948717948717948,
-          "h": 0.06842105263157895
-        }
-      }
-    },
-    {
-      "key": "o-waiting",
-      "who": "owner",
-      "caption": "You see them under Waiting for approval. Tap Users.",
-      "m": {
-        "src": "/api/owner/guide/o-waiting-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.7607371794871794,
-          "y": 0.7019736842105263,
-          "w": 0.1469551282051282,
-          "h": 0.02631578947368421
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-waiting-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.89271240234375,
-          "y": 0.594375,
-          "w": 0.044775390625,
-          "h": 0.025
-        }
-      }
-    },
-    {
-      "key": "o-approve",
-      "who": "owner",
-      "caption": "Check the name and shop, then tap Approve.",
-      "m": {
-        "src": "/api/owner/guide/o-approve-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.09230769230769231,
-          "y": 0.7427631578947368,
-          "w": 0.29903846153846153,
-          "h": 0.04736842105263158
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-approve-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.6973388671875,
-          "y": 0.3896875,
-          "w": 0.09111328125,
-          "h": 0.045
-        }
-      }
-    },
-    {
-      "key": "o-code",
-      "who": "owner",
-      "caption": "If asked, type the 6-digit code from your authenticator app.",
-      "m": {
-        "src": "/api/owner/guide/o-code-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.06153846153846154,
-          "y": 0.7034333881578947,
-          "w": 0.12904647435897437,
-          "h": 0.08075657894736842
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-code-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.35,
-          "y": 0.5087890625,
-          "w": 0.04478759765625,
-          "h": 0.0873828125
-        }
-      }
-    },
-    {
-      "key": "o-approved",
-      "who": "owner",
-      "caption": "Done. The customer is emailed a 6-digit code.",
-      "m": {
-        "src": "/api/owner/guide/o-approved-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.06153846153846154,
-          "y": 0.9,
-          "w": 0.8769230769230769,
-          "h": 0.06842105263157895
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-approved-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.35,
-          "y": 0.585,
-          "w": 0.3,
-          "h": 0.065
-        }
-      }
-    },
-    {
-      "key": "c-email",
-      "who": "customer",
-      "caption": "The customer finds the code in their email.",
-      "m": {
-        "src": "/guide/c-email-m.webp",
-        "w": 390,
-        "h": 760
-      }
-    },
-    {
-      "key": "c-approval",
-      "who": "customer",
-      "caption": "They sign in and type the code.",
-      "m": {
-        "src": "/guide/c-approval-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.10256410256410256,
-          "y": 0.5524671052631579,
-          "w": 0.7948717948717948,
-          "h": 0.06842105263157895
-        }
-      }
-    },
-    {
-      "key": "o-active",
-      "who": "owner",
-      "caption": "The card now shows under Active cards, with the shop's name.",
-      "m": {
-        "src": "/api/owner/guide/o-active-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.041025641025641026,
-          "y": 0.4921052631578947,
-          "w": 0.9179487179487179,
-          "h": 0.2355263157894737
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-active-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.26875,
-          "y": 0.379375,
-          "w": 0.6875,
-          "h": 0.10875
-        }
-      }
-    }
-  ],
   "dashboard": [
     {
       "key": "o-overview",
       "who": "owner",
-      "caption": "Overview shows your cards, recent batches and who is waiting for you.",
+      "caption": "Overview is your home screen.",
+      "detail": "It shows how many cards you have, how many are active or in stock, your latest batches, and anyone waiting for your approval.",
       "m": {
         "src": "/api/owner/guide/o-overview-m.webp",
         "w": 390,
@@ -256,7 +19,8 @@
     {
       "key": "o-generate",
       "who": "owner",
-      "caption": "Tap Generate batch to make new cards.",
+      "caption": "To make new cards, tap Generate batch.",
+      "detail": "A batch is one print run, from 1 to 5,000 cards. Each card gets its own QR and its own secret code.",
       "m": {
         "src": "/api/owner/guide/o-generate-m.webp",
         "w": 390,
@@ -284,6 +48,7 @@
       "key": "o-generate-form",
       "who": "owner",
       "caption": "Name the batch, choose how many cards, then tap Generate.",
+      "detail": "Use a name you'll recognise later, such as the month or the market you're printing for.",
       "m": {
         "src": "/api/owner/guide/o-generate-form-m.webp",
         "w": 390,
@@ -301,43 +66,17 @@
         "h": 800,
         "target": {
           "x": 0.35,
-          "y": 0.70125,
+          "y": 0.72625,
           "w": 0.3,
           "h": 0.065
         }
       }
     },
     {
-      "key": "o-print",
-      "who": "owner",
-      "caption": "Download the print file. It works only once, so send it straight to your printer.",
-      "m": {
-        "src": "/api/owner/guide/o-print-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.41951121794871793,
-          "y": 0.2638157894736842,
-          "w": 0.46494391025641024,
-          "h": 0.05789473684210526
-        }
-      },
-      "d": {
-        "src": "/api/owner/guide/o-print-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.81458740234375,
-          "y": 0.130625,
-          "w": 0.14166259765625,
-          "h": 0.055
-        }
-      }
-    },
-    {
       "key": "o-code",
       "who": "owner",
-      "caption": "Important actions ask for the code from your authenticator app.",
+      "caption": "Type the 6-digit code from your authenticator app.",
+      "detail": "Generating cards and other important actions ask for it, so nobody else can use your account. It then stays valid for 10 minutes.",
       "m": {
         "src": "/api/owner/guide/o-code-m.webp",
         "w": 390,
@@ -362,16 +101,129 @@
       }
     },
     {
+      "key": "o-batch-ready",
+      "who": "owner",
+      "caption": "Tap Download print file.",
+      "detail": "It has every card's QR and secret code. It downloads only once, so send it straight to your printer and delete your copy after printing.",
+      "m": {
+        "src": "/api/owner/guide/o-batch-ready-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.06153846153846154,
+          "y": 0.7631578947368421,
+          "w": 0.8769230769230769,
+          "h": 0.06842105263157895
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-batch-ready-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.35,
+          "y": 0.57625,
+          "w": 0.3,
+          "h": 0.065
+        }
+      }
+    },
+    {
+      "key": "o-stock",
+      "who": "owner",
+      "caption": "When the printed cards arrive, tap Mark as in stock.",
+      "detail": "Until then the cards show as Not in stock yet. Only cards in stock can be sold, and only sold cards can be set up.",
+      "m": {
+        "src": "/api/owner/guide/o-stock-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.09230769230769231,
+          "y": 0.47039473684210525,
+          "w": 0.5140224358974359,
+          "h": 0.05789473684210526
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-stock-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.7489501953125,
+          "y": 0.405625,
+          "w": 0.1566162109375,
+          "h": 0.055
+        }
+      }
+    },
+    {
+      "key": "o-export",
+      "who": "owner",
+      "caption": "Export list downloads the batch's card IDs and links.",
+      "detail": "It never contains the secret codes, so it's safe to keep for your records.",
+      "m": {
+        "src": "/api/owner/guide/o-export-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.041025641025641026,
+          "y": 0.2638157894736842,
+          "w": 0.3579727564102564,
+          "h": 0.05789473684210526
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-export-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.84718017578125,
+          "y": 0.130625,
+          "w": 0.10906982421875,
+          "h": 0.055
+        }
+      }
+    },
+    {
+      "key": "o-sell-scan",
+      "who": "owner",
+      "caption": "When a customer buys a card, open Sell. Tap Scan to use the camera.",
+      "detail": "Point the camera at the card's QR. You can also type the ID printed on the card.",
+      "m": {
+        "src": "/api/owner/guide/o-sell-scan-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.7589743589743589,
+          "y": 0.40328947368421053,
+          "w": 0.14871794871794872,
+          "h": 0.05789473684210526
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-sell-scan-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.53360595703125,
+          "y": 0.301875,
+          "w": 0.0814453125,
+          "h": 0.055
+        }
+      }
+    },
+    {
       "key": "o-sell",
       "who": "owner",
-      "caption": "When you sell a card, mark it as sold. Only sold cards can be set up.",
+      "caption": "Check the ID, then tap Mark as sold.",
+      "detail": "A card that wasn't sold can't be set up, so a card taken from the shelf without paying is useless.",
       "m": {
         "src": "/api/owner/guide/o-sell-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.1358974358974359,
-          "y": 0.7302631578947368,
+          "y": 0.7598684210526315,
           "w": 0.7282051282051282,
           "h": 0.05789473684210526
         }
@@ -389,9 +241,38 @@
       }
     },
     {
+      "key": "o-waiting",
+      "who": "owner",
+      "caption": "When a customer sets up their card, they show under Waiting for approval.",
+      "detail": "The Users button in the menu also shows a number. You get an email too.",
+      "m": {
+        "src": "/api/owner/guide/o-waiting-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.7607371794871794,
+          "y": 0.7019736842105263,
+          "w": 0.1469551282051282,
+          "h": 0.02631578947368421
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-waiting-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.89271240234375,
+          "y": 0.594375,
+          "w": 0.044775390625,
+          "h": 0.025
+        }
+      }
+    },
+    {
       "key": "o-approve",
       "who": "owner",
-      "caption": "Users: approve, reject or hold new sign-ups.",
+      "caption": "In Users, check the name, shop and card, then tap Approve.",
+      "detail": "The customer is emailed a 6-digit code to finish setting up. You never see that code.",
       "m": {
         "src": "/api/owner/guide/o-approve-m.webp",
         "w": 390,
@@ -416,16 +297,73 @@
       }
     },
     {
+      "key": "o-reject",
+      "who": "owner",
+      "caption": "Something not right? Tap Reject or Hold card.",
+      "detail": "Reject deletes the sign-up so the buyer can try again. Hold card blocks the card if it looks like someone else's.",
+      "m": {
+        "src": "/api/owner/guide/o-reject-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.41185897435897434,
+          "y": 0.7427631578947368,
+          "w": 0.2000400641025641,
+          "h": 0.04736842105263158
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-reject-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.7947021484375,
+          "y": 0.3896875,
+          "w": 0.06094970703125,
+          "h": 0.045
+        }
+      }
+    },
+    {
+      "key": "o-users-active",
+      "who": "owner",
+      "caption": "The Active tab lists every shop. Tap Deactivate to switch one off.",
+      "detail": "Their page goes offline and they are signed out. Tap Activate later to bring everything back.",
+      "m": {
+        "src": "/api/owner/guide/o-users-active-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.09230769230769231,
+          "y": 0.6217105263157895,
+          "w": 0.28685897435897434,
+          "h": 0.04736842105263158
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-users-active-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.85322265625,
+          "y": 0.3521875,
+          "w": 0.08740234375,
+          "h": 0.045
+        }
+      }
+    },
+    {
       "key": "o-active",
       "who": "owner",
-      "caption": "Codes: active cards are listed first, with the shop's name.",
+      "caption": "Codes lists every card. Active cards come first, with the shop's name.",
+      "detail": "Cards that aren't set up yet, are waiting for you, or are switched off are listed under Not active.",
       "m": {
         "src": "/api/owner/guide/o-active-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.041025641025641026,
-          "y": 0.4921052631578947,
+          "y": 0.5565789473684211,
           "w": 0.9179487179487179,
           "h": 0.2355263157894737
         }
@@ -436,9 +374,37 @@
         "h": 800,
         "target": {
           "x": 0.26875,
-          "y": 0.379375,
+          "y": 0.440625,
           "w": 0.6875,
           "h": 0.10875
+        }
+      }
+    },
+    {
+      "key": "o-status",
+      "who": "owner",
+      "caption": "Not sure what a status means? Tap What do the statuses mean?",
+      "detail": "Each status gets one plain sentence, for example In stock: on the shelf, ready to sell.",
+      "m": {
+        "src": "/api/owner/guide/o-status-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.041025641025641026,
+          "y": 0.4026315789473684,
+          "w": 0.5838541666666667,
+          "h": 0.02631578947368421
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-status-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.26875,
+          "y": 0.319375,
+          "w": 0.17789306640625,
+          "h": 0.025
         }
       }
     },
@@ -446,13 +412,14 @@
       "key": "o-preview",
       "who": "owner",
       "caption": "The arrow button shows what a scan of that card opens.",
+      "detail": "It opens in a new tab, so you stay in the console. Your preview isn't counted as a scan.",
       "m": {
         "src": "/api/owner/guide/o-preview-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.8256410256410256,
-          "y": 0.6592105263157895,
+          "y": 0.7236842105263158,
           "w": 0.09230769230769231,
           "h": 0.04736842105263158
         }
@@ -463,23 +430,52 @@
         "h": 800,
         "target": {
           "x": 0.915625,
-          "y": 0.41125,
+          "y": 0.4725,
           "w": 0.028125,
           "h": 0.045
         }
       }
     },
     {
+      "key": "o-replace",
+      "who": "owner",
+      "caption": "A shop's card is damaged or lost? Tap Replace.",
+      "detail": "Type the ID of a new card that's in stock and a short reason. The old card stops working for good; the shop keeps its page and numbers.",
+      "m": {
+        "src": "/api/owner/guide/o-replace-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.06153846153846154,
+          "y": 0.6,
+          "w": 0.8769230769230769,
+          "h": 0.06315789473684211
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-replace-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.35,
+          "y": 0.458125,
+          "w": 0.3,
+          "h": 0.06
+        }
+      }
+    },
+    {
       "key": "o-deactivate",
       "who": "owner",
-      "caption": "Lost or stolen card? Tap Deactivate.",
+      "caption": "Lost or stolen cards? Tap Deactivate.",
+      "detail": "Works on any card that isn't set up yet, so it can't be sold or set up by anyone.",
       "m": {
         "src": "/api/owner/guide/o-deactivate-m.webp",
         "w": 390,
         "h": 760,
         "target": {
           "x": 0.3644230769230769,
-          "y": 0.6052631578947368,
+          "y": 0.7842105263157895,
           "w": 0.3483974358974359,
           "h": 0.04736842105263158
         }
@@ -490,7 +486,7 @@
         "h": 800,
         "target": {
           "x": 0.77509765625,
-          "y": 0.7525,
+          "y": 0.8625,
           "w": 0.10615234375,
           "h": 0.045
         }
@@ -499,7 +495,8 @@
     {
       "key": "o-deactivate-ok",
       "who": "owner",
-      "caption": "Confirm. A deactivated card can't be sold or set up.",
+      "caption": "Confirm with Deactivate.",
+      "detail": "The card goes On hold. Nothing else changes.",
       "m": {
         "src": "/api/owner/guide/o-deactivate-ok-m.webp",
         "w": 390,
@@ -526,7 +523,8 @@
     {
       "key": "o-activate",
       "who": "owner",
-      "caption": "Tap Activate whenever you want it back.",
+      "caption": "Tap Activate to bring it back.",
+      "detail": "A card that was never sold goes back to In stock; a sold one goes back to its buyer.",
       "m": {
         "src": "/api/owner/guide/o-activate-m.webp",
         "w": 390,
@@ -553,37 +551,64 @@
     {
       "key": "o-batches",
       "who": "owner",
-      "caption": "Batches: each print run and how many of its cards are active.",
+      "caption": "Batches lists every print run.",
+      "detail": "Open one to download its print file, mark it in stock, or see its cards.",
       "m": {
         "src": "/api/owner/guide/o-batches-m.webp",
         "w": 390,
-        "h": 760
+        "h": 760,
+        "target": {
+          "x": 0.041025641025641026,
+          "y": 0.38421052631578945,
+          "w": 0.9179487179487179,
+          "h": 0.2868421052631579
+        }
       },
       "d": {
         "src": "/api/owner/guide/o-batches-d.webp",
         "w": 1280,
-        "h": 800
+        "h": 800,
+        "target": {
+          "x": 0.26875,
+          "y": 0.226875,
+          "w": 0.3375,
+          "h": 0.2825
+        }
       }
     },
     {
-      "key": "o-businesses",
+      "key": "o-pages",
       "who": "owner",
-      "caption": "Businesses: every published page.",
+      "caption": "Live pages shows every shop page that's online.",
+      "detail": "Open a page to check it, or tap Manage account to go straight to that shop in Users.",
       "m": {
-        "src": "/api/owner/guide/o-businesses-m.webp",
+        "src": "/api/owner/guide/o-pages-m.webp",
         "w": 390,
-        "h": 760
+        "h": 760,
+        "target": {
+          "x": 0.5102564102564102,
+          "y": 0.7756578947368421,
+          "w": 0.3974358974358974,
+          "h": 0.05263157894736842
+        }
       },
       "d": {
-        "src": "/api/owner/guide/o-businesses-d.webp",
+        "src": "/api/owner/guide/o-pages-d.webp",
         "w": 1280,
-        "h": 800
+        "h": 800,
+        "target": {
+          "x": 0.440625,
+          "y": 0.650625,
+          "w": 0.146875,
+          "h": 0.05
+        }
       }
     },
     {
       "key": "o-security",
       "who": "owner",
       "caption": "Security: add a passkey, or sign out on every device.",
+      "detail": "Use Sign out everywhere if you think someone else knows your password, then change it.",
       "m": {
         "src": "/api/owner/guide/o-security-m.webp",
         "w": 390,
@@ -605,6 +630,531 @@
           "w": 0.2375,
           "h": 0.055
         }
+      }
+    },
+    {
+      "key": "o-help",
+      "who": "owner",
+      "caption": "Need a reminder? Open How to use at any time.",
+      "detail": "Every page also has a Watch how this works link that jumps to the right step.",
+      "m": {
+        "src": "/api/owner/guide/o-help-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.6102564102564103,
+          "y": 0.009868421052631578,
+          "w": 0.10256410256410256,
+          "h": 0.05263157894736842
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-help-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.015625,
+          "y": 0.495625,
+          "w": 0.19296875,
+          "h": 0.0525
+        }
+      }
+    }
+  ],
+  "activate": [
+    {
+      "key": "o-stock",
+      "who": "owner",
+      "caption": "First, the card's batch must be in stock.",
+      "detail": "After printing, open the batch and tap Mark as in stock.",
+      "m": {
+        "src": "/api/owner/guide/o-stock-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.09230769230769231,
+          "y": 0.47039473684210525,
+          "w": 0.5140224358974359,
+          "h": 0.05789473684210526
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-stock-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.7489501953125,
+          "y": 0.405625,
+          "w": 0.1566162109375,
+          "h": 0.055
+        }
+      }
+    },
+    {
+      "key": "o-sell",
+      "who": "owner",
+      "caption": "At the counter, open Sell, scan or type the card ID and tap Mark as sold.",
+      "detail": "Only sold cards can be set up.",
+      "m": {
+        "src": "/api/owner/guide/o-sell-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.1358974358974359,
+          "y": 0.7598684210526315,
+          "w": 0.7282051282051282,
+          "h": 0.05789473684210526
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-sell-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.4767333984375,
+          "y": 0.441875,
+          "w": 0.12503662109375,
+          "h": 0.055
+        }
+      }
+    },
+    {
+      "key": "c-scan",
+      "who": "customer",
+      "caption": "The customer scans the card, or taps it with their phone, then taps Start setup.",
+      "detail": "The page shows which card it is, so they know it's the right one.",
+      "m": {
+        "src": "/guide/c-scan-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.7848684210526315,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-code",
+      "who": "customer",
+      "caption": "They scratch the panel on the back and type the card code.",
+      "detail": "Five wrong codes lock the card for 30 minutes; ten put it On hold for you to check.",
+      "m": {
+        "src": "/guide/c-code-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.7414473684210526,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-signup",
+      "who": "customer",
+      "caption": "They type their email, a password, their name and shop name, and tap Send for approval.",
+      "detail": "Nothing goes live yet. The request comes to you.",
+      "m": {
+        "src": "/guide/c-signup-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.7315789473684211,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-waiting",
+      "who": "customer",
+      "caption": "Their screen says Waiting for approval.",
+      "detail": "They can close it. They'll get an email when you approve.",
+      "m": {
+        "src": "/guide/c-waiting-m.webp",
+        "w": 390,
+        "h": 760
+      }
+    },
+    {
+      "key": "o-waiting",
+      "who": "owner",
+      "caption": "You see them under Waiting for approval.",
+      "detail": "Tap Users, or the shop's name, to open the request.",
+      "m": {
+        "src": "/api/owner/guide/o-waiting-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.7607371794871794,
+          "y": 0.7019736842105263,
+          "w": 0.1469551282051282,
+          "h": 0.02631578947368421
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-waiting-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.89271240234375,
+          "y": 0.594375,
+          "w": 0.044775390625,
+          "h": 0.025
+        }
+      }
+    },
+    {
+      "key": "o-approve",
+      "who": "owner",
+      "caption": "Check the details and tap Approve.",
+      "detail": "The card number, when it was sold and how many sign-ups it has had are shown to help you spot anything odd.",
+      "m": {
+        "src": "/api/owner/guide/o-approve-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.09230769230769231,
+          "y": 0.7427631578947368,
+          "w": 0.29903846153846153,
+          "h": 0.04736842105263158
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-approve-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.6973388671875,
+          "y": 0.3896875,
+          "w": 0.09111328125,
+          "h": 0.045
+        }
+      }
+    },
+    {
+      "key": "o-code",
+      "who": "owner",
+      "caption": "If asked, type the code from your authenticator app.",
+      "detail": "It's asked once and then stays valid for 10 minutes.",
+      "m": {
+        "src": "/api/owner/guide/o-code-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.06153846153846154,
+          "y": 0.7034333881578947,
+          "w": 0.12904647435897437,
+          "h": 0.08075657894736842
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-code-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.35,
+          "y": 0.5087890625,
+          "w": 0.04478759765625,
+          "h": 0.0873828125
+        }
+      }
+    },
+    {
+      "key": "o-approved",
+      "who": "owner",
+      "caption": "Done on your side. The customer is emailed a 6-digit code.",
+      "detail": "Only their inbox has the code, and it works only with their password.",
+      "m": {
+        "src": "/api/owner/guide/o-approved-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.06153846153846154,
+          "y": 0.9,
+          "w": 0.8769230769230769,
+          "h": 0.06842105263157895
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-approved-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.35,
+          "y": 0.585,
+          "w": 0.3,
+          "h": 0.065
+        }
+      }
+    },
+    {
+      "key": "c-email",
+      "who": "customer",
+      "caption": "The customer opens the email with the code.",
+      "detail": "The code works for 7 days.",
+      "m": {
+        "src": "/guide/c-email-m.webp",
+        "w": 390,
+        "h": 760
+      }
+    },
+    {
+      "key": "c-signin",
+      "who": "customer",
+      "caption": "They open Sign in and type their email and password.",
+      "detail": "The same email and password they chose at set-up.",
+      "m": {
+        "src": "/guide/c-signin-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.6717105263157894,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-approval",
+      "who": "customer",
+      "caption": "They type the 6-digit code. The card is now theirs for good.",
+      "detail": "From now on, scanning the card can only ever open their page.",
+      "m": {
+        "src": "/guide/c-approval-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.5524671052631579,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-type",
+      "who": "customer",
+      "caption": "They pick what the card opens: a menu, a business, a personal page or Gaadi Hatao.",
+      "detail": "Then they choose a design and add their details.",
+      "m": {
+        "src": "/guide/c-type-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.041025641025641026,
+          "y": 0.2325657894736842,
+          "w": 0.9179487179487179,
+          "h": 0.534375
+        }
+      }
+    },
+    {
+      "key": "c-publish",
+      "who": "customer",
+      "caption": "They tap Publish.",
+      "detail": "Their page is online at once.",
+      "m": {
+        "src": "/guide/c-publish-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.7078525641025641,
+          "y": 0.09605263157894736,
+          "w": 0.25112179487179487,
+          "h": 0.04736842105263158
+        }
+      }
+    },
+    {
+      "key": "o-active",
+      "who": "owner",
+      "caption": "The card now shows under Active cards, with the shop's name.",
+      "detail": "From here you can preview it, deactivate it or replace it.",
+      "m": {
+        "src": "/api/owner/guide/o-active-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.041025641025641026,
+          "y": 0.5565789473684211,
+          "w": 0.9179487179487179,
+          "h": 0.2355263157894737
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-active-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.26875,
+          "y": 0.440625,
+          "w": 0.6875,
+          "h": 0.10875
+        }
+      }
+    }
+  ],
+  "login": [
+    {
+      "key": "l-open",
+      "who": "owner",
+      "caption": "Open the owner sign-in page.",
+      "detail": "Go to designtotap.in/ar-hq/login on your phone or computer. Keep this address to yourself: it isn't linked anywhere on the site.",
+      "m": {
+        "src": "/guide/l-open-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.3793379934210526,
+          "w": 0.8974358974358975,
+          "h": 0.06315789473684211
+        }
+      },
+      "d": {
+        "src": "/guide/l-open-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.36037109375,
+          "w": 0.3,
+          "h": 0.06
+        }
+      }
+    },
+    {
+      "key": "l-details",
+      "who": "owner",
+      "caption": "Type your email and password, then tap Continue.",
+      "detail": "A quick robot check runs by itself. After 5 wrong tries, sign-in pauses for 15 minutes to stop guessing.",
+      "m": {
+        "src": "/guide/l-details-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.6951274671052632,
+          "w": 0.8974358974358975,
+          "h": 0.06842105263157895
+        }
+      },
+      "d": {
+        "src": "/guide/l-details-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.66037109375,
+          "w": 0.3,
+          "h": 0.065
+        }
+      }
+    },
+    {
+      "key": "l-code",
+      "who": "owner",
+      "caption": "Open your authenticator app and type the 6-digit code.",
+      "detail": "Google or Microsoft Authenticator shows a new code every 30 seconds. Type the one on screen now, then tap Sign in.",
+      "m": {
+        "src": "/guide/l-code-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.5166324013157895,
+          "w": 0.13245192307692308,
+          "h": 0.08287417763157895
+        }
+      },
+      "d": {
+        "src": "/guide/l-code-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.511484375,
+          "w": 0.04478759765625,
+          "h": 0.0873828125
+        }
+      }
+    },
+    {
+      "key": "l-backup",
+      "who": "owner",
+      "caption": "Lost your phone? Tap Use a backup code.",
+      "detail": "Type one of the 10 backup codes you saved when the account was made. Each one works once, so cross it off after using it.",
+      "m": {
+        "src": "/guide/l-backup-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.544921875,
+          "w": 0.8974358974358975,
+          "h": 0.06315789473684211
+        }
+      },
+      "d": {
+        "src": "/guide/l-backup-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.54267578125,
+          "w": 0.3,
+          "h": 0.06
+        }
+      }
+    },
+    {
+      "key": "l-passkey",
+      "who": "owner",
+      "caption": "Faster next time: use a passkey.",
+      "detail": "After you add a passkey on the Security page, tap Use a passkey here and unlock with your fingerprint or face. No password or code needed.",
+      "m": {
+        "src": "/guide/l-passkey-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.7372327302631579,
+          "w": 0.8974358974358975,
+          "h": 0.06842105263157895
+        }
+      },
+      "d": {
+        "src": "/guide/l-passkey-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.75037109375,
+          "w": 0.3,
+          "h": 0.065
+        }
+      }
+    },
+    {
+      "key": "o-overview",
+      "who": "owner",
+      "caption": "You're in. You stay signed in on this device for 7 days.",
+      "detail": "Important actions still ask for your authenticator code. Sign out from the button at the bottom of the menu when you're done on a shared computer.",
+      "m": {
+        "src": "/api/owner/guide/o-overview-m.webp",
+        "w": 390,
+        "h": 760
+      },
+      "d": {
+        "src": "/api/owner/guide/o-overview-d.webp",
+        "w": 1280,
+        "h": 800
       }
     }
   ]

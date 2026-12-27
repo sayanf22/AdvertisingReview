@@ -17,17 +17,17 @@ const nav = [
   { href: `${OWNER_BASE}/users`, label: "Users", icon: Users },
   { href: `${OWNER_BASE}/batches`, label: "Batches", icon: Boxes },
   { href: `${OWNER_BASE}/codes`, label: "Codes", icon: QrCode },
-  { href: `${OWNER_BASE}/businesses`, label: "Businesses", icon: Building2 },
+  { href: `${OWNER_BASE}/businesses`, label: "Live pages", icon: Building2 },
 ];
 
 /** The guide step that explains each console page. */
 const GUIDE_STEP: Record<string, string> = {
   [OWNER_BASE]: "o-overview",
-  [`${OWNER_BASE}/sell`]: "o-sell",
+  [`${OWNER_BASE}/sell`]: "o-sell-scan",
   [`${OWNER_BASE}/users`]: "o-approve",
   [`${OWNER_BASE}/batches`]: "o-generate",
   [`${OWNER_BASE}/codes`]: "o-active",
-  [`${OWNER_BASE}/businesses`]: "o-businesses",
+  [`${OWNER_BASE}/businesses`]: "o-pages",
   [`${OWNER_BASE}/security`]: "o-security",
 };
 

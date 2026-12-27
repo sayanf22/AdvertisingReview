@@ -42,6 +42,9 @@ type BatchBody = {
 };
 
 async function newBatch(session: OwnerSession, count: number, name = "Test batch") {
+  // Generating a batch needs a fresh authenticator code (step-up).
+  const me = await session.client.get<{ stepUp: { fresh: boolean } }>("/api/owner/me");
+  if (!me.body.stepUp.fresh) await stepUp(session);
   const res = await session.client.post<{ id: string; code: string; status: string }>("/api/owner/batches", { name, count });
   expect(res.status).toBe(202);
   expect(res.body).toMatchObject({ code: expect.stringMatching(/^B-\d{4}$/), status: "generating" });
@@ -66,6 +69,14 @@ describe("cards: batches and the one-time print file", () => {
   let session: OwnerSession;
   beforeAll(async () => {
     session = await signedInOwner();
+    await stepUp(session);
+  });
+
+  it("generating a batch needs a fresh authenticator code", async () => {
+    const fresh = await signedInOwner();
+    const refused = await fresh.client.post("/api/owner/batches", { name: "No code", count: 1 });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: "step_up_required" });
   });
 
   it("refuses bad batch input", async () => {
@@ -85,12 +96,12 @@ describe("cards: batches and the one-time print file", () => {
     const listed = list.body.batches.find((b) => b.id === created.id)!;
     expect(listed.preview).toHaveLength(3);
 
-    // Sensitive: no fresh authenticator code yet.
-    const noStepUp = await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`);
+    // Sensitive: another owner session without a fresh authenticator code can't download it.
+    const other = await signedInOwner();
+    const noStepUp = await download(other.client, "POST", `/api/owner/batches/${created.id}/print-file`);
     expect(noStepUp.status).toBe(403);
     expect(JSON.parse(new TextDecoder().decode(noStepUp.bytes))).toMatchObject({ code: "step_up_required" });
-
-    await stepUp(session);
+    // The code entered for Generate batch covers the download straight after it.
     const file = await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`);
     expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toBe("application/zip");
@@ -115,6 +126,12 @@ describe("cards: batches and the one-time print file", () => {
     const again = await download(session.client, "POST", `/api/owner/batches/${created.id}/print-file`);
     expect(again.status).toBe(410);
 
+    // Downloading doesn't put the cards on the shelf: the owner does that once they are printed.
+    const printedOnly = (await waitForBatch(session.client, created.id, "downloaded")) as unknown as BatchBody;
+    expect(printedOnly.counts).toMatchObject({ generated: 10 });
+    const stocked = await session.client.post<{ ok: true; cards: number }>(`/api/owner/batches/${created.id}/stock`);
+    expect(stocked.body).toEqual({ ok: true, cards: 10 });
+    expect((await session.client.post(`/api/owner/batches/${created.id}/stock`)).status).toBe(409);
     const after = (await waitForBatch(session.client, created.id, "downloaded")) as unknown as BatchBody;
     expect(after.counts).toMatchObject({ in_stock: 10 });
     expect(await withSystem((tx) => tx.select().from(printFiles).where(eq(printFiles.batchId, created.id)))).toHaveLength(0);
@@ -159,6 +176,10 @@ describe("cards: batches and the one-time print file", () => {
     expect(JSON.parse(new TextDecoder().decode(gone.bytes))).toMatchObject({ state: "expired" });
     expect(await cleanupPrintFiles()).toBeGreaterThanOrEqual(1);
     expect((await session.client.post(`/api/owner/batches/${created.id}/reissue-codes`)).status).toBe(404);
+    // Never printed, so it can never go in stock.
+    const stock = await session.client.post<{ error: string }>(`/api/owner/batches/${created.id}/stock`);
+    expect(stock.status).toBe(409);
+    expect(stock.body.error).toBe("Download the print file and print the cards first.");
   });
   it("sell: In stock → Sold once (printed form accepted), audited; other states refused; my recent sales", async () => {
     const stock = await makeCard("in_stock");

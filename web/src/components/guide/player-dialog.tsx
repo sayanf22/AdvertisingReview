@@ -50,7 +50,7 @@ export function PlayerDialog({
               <X className="size-5" />
             </button>
           </div>
-          <Walkthrough steps={steps} start={start} whoLabel={whoLabel} />
+          <Walkthrough steps={steps} start={start} whoLabel={whoLabel} chapters />
         </m.div>
       </div>
     </m.div>,

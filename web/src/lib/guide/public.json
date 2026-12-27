@@ -1,0 +1,411 @@
+{
+  "customer": [
+    {
+      "key": "c-scan",
+      "who": "customer",
+      "caption": "Scan the QR on your card, or tap it with your phone. Then tap Start setup.",
+      "detail": "Check that the page says designtotap.in at the top.",
+      "m": {
+        "src": "/guide/c-scan-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.7848684210526315,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-code",
+      "who": "customer",
+      "caption": "Scratch the panel on the back of the card. Type the code and tap Continue.",
+      "detail": "It's 8 letters and numbers. Five wrong tries lock the card for 30 minutes.",
+      "m": {
+        "src": "/guide/c-code-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.7414473684210526,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-signup",
+      "who": "customer",
+      "caption": "Enter your email, a password, your name and shop name. Tap Send for approval.",
+      "detail": "Use a long password of at least 15 characters. A few words with spaces works well.",
+      "m": {
+        "src": "/guide/c-signup-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.7315789473684211,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-waiting",
+      "who": "customer",
+      "caption": "The shop checks your details.",
+      "detail": "There's nothing to do until their email arrives.",
+      "m": {
+        "src": "/guide/c-waiting-m.webp",
+        "w": 390,
+        "h": 760
+      }
+    },
+    {
+      "key": "c-email",
+      "who": "customer",
+      "caption": "When the shop approves, you get an email with a 6-digit code.",
+      "detail": "Check your spam folder if you don't see it. The code works for 7 days.",
+      "m": {
+        "src": "/guide/c-email-m.webp",
+        "w": 390,
+        "h": 760
+      }
+    },
+    {
+      "key": "c-signin",
+      "who": "customer",
+      "caption": "Open Sign in and type your email and password.",
+      "detail": "Use the email and password you chose at set-up.",
+      "m": {
+        "src": "/guide/c-signin-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.6717105263157894,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-approval",
+      "who": "customer",
+      "caption": "Type the 6-digit code from the email and tap Verify and continue.",
+      "detail": "Your card is now linked to your account for good.",
+      "m": {
+        "src": "/guide/c-approval-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.10256410256410256,
+          "y": 0.5524671052631579,
+          "w": 0.7948717948717948,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-type",
+      "who": "customer",
+      "caption": "Pick what your card should open.",
+      "detail": "QR Menu for a restaurant, Business for a shop, Personal for yourself, or Gaadi Hatao for your car.",
+      "m": {
+        "src": "/guide/c-type-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.041025641025641026,
+          "y": 0.2325657894736842,
+          "w": 0.9179487179487179,
+          "h": 0.534375
+        }
+      }
+    },
+    {
+      "key": "c-template",
+      "who": "customer",
+      "caption": "Pick a design, then tap Start editing.",
+      "detail": "You can change the design any time.",
+      "m": {
+        "src": "/guide/c-template-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.49607371794871796,
+          "y": 0.8688322368421053,
+          "w": 0.46290064102564105,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-editor",
+      "who": "customer",
+      "caption": "Tap a section to edit it.",
+      "detail": "Header, About, Buttons, Photos and more. Each one opens its own form.",
+      "m": {
+        "src": "/guide/c-editor-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.07435897435897436,
+          "y": 0.531578947368421,
+          "w": 0.7384615384615385,
+          "h": 0.07171052631578947
+        }
+      }
+    },
+    {
+      "key": "c-details",
+      "who": "customer",
+      "caption": "Fill in your details, for example your phone or WhatsApp number.",
+      "detail": "Buttons without a link are hidden from visitors, so only working buttons show.",
+      "m": {
+        "src": "/guide/c-details-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.08461538461538462,
+          "y": 0.5618421052631579,
+          "w": 0.8307692307692308,
+          "h": 0.06315789473684211
+        }
+      }
+    },
+    {
+      "key": "c-design",
+      "who": "customer",
+      "caption": "Open Design to change colours and fonts.",
+      "detail": "The preview updates as you go.",
+      "m": {
+        "src": "/guide/c-design-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.25052083333333336,
+          "y": 0.08552631578947369,
+          "w": 0.18705929487179487,
+          "h": 0.06842105263157895
+        }
+      }
+    },
+    {
+      "key": "c-publish",
+      "who": "customer",
+      "caption": "Tap Publish to put your page online.",
+      "detail": "Changes you make later stay private until you publish again.",
+      "m": {
+        "src": "/guide/c-publish-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.7078525641025641,
+          "y": 0.09605263157894736,
+          "w": 0.25112179487179487,
+          "h": 0.04736842105263158
+        }
+      }
+    },
+    {
+      "key": "c-live",
+      "who": "customer",
+      "caption": "Done. Anyone who scans or taps your card sees your page.",
+      "detail": "There's nothing to install for them.",
+      "m": {
+        "src": "/guide/c-live-m.webp",
+        "w": 390,
+        "h": 760
+      }
+    },
+    {
+      "key": "c-home",
+      "who": "customer",
+      "caption": "Home shows your views, scans and clicks.",
+      "detail": "Analytics has the details by day.",
+      "m": {
+        "src": "/guide/c-home-m.webp",
+        "w": 390,
+        "h": 760
+      }
+    },
+    {
+      "key": "c-myqr",
+      "who": "customer",
+      "caption": "My QR lets you download your QR or copy your page link.",
+      "detail": "Share the link on WhatsApp or print the QR again.",
+      "m": {
+        "src": "/guide/c-myqr-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.15128205128205127,
+          "y": 0.780921052631579,
+          "w": 0.3384615384615385,
+          "h": 0.05789473684210526
+        }
+      }
+    },
+    {
+      "key": "c-forgot",
+      "who": "customer",
+      "caption": "Forgot your password? Tap Forgot password? on the sign-in screen.",
+      "detail": "We email you a link that works for 1 hour.",
+      "m": {
+        "src": "/guide/c-forgot-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.6185897435897436,
+          "y": 0.5164473684210527,
+          "w": 0.27884615384615385,
+          "h": 0.02236842105263158
+        }
+      }
+    }
+  ],
+  "login": [
+    {
+      "key": "l-open",
+      "who": "owner",
+      "caption": "Open the owner sign-in page.",
+      "detail": "Go to designtotap.in/ar-hq/login on your phone or computer. Keep this address to yourself: it isn't linked anywhere on the site.",
+      "m": {
+        "src": "/guide/l-open-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.3793379934210526,
+          "w": 0.8974358974358975,
+          "h": 0.06315789473684211
+        }
+      },
+      "d": {
+        "src": "/guide/l-open-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.36037109375,
+          "w": 0.3,
+          "h": 0.06
+        }
+      }
+    },
+    {
+      "key": "l-details",
+      "who": "owner",
+      "caption": "Type your email and password, then tap Continue.",
+      "detail": "A quick robot check runs by itself. After 5 wrong tries, sign-in pauses for 15 minutes to stop guessing.",
+      "m": {
+        "src": "/guide/l-details-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.6951274671052632,
+          "w": 0.8974358974358975,
+          "h": 0.06842105263157895
+        }
+      },
+      "d": {
+        "src": "/guide/l-details-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.66037109375,
+          "w": 0.3,
+          "h": 0.065
+        }
+      }
+    },
+    {
+      "key": "l-code",
+      "who": "owner",
+      "caption": "Open your authenticator app and type the 6-digit code.",
+      "detail": "Google or Microsoft Authenticator shows a new code every 30 seconds. Type the one on screen now, then tap Sign in.",
+      "m": {
+        "src": "/guide/l-code-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.5166324013157895,
+          "w": 0.13245192307692308,
+          "h": 0.08287417763157895
+        }
+      },
+      "d": {
+        "src": "/guide/l-code-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.511484375,
+          "w": 0.04478759765625,
+          "h": 0.0873828125
+        }
+      }
+    },
+    {
+      "key": "l-backup",
+      "who": "owner",
+      "caption": "Lost your phone? Tap Use a backup code.",
+      "detail": "Type one of the 10 backup codes you saved when the account was made. Each one works once, so cross it off after using it.",
+      "m": {
+        "src": "/guide/l-backup-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.544921875,
+          "w": 0.8974358974358975,
+          "h": 0.06315789473684211
+        }
+      },
+      "d": {
+        "src": "/guide/l-backup-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.54267578125,
+          "w": 0.3,
+          "h": 0.06
+        }
+      }
+    },
+    {
+      "key": "l-passkey",
+      "who": "owner",
+      "caption": "Faster next time: use a passkey.",
+      "detail": "After you add a passkey on the Security page, tap Use a passkey here and unlock with your fingerprint or face. No password or code needed.",
+      "m": {
+        "src": "/guide/l-passkey-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.05128205128205128,
+          "y": 0.7372327302631579,
+          "w": 0.8974358974358975,
+          "h": 0.06842105263157895
+        }
+      },
+      "d": {
+        "src": "/guide/l-passkey-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.05,
+          "y": 0.75037109375,
+          "w": 0.3,
+          "h": 0.065
+        }
+      }
+    }
+  ]
+}

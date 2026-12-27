@@ -146,6 +146,8 @@ describe("owner: the full card journey", () => {
     const cards = rows.map((r) => ({ publicId: r.printedId.replace(/-/g, "").slice(2), code: r.code.replace("-", "") }));
     secrets.push(...cards.map((c) => c.code), ...rows.map((r) => r.code));
     expect((await download(session.client, "POST", `/api/owner/batches/${created.body.id}/print-file`)).status).toBe(410);
+    // Printed: the cards go on the shelf.
+    expect((await session.client.post(`/api/owner/batches/${created.body.id}/stock`)).status).toBe(200);
     const card = cards[0]!;
 
     // On the shelf: a scan shows the set-up screen, and the right code is refused until the card is sold.

@@ -67,16 +67,16 @@ test.describe("card journey", () => {
     await dialog.getByLabel("Batch name").fill("E2E launch");
     await dialog.getByLabel("How many codes").fill("4");
     await dialog.getByRole("button", { name: "Generate 4 codes" }).click();
+    // Generating asks for the authenticator code once; the download right after needs nothing more.
+    expect(await stepUpIfAsked(page, auth, 10_000)).toBe(true);
     await expect(dialog.getByRole("heading", { name: "Batch ready" })).toBeVisible({ timeout: 60_000 });
+    const download = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Download print file" }).click();
+    expect(await stepUpIfAsked(page, auth, 2_000)).toBe(false);
+    const file = await download;
+    await expect(dialog.getByText("Print file downloaded.")).toBeVisible();
     await dialog.getByRole("link", { name: "Open batch" }).click();
     await expect(page).toHaveURL(/\/ar-hq\/batches\/[0-9a-f-]{36}$/);
-
-    await page.getByRole("button", { name: "Print file (once)" }).click();
-    const confirm = page.getByRole("dialog", { name: "Download the print file?" });
-    const download = page.waitForEvent("download");
-    await confirm.getByRole("button", { name: "Download print file" }).click();
-    expect(await stepUpIfAsked(page, auth, 10_000)).toBe(true);
-    const file = await download;
     const parsed = readPrintFile(await file.path());
     expect(parsed.header).toEqual(["Printed ID", "QR link", "NFC link", "Card code"]);
     expect(parsed.names.some((n) => n.endsWith(".pdf"))).toBe(true);
@@ -84,9 +84,12 @@ test.describe("card journey", () => {
     expect(cards).toHaveLength(4);
 
     // Once only, and no card code anywhere in the console.
-    await expect(page.getByRole("button", { name: "Print file used" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Download print file" })).toHaveCount(0);
     const html = await page.content();
     for (const c of cards) expect(html).not.toContain(c.code);
+    // Printed cards arrive: the whole batch goes in stock.
+    await page.getByRole("button", { name: "Mark 4 as in stock" }).click();
+    await expect(page.getByText("Done. These cards are on the shelf and can be sold.")).toBeVisible();
   });
 
   test("staff sells the cards at the counter", async () => {
@@ -108,7 +111,7 @@ test.describe("card journey", () => {
     // The buyer can watch how set-up works first.
     await page.getByRole("button", { name: "Watch how it works" }).click();
     const guide = page.getByRole("dialog", { name: "How to set up your card" });
-    await expect(guide.getByText("Step 1 of 12")).toBeVisible();
+    await expect(guide.getByText("Step 1 of 17")).toBeVisible();
     await guide.getByRole("button", { name: "Close" }).click();
     await expect(guide).toBeHidden();
     await page.getByRole("button", { name: "Start setup" }).click();

@@ -1,5 +1,5 @@
 "use client";
-import { LayoutGrid, LoaderCircle, Power, Replace, Rows3, X } from "lucide-react";
+import { CircleHelp, LayoutGrid, LoaderCircle, Power, Replace, Rows3, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { useCodes } from "@/lib/admin-store";
 import { errorText } from "@/lib/api";
 import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
-import { formatId, qrUrl, statusLabel } from "@/lib/codes";
+import { formatId, qrUrl, statusLabel, statusMeaning } from "@/lib/codes";
 import { deactivateCard, reactivateUser, releaseCard, replaceCard, suspendUser, type OwnerCodeRow } from "@/lib/owner-api";
 import type { CodeStatus } from "@/lib/types";
 import { CodeActions } from "./code-row-actions";
@@ -79,8 +79,9 @@ export function CardBoard({ q, batch, view, refresh = "", onChange }: { q: strin
 
   return (
     <>
+      <StatusHelp />
       <Section title="Active cards" line="Set up and opening their page." list={active} empty={q ? "No active cards match." : "No active cards yet."} {...shared} />
-      <Section title="Not active" line="Blank, waiting, on hold or deactivated." list={rest} empty={q ? "No cards match." : "Nothing here."} {...shared}>
+      <Section title="Not active" line="Not set up yet, waiting for you, or switched off." list={rest} empty={q ? "No cards match." : "Nothing here."} {...shared}>
         {chips.length > 2 && (
           <div className="no-scrollbar -mx-4 mb-3 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
             {chips.map((s) => (
@@ -237,8 +238,38 @@ function Actions({ card, className, onToggle, onReplace }: { card: OwnerCodeRow;
     case "retired":
       return <p className={note}>Replaced for good</p>;
     default:
-      return <p className={note}>Get the print file first</p>;
+      // Not in stock yet: the whole batch goes in stock at once, from its page.
+      return (
+        <ButtonLink size="sm" variant="secondary" className={className} href={`${OWNER_BASE}/batches/${card.batch.id}`}>
+          Open batch
+        </ButtonLink>
+      );
   }
+}
+
+/** What each status means, one line each, opened on demand. */
+function StatusHelp() {
+  const [open, setOpen] = useState(false);
+  const order: CodeStatus[] = ["generated", "in_stock", "sold", "claim_pending", "approved", "active", "held", "suspended", "retired"];
+  return (
+    <div className="mt-6">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex items-center gap-1.5 text-sm font-bold underline underline-offset-4">
+        <CircleHelp className="size-4" /> What do the statuses mean?
+      </button>
+      {open && (
+        <dl className="mt-3 grid gap-3 rounded-3xl bg-paper p-4 md:grid-cols-2 md:p-5">
+          {order.map((s) => (
+            <div key={s} className="flex flex-wrap items-start gap-x-3 gap-y-1">
+              <dt className="w-36 shrink-0">
+                <StatusBadge status={s} />
+              </dt>
+              <dd className="min-w-[12rem] flex-1 text-sm text-graphite">{statusMeaning[s]}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
 }
 
 /** What Deactivate or Activate does to this card. A card with an account suspends or reactivates it. */

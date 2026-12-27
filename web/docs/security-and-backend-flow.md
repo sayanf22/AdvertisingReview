@@ -278,5 +278,12 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
 - **Car alerts**: at most 10 alert emails per car per UTC day (`LIMITS.gaadiHatao.emailsPerCarDay`), on top of the
   50 a day across all cars; the owner is emailed once when a car reaches it.
 - **Owner sign-in without the phone**: the sign-in screen takes one of the backup codes (each works once).
+- **Batches**: *Generate batch* needs the step-up code (``POST /api/owner/batches``), which also covers the print-file
+  download straight after (same 10-minute window; later downloads ask again). There is no confirmation box. Downloading
+  no longer puts cards in stock: the owner taps *Mark as in stock* when the printed cards arrive
+  (``POST /api/owner/batches/{id}/stock``, only after the download, audited ``batch.stock``). Only In stock cards can be
+  sold, and only Sold cards accept their card code.
+- **Live pages** (``/ar-hq/businesses``) is look-only: every published page with its owner, card and type, with links to
+  open the page or manage the account in *Users*. Accounts are managed only in *Users*, cards only in *Codes*.
 - **New pages start blank**: no sample text, photos or menu. Visitors only see buttons with a link, real photos and
   real dishes (`src/lib/live-view.ts`).

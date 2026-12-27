@@ -2,6 +2,8 @@ import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AdminLoginForm } from "@/components/admin/login-form";
+import { WatchButton } from "@/components/guide/watch-button";
+import { loginGuide } from "@/lib/guide/customer";
 import { Logo } from "@/components/ui/logo";
 import { Qr } from "@/components/ui/qr";
 import { OWNER_BASE } from "@/lib/brand";
@@ -24,6 +26,9 @@ export default async function OwnerLoginPage() {
             <h1 className="mt-5 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em]">Owner console</h1>
             <p className="mt-2 text-[0.9375rem] text-slate">Password, then authenticator code.</p>
             <AdminLoginForm />
+            <div className="mt-6">
+              <WatchButton steps={loginGuide} title="How to sign in" label="How to sign in" variant="ghost" />
+            </div>
           </div>
         </div>
         <p className="text-xs font-medium text-slate">

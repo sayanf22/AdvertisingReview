@@ -35,10 +35,11 @@ function since(seconds: number) {
  * authenticator code (step-up); the approval code goes only into the email, never to this screen.
  * Every action is written to the audit log on the server.
  */
-export function UsersManager() {
+/** `initial` opens a tab with a search already typed (the Live pages "Manage account" link). */
+export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?: string } } = {}) {
   const withStepUp = useStepUp();
-  const [tab, setTab] = useState<AccountStatus>("pending");
-  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<AccountStatus>(initial?.tab ?? "pending");
+  const [q, setQ] = useState(initial?.q ?? "");
   const needle = useDebounced(q);
   const { accounts, counts, setStatus, reload } = useAccounts({ status: tab, q: needle });
   const [sent, setSent] = useState<{ email: string; again?: boolean } | null>(null);
@@ -69,7 +70,7 @@ export function UsersManager() {
 
   return (
     <>
-      <PageHead title="Users" line="Approve sign-ups from cards. Accounts can only be created from a card." />
+      <PageHead title="Users" line="Manage accounts: approve new sign-ups from cards, and deactivate or activate shops." />
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         <div className="no-scrollbar flex gap-2 overflow-x-auto">

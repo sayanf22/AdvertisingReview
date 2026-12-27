@@ -1,4 +1,4 @@
-import { statusLabel } from "@/lib/codes";
+import { statusLabel, statusMeaning } from "@/lib/codes";
 import { cn } from "@/lib/cn";
 import type { CodeStatus } from "@/lib/types";
 
@@ -17,7 +17,7 @@ const styles: Record<CodeStatus, { cls: string; dot: string }> = {
 export function StatusBadge({ status, className }: { status: CodeStatus; className?: string }) {
   const s = styles[status];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap", s.cls, className)}>
+    <span title={statusMeaning[status]} className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap", s.cls, className)}>
       <span className={cn("size-1.5 rounded-full", s.dot)} />
       {statusLabel[status]}
     </span>

@@ -1,17 +1,17 @@
 "use client";
-
-import { ArrowRight, Check, Plus, X } from "lucide-react";
+import { ArrowRight, Check, LoaderCircle, Plus, Printer, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
-import { OWNER_BASE } from "@/lib/brand";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Qr } from "@/components/ui/qr";
-import { errorText } from "@/lib/api";
+import { errorText, saveBlob } from "@/lib/api";
+import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { qrUrl } from "@/lib/codes";
-import { getBatch, type BatchSummary } from "@/lib/owner-api";
+import { downloadPrintFile, getBatch, type BatchSummary } from "@/lib/owner-api";
+import { isStepUpCancelled, useStepUp } from "./step-up";
 
 const presets = [25, 50, 100, 500];
 /** Plan section 7: a batch is up to 5,000 codes, made by a background job. */
@@ -33,10 +33,13 @@ export function GenerateBatchButton({ onCreate }: { onCreate: (name: string, cou
 
 /**
  * POST /api/owner/batches starts a background job that creates the ids and card codes (only HMACs are
- * stored) and builds the one-time print file; this dialog polls the batch until it is ready.
+ * stored) and builds the one-time print file; this dialog polls the batch until it is ready, then offers
+ * the download. Generating asks for the authenticator code once (step-up, valid 10 minutes), which also
+ * covers the download straight after.
  */
 function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, count: number) => Promise<Created> }) {
   const id = useId();
+  const withStepUp = useStepUp();
   const [name, setName] = useState("");
   const [count, setCount] = useState(50);
   const [phase, setPhase] = useState<"form" | "working" | "done" | "failed">("form");
@@ -45,6 +48,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
   const [batch, setBatch] = useState<BatchSummary | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -104,10 +108,26 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
     setBusy(true);
     setError("");
     try {
-      setCreated(await onCreate(name.trim(), count));
+      setCreated(await withStepUp(() => onCreate(name.trim(), count)));
       setPhase("working");
     } catch (err) {
-      setError(errorText(err));
+      if (!isStepUpCancelled(err)) setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** The only time card codes leave the server. Once; then the file is deleted. */
+  const download = async () => {
+    if (!batch || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const file = await withStepUp(() => downloadPrintFile(batch.id));
+      saveBlob(file.blob, file.filename);
+      setSaved(true);
+    } catch (err) {
+      if (!isStepUpCancelled(err)) setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -132,7 +152,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
-        className="w-full rounded-t-[2rem] bg-paper p-6 sm:max-w-md sm:rounded-[2rem] sm:p-8"
+        className="max-h-dvh w-full overflow-y-auto rounded-t-[2rem] bg-paper p-6 sm:max-w-md sm:rounded-[2rem] sm:p-8"
       >
         <div className="flex items-start justify-between">
           <h2 id={`${id}-title`} className="text-2xl font-extrabold tracking-tight">
@@ -148,34 +168,17 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
         {phase === "form" && (
           <form onSubmit={submit} className="mt-6 space-y-6">
             <Field label="Batch name" htmlFor={`${id}-name`}>
-              <Input
-                id={`${id}-name`}
-                value={name}
-                autoFocus
-                maxLength={60}
-                placeholder="e.g. January market"
-                onChange={(e) => setName(e.target.value)}
-              />
+              <Input id={`${id}-name`} value={name} autoFocus maxLength={60} placeholder="e.g. January market" onChange={(e) => setName(e.target.value)} />
             </Field>
             <Field label="How many codes" htmlFor={`${id}-count`} hint={`Up to ${MAX.toLocaleString("en-IN")}`}>
-              <Input
-                id={`${id}-count`}
-                type="number"
-                min={1}
-                max={MAX}
-                value={count}
-                onChange={(e) => setCount(Number(e.target.value))}
-              />
+              <Input id={`${id}-count`} type="number" min={1} max={MAX} value={count} onChange={(e) => setCount(Number(e.target.value))} />
               <div className="flex flex-wrap gap-2 pt-1">
                 {presets.map((p) => (
                   <button
                     key={p}
                     type="button"
                     onClick={() => setCount(p)}
-                    className={cn(
-                      "rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors",
-                      count === p ? "border-ink bg-ink text-paper" : "border-line hover:border-ink",
-                    )}
+                    className={cn("rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors", count === p ? "border-ink bg-ink text-paper" : "border-line hover:border-ink")}
                   >
                     {p}
                   </button>
@@ -183,7 +186,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
               </div>
             </Field>
             <p className="rounded-2xl bg-mist px-4 py-3 text-sm text-graphite">
-              Each card gets its own secret card code.
+              Each card gets its own secret card code. You&apos;ll be asked for the code from your authenticator app once, then you can download the print file.
             </p>
             {error && (
               <p className="text-sm font-semibold" role="alert">
@@ -191,7 +194,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
               </p>
             )}
             <Button type="submit" size="lg" className="w-full" disabled={!valid || busy}>
-              Generate {count > 0 ? count : ""} codes
+              {busy ? <LoaderCircle className="size-5 animate-spin" /> : `Generate ${count > 0 ? count : ""} codes`}
             </Button>
           </form>
         )}
@@ -239,20 +242,36 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
             </div>
             <div className="mt-4 grid grid-cols-4 gap-2">
               {preview.map((pid, i) => (
-                <m.div
-                  key={pid}
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: i * 0.04 }}
-                  className="rounded-xl border border-line p-1.5"
-                >
+                <m.div key={pid} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.04 }} className="rounded-xl border border-line p-1.5">
                   <Qr value={qrUrl(pid)} className="w-full" />
                 </m.div>
               ))}
             </div>
+            {saved ? (
+              <p className="mt-6 flex items-center gap-2 rounded-2xl bg-mist px-4 py-3 text-sm font-semibold" role="status">
+                <Check className="size-4 shrink-0" strokeWidth={3} /> Print file downloaded. Send it straight to your printer, then delete your copy.
+              </p>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void download()}
+                  disabled={busy}
+                  className="mt-6 flex h-13 w-full items-center justify-center gap-2 rounded-full bg-ink text-base font-semibold text-paper hover:bg-graphite disabled:opacity-50"
+                >
+                  {busy ? <LoaderCircle className="size-5 animate-spin" /> : <Printer className="size-5" />} Download print file
+                </button>
+                <p className="mt-2 text-center text-xs font-medium text-slate">It has every card&apos;s secret code and downloads only once.</p>
+              </>
+            )}
+            {error && (
+              <p className="mt-3 text-center text-sm font-semibold" role="alert">
+                {error}
+              </p>
+            )}
             <Link
               href={`${OWNER_BASE}/batches/${batch.id}`}
-              className="mt-6 flex h-13 w-full items-center justify-center gap-2 rounded-full bg-ink text-base font-semibold text-paper hover:bg-graphite"
+              className="mt-3 flex h-13 w-full items-center justify-center gap-2 rounded-full border border-line text-base font-semibold hover:border-ink"
             >
               Open batch <ArrowRight className="size-4" />
             </Link>

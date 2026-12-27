@@ -19,6 +19,10 @@ so the check now clears it first (`6092796`). The earlier run on `5011930` passe
 2026 with `release-a` = `c80a68b` (only this file changed after `18b1bed`): 131 passed, 0 failed (9.3 min), ZAP baseline
 no high-risk alert (the same 10 alert types), `npm audit --omit=dev` 0 critical, 0 high, 8 moderate. Raw output: `deploy/test/out/`
 (git-ignored): `results.txt`, one log per step, `zap-report.{html,json,md}`, `npm-audit.json`.
+Re-run on 27 December 2026 with `release-a` = `0ceb6ad` (several cards per shop, legal pages, and `release.sh`
+stopping a production release while `web/src/lib/legal.ts` is empty unless `ALLOW_MISSING_LEGAL=1`): **132 passed, 0 failed**
+(6.3 min). The new `[legal]` check finds the release's warning in `release-a.log`; both releases run with the flag.
+ZAP baseline: no high-risk alert (10 alert types); `npm audit --omit=dev`: 0 critical, 0 high, 8 moderate.
 
 ## What runs
 

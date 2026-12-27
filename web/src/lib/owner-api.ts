@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Analytics, RangeDays } from "./analytics";
 import { api, ApiError, download } from "./api";
 import { OWNER_BASE } from "./brand";
+import type { PageIssue } from "./page-health";
 import type { AccountStatus, CodeStatus, LinkKind, ProfileKind } from "./types";
 
 /**
@@ -110,7 +112,46 @@ export type Business = {
   publishedAt: string | null;
   owner: { name: string; email: string };
   accountStatus: AccountStatus;
+  /** The main card (My QR). */
   card: { publicId: string; status: CodeStatus };
+  /** Views (QR + NFC + shared link) and visitors (counted once per day) over the last 30 days. */
+  traffic30: { views: number; visitors: number };
+  /** Every card of the shop that isn't replaced for good. */
+  cards: { publicId: string; status: CodeStatus; switchedOff: boolean }[];
+  /** Plain problems of the published page; empty when it looks good. */
+  health: PageIssue[];
+};
+
+/** Every shop together, from GET /api/owner/analytics (counted on the server). */
+export type PlatformAnalytics = {
+  series: { label: string; views: number; clicks: number }[];
+  totals: { views: number; qrScans: number; nfcTaps: number; linkViews: number; visitors: number; clicks: number; approxClicks: number };
+  top: { userId: string; name: string; slug: string | null; views: number; visitors: number }[];
+};
+
+/** One shop for the details page (GET /api/owner/users/{id}). No IP address is ever in it. */
+export type UserDetail = {
+  account: OwnerUserRow;
+  cards: {
+    publicId: string;
+    status: CodeStatus;
+    switchedOff: boolean;
+    batch: BatchRef;
+    createdAt: string;
+    soldAt: string | null;
+    stats30: { scans: number; visitors: number };
+  }[];
+  page: {
+    slug: string;
+    kind: ProfileKind | null;
+    publishedAt: string | null;
+    publishedVersion: number;
+    hasUnpublishedChanges: boolean;
+    live: boolean;
+    health: PageIssue[];
+  } | null;
+  signIns: { lastSignInAt: string | null; sessions: { device: string; createdAt: string; lastSeenAt: string; expiresAt: string }[] };
+  timeline: { at: string; action: string; by: "owner" | "shop" | "system" }[];
 };
 
 export type OwnerMe = { user: { id: string; email: string; name: string; role: string }; session: { expiresAt: string }; stepUp: { fresh: boolean; until: string | null } };
@@ -154,6 +195,10 @@ export const getBatch = (id: string) => owner<{ batch: BatchSummary }>(`/api/own
 export const listUsers = (p: { status?: AccountStatus; q?: string; limit?: number; offset?: number }) => owner<UserList>(`/api/owner/users${query(p)}`);
 export const listCodes = (p: { status?: CodeStatus; group?: "active" | "inactive"; q?: string; batch?: string; limit?: number; offset?: number }) => owner<CodeList>(`/api/owner/codes${query(p)}`);
 export const listBusinesses = (q?: string) => owner<{ businesses: Business[] }>(`/api/owner/businesses${query({ q })}`);
+export const getPlatformAnalytics = (days: 7 | 30) => owner<PlatformAnalytics>(`/api/owner/analytics${query({ days })}`);
+export const getUserDetail = (userId: string) => owner<UserDetail>(`/api/owner/users/${encodeURIComponent(userId)}`);
+/** One shop's numbers, the same report the shop sees on its dashboard. */
+export const getUserAnalytics = (userId: string, days: RangeDays) => owner<Analytics>(`/api/owner/users/${encodeURIComponent(userId)}/analytics${query({ days })}`);
 
 /* ---------- batches ---------- */
 

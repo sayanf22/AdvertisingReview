@@ -7,7 +7,8 @@ import { readQuery } from "@/server/owner/respond";
 /**
  * GET /api/owner/businesses?q=&limit=&offset= : accounts with a published page (from the published
  * version only). → {businesses: [{profileId, userId, slug, kind, name, category, initials, background,
- * preset, template, links: [{id, kind, label}], publishedAt, accountStatus, card: {publicId, status}}]}
+ * preset, template, links: [{id, kind, label}], publishedAt, accountStatus, card: {publicId, status} (the main card),
+ * traffic30: {views, visitors}, cards: [{publicId, status, switchedOff}] (not replaced), health: string[]}]}
  */
 
 const query = z.strictObject({

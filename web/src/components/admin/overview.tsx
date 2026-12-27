@@ -1,9 +1,12 @@
 "use client";
 
-import { ArrowRight, Boxes, Building2, Clock, MailWarning, QrCode } from "lucide-react";
+import { ArrowRight, Boxes, Building2, Clock, Eye, MailWarning, MousePointerClick, Nfc, QrCode, Users } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
-import { createBatch, getOverview, useLoad } from "@/lib/owner-api";
+import { useState } from "react";
+import { RangePicker } from "@/components/dashboard/analytics-body";
+import { AreaChart } from "@/components/dashboard/charts";
+import { createBatch, getOverview, getPlatformAnalytics, useLoad } from "@/lib/owner-api";
 import { OWNER_BASE } from "@/lib/brand";
 import { formatDate } from "@/lib/admin-store";
 import { PageHead } from "./admin-shell";
@@ -106,6 +109,8 @@ export function Overview() {
         </div>
       </div>
 
+      <Traffic />
+
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.4fr_1fr]">
         <section className="rounded-3xl bg-paper p-5 md:p-6">
           <div className="flex items-center justify-between">
@@ -181,6 +186,77 @@ export function Overview() {
         </section>
       </div>
     </>
+  );
+}
+
+const TRAFFIC_RANGES: (7 | 30)[] = [7, 30];
+const count = (v: number | undefined) => (v === undefined ? "–" : v.toLocaleString("en-IN"));
+
+/**
+ * Every shop's counted traffic together (GET /api/owner/analytics): views, scans, taps, visitors and
+ * clicks, a day-by-day chart and the busiest shops. Only counted numbers; the two that need a word
+ * (visitors once per day, phone and email taps approximate) say so.
+ */
+function Traffic() {
+  const [days, setDays] = useState<7 | 30>(30);
+  const { data, error, loading } = useLoad(`platform:${days}`, () => getPlatformAnalytics(days));
+  const shown = loading ? undefined : data;
+  const t = shown?.totals;
+  const kpis: { label: string; value?: number; note?: string; icon: typeof Eye }[] = [
+    { label: "Views", value: t?.views, note: "QR scans, NFC taps and shared links", icon: Eye },
+    { label: "QR scans", value: t?.qrScans, icon: QrCode },
+    { label: "NFC taps", value: t?.nfcTaps, icon: Nfc },
+    { label: "Visitors", value: t?.visitors, note: "Counted once per day", icon: Users },
+    { label: "Clicks", value: t?.clicks, note: "Phone and email taps are approximate", icon: MousePointerClick },
+  ];
+  return (
+    <section aria-label="Traffic" className="mt-4 rounded-3xl bg-paper p-5 md:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-bold">Traffic</h2>
+          <p className="text-sm text-slate">Every shop together, counted on our server.</p>
+        </div>
+        <RangePicker ranges={TRAFFIC_RANGES} days={days} onChange={setDays} />
+      </div>
+      {error && !loading && (
+        <p className="mt-4 text-sm font-semibold" role="alert">
+          {error}
+        </p>
+      )}
+      <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        {kpis.map((k) => (
+          <div key={k.label} className="min-w-0 rounded-2xl bg-mist p-4">
+            <dt className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate">
+              <k.icon className="size-3.5" /> {k.label}
+            </dt>
+            <dd className="mt-1.5 text-2xl font-extrabold tabular-nums">{count(k.value)}</dd>
+            {k.note && <dd className="mt-1 text-xs break-words text-graphite">{k.note}</dd>}
+          </div>
+        ))}
+      </dl>
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1.6fr_1fr]">
+        <div className="min-w-0">{shown ? <AreaChart data={shown.series} /> : <span className="block h-56 animate-pulse rounded-2xl bg-mist" />}</div>
+        <div className="min-w-0">
+          <h3 className="text-sm font-bold">Busiest shops</h3>
+          <ol className="mt-2 divide-y divide-line">
+            {(shown?.top ?? []).map((b) => (
+              <li key={b.userId}>
+                <Link href={`${OWNER_BASE}/users/${b.userId}`} className="group flex items-center gap-3 py-2.5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{b.name}</span>
+                    <span className="block text-xs text-slate tabular-nums">
+                      {b.views} {b.views === 1 ? "view" : "views"} · {b.visitors} {b.visitors === 1 ? "visitor" : "visitors"}
+                    </span>
+                  </span>
+                  <ArrowRight className="size-4 shrink-0 text-slate transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+                </Link>
+              </li>
+            ))}
+            {shown && shown.top.length === 0 && <li className="py-6 text-center text-sm font-semibold text-slate">No visits in these days yet.</li>}
+          </ol>
+        </div>
+      </div>
+    </section>
   );
 }
 

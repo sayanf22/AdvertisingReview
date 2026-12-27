@@ -7,7 +7,16 @@ import { Authenticator, fixture, newContext, ownerSignIn, userSignIn, type Owner
  * without session / with user session"), and sensitive actions ask for a fresh authenticator code.
  */
 
-const CONSOLE_PAGES = ["/ar-hq", "/ar-hq/users", "/ar-hq/batches", "/ar-hq/codes", "/ar-hq/security", "/ar-hq/help"];
+const CONSOLE_PAGES = [
+  "/ar-hq",
+  "/ar-hq/users",
+  "/ar-hq/users/00000000-0000-4000-8000-000000000000",
+  "/ar-hq/batches",
+  "/ar-hq/codes",
+  "/ar-hq/businesses",
+  "/ar-hq/security",
+  "/ar-hq/help",
+];
 
 test("the console answers 404 without a session", async ({ browser }) => {
   const { page, context } = await newContext(browser);

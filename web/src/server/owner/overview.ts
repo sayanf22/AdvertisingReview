@@ -1,5 +1,7 @@
-import { and, asc, count, desc, eq, ilike, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, like, ne, or, sql, type SQL } from "drizzle-orm";
+import { pageHealth } from "@/lib/page-health";
 import type { Profile } from "@/lib/types";
+import { trafficByUser } from "../analytics/platform";
 import { listBatches } from "../cards/batches";
 import { foldLegacySold } from "../cards/states";
 import { withOwner } from "../db/context";
@@ -11,6 +13,8 @@ import { likeEscape, phonePattern } from "./search";
 /** Read-only owner screens: Overview, Businesses, the audit log. */
 
 const RECENT = 4;
+/** Days in the traffic numbers on Live pages. */
+const LIVE_PAGE_DAYS = 30;
 
 export async function overview() {
   const [data, batches] = await Promise.all([
@@ -86,6 +90,17 @@ export async function businesses(opts: { q?: string; limit: number; offset: numb
       .orderBy(desc(profiles.publishedAt))
       .limit(opts.limit)
       .offset(opts.offset);
+    const userIds = rows.map((r) => r.userId);
+    const [traffic, cardRows] = await Promise.all([
+      trafficByUser(tx, userIds, LIVE_PAGE_DAYS),
+      userIds.length
+        ? tx
+            .select({ accountId: qrCodes.accountId, publicId: qrCodes.publicId, status: qrCodes.status, switchedOffAt: qrCodes.switchedOffAt })
+            .from(qrCodes)
+            .where(and(inArray(qrCodes.accountId, userIds), ne(qrCodes.status, "retired")))
+            .orderBy(asc(qrCodes.createdAt))
+        : Promise.resolve([]),
+    ]);
     return {
       businesses: rows.map((r) => {
         const p = (r.published ?? {}) as Partial<Profile>;
@@ -105,6 +120,11 @@ export async function businesses(opts: { q?: string; limit: number; offset: numb
           owner: { name: r.ownerName, email: r.ownerEmail },
           accountStatus: r.accountStatus,
           card: { publicId: r.publicId, status: r.cardStatus },
+          /** Views (QR + NFC + shared link) and visitors (once per day, added up) over the last 30 shop days. */
+          traffic30: traffic.get(r.userId) ?? { views: 0, visitors: 0 },
+          /** Every card of the account that isn't replaced for good. */
+          cards: cardRows.filter((c) => c.accountId === r.userId).map((c) => ({ publicId: c.publicId, status: c.status, switchedOff: c.switchedOffAt !== null })),
+          health: r.published ? pageHealth(r.published) : [],
         };
       }),
     };

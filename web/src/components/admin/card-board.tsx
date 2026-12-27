@@ -1,5 +1,5 @@
 "use client";
-import { CircleHelp, LayoutGrid, Plus, Power, Replace, Rows3 } from "lucide-react";
+import { CircleHelp, LayoutGrid, Plus, Power, Replace, Rows3, Store } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -243,6 +243,11 @@ function Actions({ card, className, pendingHint, onToggle, onReplace, onMore }: 
           <Button size="sm" variant="ghost" className={className} title="Print this card again, or make more cards for this shop" onClick={() => onMore(card)}>
             <Plus className="size-4" /> More cards
           </Button>
+          {card.account && (
+            <ButtonLink size="sm" variant="ghost" className={className} href={`${OWNER_BASE}/users/${card.account.id}`} title="Account, cards, traffic and history of this shop">
+              <Store className="size-4" /> Shop details
+            </ButtonLink>
+          )}
         </>
       );
     // Ready: whoever has the card scans it and sends a sign-up request (`sold` is legacy, the same).

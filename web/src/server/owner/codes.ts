@@ -75,7 +75,7 @@ const dayStart = (day: string) => sql`(${day}::date::timestamp at time zone ${sq
  * Scans + taps and visitors of each card over the last 30 shop days, from the raw events (kept 90
  * days). Visitor hashes change every shop day, so visitors are unique per day, added up.
  */
-async function cardStats(tx: Tx, cardIds: string[], now = new Date()) {
+export async function cardStats(tx: Tx, cardIds: string[], now = new Date()) {
   const out = new Map<string, { scans: number; visitors: number }>();
   if (cardIds.length === 0) return out;
   const today = shopDay(now);

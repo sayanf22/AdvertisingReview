@@ -270,7 +270,7 @@ test("record the guide screens", async ({ browser }) => {
   await both(o, "o-batches", (p) => p.locator("main a[href*='/ar-hq/batches/']").first());
   await o.goto("/ar-hq/businesses");
   await expect(o.getByText(buyer.business).first()).toBeVisible();
-  await both(o, "o-pages", (p) => p.getByRole("link", { name: "Manage account" }));
+  await both(o, "o-pages", (p) => p.getByRole("link", { name: "Details" }).first());
   await o.goto("/ar-hq/security");
   await both(o, "o-security", (p) => p.getByRole("button", { name: "Sign out everywhere" }));
   await o.goto("/ar-hq/help");

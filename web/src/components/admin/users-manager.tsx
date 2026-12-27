@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, KeyRound, LoaderCircle, Mail, MailWarning, Phone, Search, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Check, KeyRound, LoaderCircle, Mail, MailWarning, Phone, Search, ShieldCheck, UserRound } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
 import { useAccounts } from "@/lib/accounts";
 import { formatDate } from "@/lib/admin-store";
 import { errorText } from "@/lib/api";
+import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { formatId } from "@/lib/codes";
 import { phoneHref } from "@/lib/link-href";
@@ -33,7 +34,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: 
  * Approve, resend and cancel approval need a fresh authenticator code (step-up); the approval code
  * goes only into the email, never to this screen. Every action is written to the audit log on the server.
  */
-/** `initial` opens a tab with a search already typed (the Live pages "Manage account" link). */
+/** `initial` opens a tab with a search already typed (a link with ?tab=&q=). Details opens one shop. */
 export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?: string } } = {}) {
   const withStepUp = useStepUp();
   const [tab, setTab] = useState<AccountStatus>(initial?.tab ?? "pending");
@@ -189,6 +190,9 @@ export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?:
                       Activate
                     </Button>
                   )}
+                  <ButtonLink size="sm" variant="ghost" href={`${OWNER_BASE}/users/${a.id}`} title="Account, cards, traffic and history of this shop">
+                    Details <ArrowRight className="size-4" />
+                  </ButtonLink>
                 </div>
               </m.li>
             );
@@ -244,7 +248,7 @@ function ReviewDetails({ account: a }: { account: OwnerUserRow }) {
   );
 }
 
-function CancelDialog({ account, onConfirm, onClose }: { account: OwnerUserRow; onConfirm: () => void; onClose: () => void }) {
+export function CancelDialog({ account, onConfirm, onClose }: { account: OwnerUserRow; onConfirm: () => void; onClose: () => void }) {
   const last = !!account.card && account.card.signupsUsed >= account.card.signupLimit;
   return (
     <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-end bg-ink/50 backdrop-blur-sm sm:place-items-center sm:p-4" onClick={onClose}>
@@ -282,7 +286,7 @@ function CancelDialog({ account, onConfirm, onClose }: { account: OwnerUserRow; 
   );
 }
 
-function SentDialog({ sent, onClose }: { sent: { email: string; again?: boolean }; onClose: () => void }) {
+export function SentDialog({ sent, onClose }: { sent: { email: string; again?: boolean }; onClose: () => void }) {
   return (
     <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-end bg-ink/50 backdrop-blur-sm sm:place-items-center sm:p-4" onClick={onClose}>
       <m.div

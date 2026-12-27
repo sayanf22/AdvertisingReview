@@ -113,7 +113,7 @@ export async function listUsers(opts: { status?: UserStatus; q?: string; limit: 
   });
 }
 
-async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): Promise<OwnerUserRow[]> {
+export async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): Promise<OwnerUserRow[]> {
   const ids = rows.map((u) => u.id);
   if (ids.length === 0) return [];
   const [claimRows, codeRows, profileRows, suppressed] = await Promise.all([

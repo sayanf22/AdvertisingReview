@@ -20,12 +20,16 @@ export const APPROVAL_CODE_TRIES = 5;
 export const RESEND_SECONDS = 60;
 
 export type SignupInput = { email: string; password: string; ownerName: string; businessName: string; phone: string };
+/** Shown when the consent box isn't ticked (the server answers the same text). */
+export const CONSENT_REQUIRED = "Please read and accept the Privacy Notice and Terms to continue.";
+
 /** `closed`: the card can't take a request any more (being set up, on hold, limit reached). */
 export type SignupResult = { ok: true } | { error: string; closed?: true; held?: true; turnstile?: true };
 
 /**
  * The sign-up screen of a card in stock (POST /api/claim/signup). The answer is the same whether or not
- * the email already has an account. The business name may be empty (a personal page).
+ * the email already has an account. The business name may be empty (a personal page). Call it only
+ * after the person ticked the consent box (Privacy Notice and Terms).
  */
 export async function requestSignup(qrId: string, input: SignupInput & { turnstileToken: string }): Promise<SignupResult> {
   try {
@@ -39,6 +43,8 @@ export async function requestSignup(qrId: string, input: SignupInput & { turnsti
         businessName: input.businessName.trim() ? input.businessName.trim() : null,
         phone: input.phone.trim(),
         turnstileToken: input.turnstileToken,
+        // The screen sends the request only after the consent box is ticked.
+        consent: true,
       },
     });
     return { ok: true };

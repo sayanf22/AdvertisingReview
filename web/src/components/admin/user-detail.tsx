@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, Check, KeyRound, LoaderCircle, Mail, MailWarning, Phone, Plus, Power, Replace, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, KeyRound, LoaderCircle, Mail, MailWarning, Phone, Plus, Power, Replace, Trash2, TriangleAlert } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { AnalyticsBody, RangePicker } from "@/components/dashboard/analytics-body";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Qr } from "@/components/ui/qr";
@@ -15,10 +15,10 @@ import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { formatId, qrUrl } from "@/lib/codes";
 import { phoneHref } from "@/lib/link-href";
-import { cancelApproval, getUserAnalytics, getUserDetail, reactivateUser, resendByOwner, suspendUser, useLoad, type OwnerCodeRow, type UserDetail as Detail } from "@/lib/owner-api";
+import { cancelApproval, eraseUser, getUserAnalytics, getUserDetail, reactivateUser, resendByOwner, suspendUser, useLoad, type OwnerCodeRow, type UserDetail as Detail } from "@/lib/owner-api";
 import { pageKinds } from "@/lib/templates";
 import { PageHead } from "./admin-shell";
-import { ReplaceDialog, ToggleDialog } from "./card-dialogs";
+import { ReplaceDialog, Sheet, ToggleDialog } from "./card-dialogs";
 import { MoreCardsDialog } from "./more-cards";
 import { QrDownload } from "./qr-download";
 import { StatusBadge } from "./status-badge";
@@ -52,10 +52,13 @@ const ACTIONS: Record<string, string> = {
   "card.add_to_account": "Card from stock added",
   "card.reprint": "Card printed again",
   "card.issue_for_account": "New cards made for this shop",
+  "account.deletion_request": "Asked for the account to be deleted",
+  "user.erase": "Account and data erased",
 };
 const BY: Record<Detail["timeline"][number]["by"], string> = { owner: "You", shop: "The shop", system: "System" };
 
 function accountState(a: Detail["account"]) {
+  if (a.erasedAt) return "Erased";
   switch (a.status) {
     case "pending":
       return "Waiting for approval";
@@ -135,6 +138,13 @@ function Loaded({ detail, reload }: { detail: Detail; reload: () => void }) {
     <>
       <BackLink />
       <PageHead title={a.displayName} line={a.email} />
+      {a.erasedAt ? (
+        <p role="status" className="mb-4 rounded-3xl bg-ink px-5 py-4 text-sm font-semibold text-paper">
+          Erased on {formatDate(a.erasedAt)}. Its cards are retired for good and its page, photos, sign-up and sign-in details and counts are deleted.
+        </p>
+      ) : (
+        a.deletion && <DeletionBanner account={a} reload={reload} />
+      )}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Section title="Account">
@@ -279,6 +289,94 @@ function AccountActions({ detail, reload }: { detail: Detail; reload: () => void
               );
             }}
           />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/* ---------- deletion request ---------- */
+
+/**
+ * The shop asked for its account and data to be deleted (Account page of its dashboard). Erasing needs
+ * the typed word ERASE and a fresh authenticator code; the server checks both and the open request.
+ */
+function DeletionBanner({ account: a, reload }: { account: Detail["account"]; reload: () => void }) {
+  const id = useId();
+  const withStepUp = useStepUp();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const close = () => (setOpen(false), setTyped(""), setError(""));
+
+  const erase = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await withStepUp(() => eraseUser(a.id, typed.trim()));
+      close();
+      reload();
+    } catch (err) {
+      if (!isStepUpCancelled(err)) setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-3xl border-2 border-ink bg-paper px-5 py-4">
+      <Trash2 className="size-5 shrink-0" />
+      <div className="min-w-[12rem] flex-1">
+        <p className="text-sm font-bold">Deletion requested on {formatDate(a.deletion!.requestedAt)}</p>
+        <p className="text-sm text-graphite">The shop asked for its account and data to be deleted.</p>
+        {a.deletion!.reason && <p className="mt-1 text-sm break-words text-graphite">Their note: {a.deletion!.reason}</p>}
+      </div>
+      <Button size="sm" onClick={() => setOpen(true)}>
+        Erase account and data
+      </Button>
+      <AnimatePresence>
+        {open && (
+          <Sheet key="erase" title="Erase this account and its data?" labelId={`${id}-erase`} onClose={close}>
+            <p className="mt-3 text-sm font-bold break-all">{a.email}</p>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-graphite">
+              <li>Every card of this shop is retired for good. Scans show that the card no longer opens a page.</li>
+              <li>The page, photos, counts, sign-up details, password and sessions are deleted.</li>
+              <li>The account stays in Users as &quot;Erased account&quot;, with no name, email or phone.</li>
+              <li>We email the old address that it&apos;s done. This can&apos;t be undone.</li>
+            </ul>
+            <form
+              className="mt-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (typed.trim() === "ERASE" && !busy) void erase();
+              }}
+            >
+              <label htmlFor={`${id}-confirm`} className="text-sm font-semibold">
+                Type ERASE to confirm
+              </label>
+              <input
+                id={`${id}-confirm`}
+                value={typed}
+                onChange={(e) => (setTyped(e.target.value), setError(""))}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                className="mt-2 h-12 w-full rounded-2xl border border-line bg-paper px-4 font-mono text-base font-semibold outline-none focus:border-ink"
+              />
+              <p className="mt-2 min-h-5 text-sm font-semibold" role="alert">
+                {error}
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <Button type="button" variant="secondary" onClick={close}>
+                  Keep it
+                </Button>
+                <Button type="submit" disabled={busy || typed.trim() !== "ERASE"}>
+                  {busy ? <LoaderCircle className="size-4 animate-spin" /> : "Erase account and data"}
+                </Button>
+              </div>
+            </form>
+          </Sheet>
         )}
       </AnimatePresence>
     </div>

@@ -92,6 +92,17 @@ export const users = pgTable(
     approvedBy: uuid("approved_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     /** Set when the approval code is entered (the card is bound at the same moment). */
     activatedAt: tz("activated_at"),
+    /**
+     * The Privacy Notice and Terms the person agreed to at card sign-up (NOTICE_VERSION in
+     * src/lib/legal.ts) and when. Null for accounts made before consent was asked, and for owners.
+     */
+    consentVersion: text("consent_version"),
+    consentedAt: tz("consented_at"),
+    /**
+     * Set when the owner erased the account after a deletion request (src/server/owner/erase.ts). The row
+     * stays, anonymised, because its cards stay bound to it for good and the audit log refers to it.
+     */
+    erasedAt: tz("erased_at"),
   },
   (t) => [
     check("users_email_length", sql`char_length(${t.email}) between 3 and 254`),
@@ -575,6 +586,33 @@ export const pendingVerifications = pgTable(
     createdAt: tz("created_at").notNull().defaultNow(),
   },
   (t) => [index("pending_verifications_user_id_idx").on(t.userId)],
+);
+
+/**
+ * A shop's request to delete its account and data (DPDP Act section 12(3), FEAT-004). At most one open
+ * request per account. The owner handles it with "Erase account and data" (src/server/owner/erase.ts),
+ * which marks it done. Row-Level Security like the other user tables (drizzle/0009).
+ */
+export const deletionRequests = pgTable(
+  "deletion_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("open"),
+    /** Optional note from the shop. Cleared when the account is erased. */
+    reason: text("reason"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    handledAt: tz("handled_at"),
+    handledBy: uuid("handled_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    check("deletion_requests_status_check", sql`${t.status} in ('open', 'done')`),
+    check("deletion_requests_reason_length", sql`${t.reason} is null or char_length(${t.reason}) <= 500`),
+    uniqueIndex("deletion_requests_one_open").on(t.userId).where(sql`${t.status} = 'open'`),
+    index("deletion_requests_status_created_idx").on(t.status, t.createdAt),
+  ],
 );
 
 /** Owner step-up: a fresh authenticator code for this session (valid 10 minutes, D21). */

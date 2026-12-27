@@ -112,6 +112,9 @@ test.describe("card journey", () => {
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByLabel("Type the password again").fill(PASSWORD);
     await page.getByLabel("Your name").fill("Ravi Kumar");
+    // Consent is required: the button stays off until the box is ticked.
+    await expect(page.getByRole("button", { name: "Send for approval" })).toBeDisabled();
+    await page.getByLabel("I have read the Privacy Notice and agree to the Terms of Use.").check();
     await expect(page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
     await page.getByRole("button", { name: "Send for approval" }).click();
     await expect(page.locator("main [role=alert]")).toHaveText("Enter your 10-digit mobile number.");
@@ -134,6 +137,7 @@ test.describe("card journey", () => {
     await page.getByLabel("Your name").fill(buyer.name);
     await page.getByLabel("Mobile number").fill("98765 43210");
     await page.getByLabel("Business name").fill(buyer.business);
+    await page.getByLabel("I have read the Privacy Notice and agree to the Terms of Use.").check();
     await expect(page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
     await page.getByRole("button", { name: "Send for approval" }).click();
     await expect(page.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();
@@ -159,6 +163,7 @@ test.describe("card journey", () => {
     await page.getByLabel("Your name").fill(details.name);
     await page.getByLabel("Mobile number").fill("91234 56789");
     await page.getByLabel("Business name").fill(details.business);
+    await page.getByLabel("I have read the Privacy Notice and agree to the Terms of Use.").check();
     await expect(page.getByRole("button", { name: "Send for approval" })).toBeEnabled();
     await page.getByRole("button", { name: "Send for approval" }).click();
     await expect(page.getByRole("heading", { name: "Waiting for approval" })).toBeVisible();

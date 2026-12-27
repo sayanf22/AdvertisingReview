@@ -19,6 +19,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "worker": "tsx --env-file-if-exists=.env src/worker/main.ts",
     "owner:create": "tsx --env-file-if-exists=.env scripts/owner-create.ts",
+    "check:release": "tsx scripts/check-release.ts",
     "cf:build": "opennextjs-cloudflare build",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"

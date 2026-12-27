@@ -32,6 +32,10 @@ export type EmailData = {
    * LIMITS.gaadiHatao.emailMaxAgeSeconds.
    */
   vehicle_alert: { message: string; plate: string; at: string; name?: string };
+  /** A shop asked to delete its account (FEAT-004). No personal data: the owner opens the console. */
+  owner_deletion_request: Record<string, never>;
+  /** Sent to the old address after the owner erased the account. No personal data in it. */
+  account_erased: Record<string, never>;
 };
 
 export type EmailKind = keyof EmailData;
@@ -49,6 +53,8 @@ export const EMAIL_KINDS = [
   "owner_email_paused",
   "owner_car_alerts_capped",
   "vehicle_alert",
+  "owner_deletion_request",
+  "account_erased",
 ] as const satisfies readonly EmailKind[];
 
 export type RenderedEmail = { subject: string; text: string; html: string };
@@ -186,6 +192,17 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
         `Alerts are the messages you set on your page, at most ${LIMITS.gaadiHatao.perQrDay.points} a day for this car. If they keep coming and you don't know why, contact the shop.`,
       ]);
     }
+    case "owner_deletion_request":
+      return compose("A shop asked to delete its account", [
+        "A shop asked for its account and data to be deleted.",
+        "Open Users in the owner console: the account shows Deletion requested. Check it, then use Erase account and data on its details page.",
+      ]);
+    case "account_erased":
+      return compose(`Your ${brand.name} account was deleted`, [
+        hello(),
+        "As you asked, your account and its data were deleted. Your cards no longer open a page.",
+        "Encrypted backups are deleted as they expire, within 90 days. If you didn't ask for this, contact the shop.",
+      ]);
     default:
       throw new Error(`unknown email kind ${String(kind)}`);
   }

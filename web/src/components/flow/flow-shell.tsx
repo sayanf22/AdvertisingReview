@@ -1,4 +1,20 @@
+import Link from "next/link";
 import { Logo } from "@/components/ui/logo";
+
+/** "Terms · Privacy" for the credit lines of the sign-in and set-up screens. */
+export function LegalLinks() {
+  return (
+    <>
+      <Link href="/terms" className="font-semibold text-ink hover:underline">
+        Terms
+      </Link>
+      {" · "}
+      <Link href="/privacy" className="font-semibold text-ink hover:underline">
+        Privacy
+      </Link>
+    </>
+  );
+}
 
 /** Minimal shell for scan and setup screens: logo, centred card, credit. */
 export function FlowShell({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
@@ -13,8 +29,8 @@ export function FlowShell({ children, aside }: { children: React.ReactNode; asid
           {children}
         </div>
       </main>
-      <p className="pb-6 text-center text-xs font-medium text-slate">
-        Built by{" "}
+      <p className="px-4 pb-6 text-center text-xs font-medium text-slate">
+        <LegalLinks /> · Built by{" "}
         <a href="https://whycreatives.in" target="_blank" rel="noopener noreferrer" className="font-semibold text-ink hover:underline">
           WhyCreatives
         </a>

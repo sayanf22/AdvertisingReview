@@ -18,6 +18,14 @@ const groups = [
       { href: "/templates", label: "Sample page" },
     ],
   },
+  {
+    title: "Legal",
+    links: [
+      { href: "/terms", label: "Terms of Use" },
+      { href: "/privacy", label: "Privacy Notice" },
+      { href: "/privacy#cookies", label: "Cookies" },
+    ],
+  },
 ];
 
 export function SiteFooter() {
@@ -29,7 +37,7 @@ export function SiteFooter() {
             <Logo className="[--logo-fg:#0a0a0a] [&_svg]:text-paper" />
             <p className="mt-5 max-w-xs text-[0.9375rem] leading-relaxed text-white/75">One QR. Printed once. Updated anytime.</p>
           </div>
-          <div className="grid grid-cols-2 gap-8">
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
             {groups.map((g) => (
               <div key={g.title}>
                 <p className="eyebrow text-white/60">{g.title}</p>

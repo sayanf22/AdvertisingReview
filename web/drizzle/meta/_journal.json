@@ -57,6 +57,20 @@
       "when": 1798378999450,
       "tag": "0007_multi_card_lookups",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798385100352,
+      "tag": "0008_consent_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798385116765,
+      "tag": "0009_deletion_requests_rls",
+      "breakpoints": true
     }
   ]
 }

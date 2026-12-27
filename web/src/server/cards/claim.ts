@@ -7,6 +7,7 @@ import { hmac } from "../crypto";
 import { withSystem } from "../db/context";
 import { isUniqueViolation } from "../db/errors";
 import { accounts, claims, qrCodes, users } from "../db/schema";
+import { NOTICE_VERSION } from "@/lib/legal";
 import { sendEmailLater } from "../email/queue";
 import { LIMITS } from "../limits";
 import { alertOwners } from "../owners";
@@ -44,6 +45,7 @@ export const TEXT = {
   business: "Check the business name, or leave it empty.",
   phone: "Enter your 10-digit mobile number.",
   tooMany: "Too many tries from this network. Please try again later.",
+  consent: "Please read and accept the Privacy Notice and Terms to continue.",
 } as const;
 
 /** Every sign-up answer that could depend on the email takes at least this long. */
@@ -125,7 +127,19 @@ async function signupTransaction(publicId: string, s: CleanSignup, passwordHash:
 
     const [user] = await tx
       .insert(users)
-      .values({ name: s.name, email: s.email, businessName: s.business, phone: s.phone, role: "user", status: "pending", emailVerified: false })
+      // The consent given on the form (route checked consent: true), recorded with the notice version
+      // it was given for (DPDP Act s. 6(10): the Data Fiduciary must be able to prove notice and consent).
+      .values({
+        name: s.name,
+        email: s.email,
+        businessName: s.business,
+        phone: s.phone,
+        role: "user",
+        status: "pending",
+        emailVerified: false,
+        consentVersion: NOTICE_VERSION,
+        consentedAt: sql`now()`,
+      })
       .returning({ id: users.id });
     await tx.insert(accounts).values({ accountId: user!.id, providerId: "credential", userId: user!.id, password: passwordHash });
     const [claim] = await tx
@@ -153,12 +167,13 @@ async function signupTransaction(publicId: string, s: CleanSignup, passwordHash:
 }
 
 /**
- * POST /api/claim/signup. `publicId` is the scanned card (null when it isn't a well-formed id). An
+ * POST /api/claim/signup, after the route checked `consent: true` (the person accepted the Privacy
+ * Notice and Terms). `publicId` is the scanned card (null when it isn't a well-formed id). An
  * unknown card and a card that can't take a request get the same answer.
  */
 export async function requestSignup(
   publicId: string | null,
-  fields: SignupFields & { turnstileToken: string },
+  fields: SignupFields & { turnstileToken: string; consent: true },
   ctx: { ip: string; userAgent: string },
 ): Promise<SignupResult> {
   const limited = await consumeIp(ctx.ip);

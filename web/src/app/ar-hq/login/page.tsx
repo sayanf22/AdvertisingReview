@@ -2,6 +2,7 @@ import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AdminLoginForm } from "@/components/admin/login-form";
+import { LegalLinks } from "@/components/flow/flow-shell";
 import { WatchButton } from "@/components/guide/watch-button";
 import { loginGuide } from "@/lib/guide/customer";
 import { Logo } from "@/components/ui/logo";
@@ -32,7 +33,7 @@ export default async function OwnerLoginPage() {
           </div>
         </div>
         <p className="text-xs font-medium text-slate">
-          Built by{" "}
+          <LegalLinks /> · Built by{" "}
           <a href="https://whycreatives.in" target="_blank" rel="noopener noreferrer" className="font-semibold text-ink hover:underline">
             WhyCreatives
           </a>

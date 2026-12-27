@@ -10,7 +10,7 @@ import { assertMove } from "../cards/states";
 import { hmac, randomDigits } from "../crypto";
 import { withOwner, type Tx } from "../db/context";
 import { isUniqueViolation } from "../db/errors";
-import { accounts, approvalCodes, batches, claims, emailSuppressions, pendingVerifications, profiles, qrCodes, sessions, users } from "../db/schema";
+import { accounts, approvalCodes, batches, claims, deletionRequests, emailSuppressions, pendingVerifications, profiles, qrCodes, sessions, users } from "../db/schema";
 import { sendEmailLater } from "../email/queue";
 import { LIMITS } from "../limits";
 import { limiter } from "../ratelimit";
@@ -87,6 +87,10 @@ export type OwnerUserRow = {
   approvalCode: { sentAt: Date; expiresAt: Date; tries: number } | null;
   /** Resend reported this address bounced or complained (webhook); emails to it are skipped. */
   emailProblem: "bounce" | "complaint" | "manual" | null;
+  /** The shop asked for its account to be deleted and the owner hasn't erased it yet (FEAT-004). */
+  deletion: { requestedAt: Date; reason: string | null } | null;
+  /** The owner erased the account: the row is anonymised and its cards are retired. */
+  erasedAt: Date | null;
 };
 
 export async function listUsers(opts: { status?: UserStatus; q?: string; limit: number; offset: number }) {
@@ -116,7 +120,7 @@ export async function listUsers(opts: { status?: UserStatus; q?: string; limit: 
 export async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): Promise<OwnerUserRow[]> {
   const ids = rows.map((u) => u.id);
   if (ids.length === 0) return [];
-  const [claimRows, codeRows, profileRows, suppressed] = await Promise.all([
+  const [claimRows, codeRows, profileRows, suppressed, requests] = await Promise.all([
     tx.select().from(claims).where(inArray(claims.userId, ids)).orderBy(desc(claims.createdAt)),
     tx.select().from(approvalCodes).where(inArray(approvalCodes.userId, ids)),
     tx.select({ userId: profiles.userId, slug: profiles.slug }).from(profiles).where(inArray(profiles.userId, ids)),
@@ -124,7 +128,12 @@ export async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): 
       .select({ email: emailSuppressions.email, reason: emailSuppressions.reason })
       .from(emailSuppressions)
       .where(inArray(emailSuppressions.email, rows.map((u) => u.email.toLowerCase()))),
+    tx
+      .select({ userId: deletionRequests.userId, createdAt: deletionRequests.createdAt, reason: deletionRequests.reason })
+      .from(deletionRequests)
+      .where(and(inArray(deletionRequests.userId, ids), eq(deletionRequests.status, "open"))),
   ]);
+  const requestOf = new Map(requests.map((r) => [r.userId, r]));
   const problemOf = new Map(suppressed.map((s) => [s.email.toLowerCase(), s.reason as OwnerUserRow["emailProblem"]]));
   const claimOf = new Map<string, (typeof claimRows)[number]>();
   for (const c of claimRows) if (!claimOf.has(c.userId)) claimOf.set(c.userId, c);
@@ -174,6 +183,8 @@ export async function withSignals(tx: Tx, rows: (typeof users.$inferSelect)[]): 
       awaitingCode,
       approvalCode: awaitingCode && code ? { sentAt: code.sentAt, expiresAt: code.expiresAt, tries: code.tries } : null,
       emailProblem: problemOf.get(u.email.toLowerCase()) ?? null,
+      deletion: requestOf.has(u.id) ? { requestedAt: requestOf.get(u.id)!.createdAt, reason: requestOf.get(u.id)!.reason } : null,
+      erasedAt: u.erasedAt,
     };
   });
 }

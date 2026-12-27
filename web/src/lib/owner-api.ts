@@ -59,6 +59,10 @@ export type OwnerUserRow = {
   approvalCode: { sentAt: string; expiresAt: string; tries: number } | null;
   /** Resend reported the address as bounced or as marking our email spam; emails to it are skipped. */
   emailProblem: "bounce" | "complaint" | "manual" | null;
+  /** The shop asked for its account and data to be deleted; not erased yet. */
+  deletion: { requestedAt: string; reason: string | null } | null;
+  /** Erased by the owner: the account is anonymised and its cards are retired. */
+  erasedAt: string | null;
 };
 
 export type UserList = { users: OwnerUserRow[]; total: number; counts: Record<AccountStatus, number> };
@@ -256,6 +260,8 @@ export const cancelApproval = (userId: string) =>
 export const holdClaim = (userId: string) => post<{ ok: true; card: { publicId: string; status: CodeStatus } }>(`/api/owner/users/${encodeURIComponent(userId)}/hold`);
 export const suspendUser = (userId: string) => post<{ ok: true }>(`/api/owner/users/${encodeURIComponent(userId)}/suspend`);
 export const reactivateUser = (userId: string) => post<{ ok: true }>(`/api/owner/users/${encodeURIComponent(userId)}/reactivate`);
+/** Step-up. Only for a shop with an open deletion request; `confirm` is what the owner typed (must be ERASE). */
+export const eraseUser = (userId: string, confirm: string) => post<{ ok: true; cards: string[] }>(`/api/owner/users/${encodeURIComponent(userId)}/erase`, { confirm });
 
 /* ---------- loading hook ---------- */
 

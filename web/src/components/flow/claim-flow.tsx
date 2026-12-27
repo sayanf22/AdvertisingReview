@@ -2,6 +2,7 @@
 
 import { ArrowRight, Check, Clock, KeyRound, LoaderCircle, MailCheck, PackageCheck, PhoneCall, UserRound } from "lucide-react";
 import { AnimatePresence, m, useAnimationControls } from "motion/react";
+import Link from "next/link";
 import { useId, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -10,7 +11,7 @@ import { Qr } from "@/components/ui/qr";
 import { Turnstile } from "@/components/ui/turnstile";
 import { WatchButton } from "@/components/guide/watch-button";
 import { brand } from "@/lib/brand";
-import { requestSignup, SIGNUPS_PER_CARD } from "@/lib/claims";
+import { CONSENT_REQUIRED, requestSignup, SIGNUPS_PER_CARD } from "@/lib/claims";
 import { cn } from "@/lib/cn";
 import { formatId, qrUrl } from "@/lib/codes";
 import { customerGuide } from "@/lib/guide/customer";
@@ -40,6 +41,7 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const shake = useAnimationControls();
 
@@ -63,6 +65,7 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
     const problem = passwordProblem(form.password, { email: form.email, name: form.ownerName, business: form.businessName });
     if (problem) return fail(problem);
     if (form.password !== form.password2) return fail("The two passwords don't match.");
+    if (!agreed) return fail(CONSENT_REQUIRED);
     if (!token) return fail("Please complete the robot check and try again.");
     setBusy(true);
     const r = await requestSignup(qrId, { ...form, turnstileToken: token });
@@ -163,11 +166,22 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
                   <Input id={`${id}-b`} autoComplete="organization" maxLength={60} value={form.businessName} onChange={set("businessName")} />
                 </Field>
               </m.div>
+              <ConsentNotice />
+              <label htmlFor={`${id}-consent`} className="mt-4 flex cursor-pointer items-start gap-3 text-sm font-semibold">
+                <input
+                  id={`${id}-consent`}
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => (setAgreed(e.target.checked), setError(""))}
+                  className="mt-0.5 size-5 shrink-0 cursor-pointer accent-ink"
+                />
+                <span>I have read the Privacy Notice and agree to the Terms of Use.</span>
+              </label>
               <Turnstile action="signup" onToken={setToken} resetKey={resetKey} className="mt-4" />
               <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
                 {error}
               </p>
-              <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || !token}>
+              <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy || !token || !agreed}>
                 {busy ? <LoaderCircle className="size-5 animate-spin" /> : "Send for approval"}
               </Button>
               <p className="mt-4 text-center text-xs font-medium text-slate">Each card allows {SIGNUPS_PER_CARD} sign-up requests. Use your real details: the shop checks them.</p>
@@ -207,5 +221,37 @@ export function ClaimFlow({ qrId }: { qrId: string }) {
         </m.div>
       </AnimatePresence>
     </div>
+  );
+}
+
+/**
+ * The itemised notice before consent (DPDP Act s. 5(1), DPDP Rules r. 3): each piece of data, why it is
+ * asked for, and where to read more, withdraw consent or complain. The full texts open in a new tab so
+ * the form keeps what was typed.
+ */
+function ConsentNotice() {
+  const link = "font-semibold text-ink underline underline-offset-2";
+  return (
+    <section aria-label="What we collect and why" className="mt-6 rounded-2xl bg-mist p-4 text-[0.8125rem] leading-relaxed text-graphite">
+      <p className="text-sm font-bold text-ink">What we collect and why</p>
+      <ul className="mt-2 list-disc space-y-1 pl-4 marker:text-slate">
+        <li>Email and password: to sign you in. The password is stored only as a hash.</li>
+        <li>Your name and mobile number: so the shop can check it&apos;s you before approving. They may call you.</li>
+        <li>Business name: the name your card is saved under.</li>
+        <li>The card ID, the time, your device and a hash of your network address: to stop misuse.</li>
+        <li>If you make a Gaadi Hatao page, your name and mobile number are shown on it so people can call you about your car.</li>
+      </ul>
+      <p className="mt-2">
+        Read the{" "}
+        <Link href="/privacy" target="_blank" rel="noopener" className={link}>
+          Privacy Notice
+        </Link>{" "}
+        and the{" "}
+        <Link href="/terms" target="_blank" rel="noopener" className={link}>
+          Terms of Use
+        </Link>
+        . You can ask us to delete your account at any time from your dashboard, and complain as the Privacy Notice explains.
+      </p>
+    </section>
   );
 }

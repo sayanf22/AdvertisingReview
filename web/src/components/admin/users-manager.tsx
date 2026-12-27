@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, KeyRound, LoaderCircle, Mail, MailWarning, Phone, Search, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Check, KeyRound, LoaderCircle, Mail, MailWarning, Phone, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -131,6 +131,16 @@ export function UsersManager({ initial }: { initial?: { tab?: AccountStatus; q?:
                       </>
                     )}
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {a.erasedAt && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-ink px-2.5 py-1 text-xs font-semibold text-paper" title="The shop asked to be deleted and you erased it. Its cards are retired.">
+                          <Trash2 className="size-3.5" /> Erased
+                        </span>
+                      )}
+                      {a.deletion && !a.erasedAt && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink px-2.5 py-1 text-xs font-semibold" title="Open Details to erase the account and its data">
+                          <Trash2 className="size-3.5" /> Deletion requested
+                        </span>
+                      )}
                       {a.awaitingCode && (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-xs font-semibold">
                           <KeyRound className="size-3.5" /> Approval code emailed, not entered yet

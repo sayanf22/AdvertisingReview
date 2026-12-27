@@ -144,6 +144,7 @@ export const signupBody = (email: string, extra: Record<string, unknown> = {}) =
   ownerName: "Rakesh Mehra",
   businessName: "Mehra Sweets",
   phone: "98765 43210",
+  consent: true,
   ...TURNSTILE,
   ...extra,
 });

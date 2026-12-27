@@ -120,6 +120,11 @@ export const LIMITS = {
    * from stock share it).
    */
   ownerCards: { maxPerAction: 50, filesPerHour: { points: 20, duration: HOUR } },
+  /**
+   * POST /api/me/deletion-request (FEAT-004): a shop asks for its account and data to be deleted. The
+   * request is idempotent; this caps how often a session can call it (and email the owner).
+   */
+  deletionRequest: { perUserDay: { points: 3, duration: DAY } },
   /** Global failure circuits: when tripped, Turnstile is forced for everyone for this long. */
   circuits: {
     forceSeconds: HOUR,

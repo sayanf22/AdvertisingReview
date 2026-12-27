@@ -24,8 +24,9 @@ const MOVES: Readonly<Record<CardStatus, readonly CardStatus[]>> = {
   approved: ["active", "in_stock", "held"],
   // owner suspends the account or switches this one card off (switched_off_at set, FEAT-001)
   active: ["suspended", "retired"],
-  // owner reactivates the account, or switches the card back on
-  suspended: ["active"],
+  // owner reactivates the account, or switches the card back on; or the owner erases the account after
+  // its deletion request (src/server/owner/erase.ts): every card of it is retired for good
+  suspended: ["active", "retired"],
   // owner releases after checking (counters reset): back in stock
   held: ["in_stock"],
   // final: a retired card is never bound to anyone again

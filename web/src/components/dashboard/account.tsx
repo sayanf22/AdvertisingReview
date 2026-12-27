@@ -1,8 +1,9 @@
 "use client";
 
-import { KeyRound, LoaderCircle, LogOut, Repeat, ShieldCheck } from "lucide-react";
+import { KeyRound, LoaderCircle, LogOut, Repeat, ShieldCheck, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -107,9 +108,113 @@ export function AccountPanel() {
               <LogOut className="size-4" /> Sign out
             </Button>
           </section>
+
+          <DeleteAccount />
         </div>
       </div>
     </DashPage>
+  );
+}
+
+type DeletionState = { open: boolean; createdAt: string | null };
+
+/**
+ * "Delete my account" (DPDP Act s. 12(3); withdrawing consent works the same way). The request goes to
+ * the owner (POST /api/me/deletion-request), who erases the account and its data; we email the person
+ * when it's done. The server records one open request per account.
+ */
+function DeleteAccount() {
+  const id = useId();
+  const [state, setState] = useState<DeletionState | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    api<DeletionState>("/api/me/deletion-request")
+      .then((s) => live && setState(s))
+      .catch(() => live && setState({ open: false, createdAt: null }));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const send = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const body = note.trim() ? { reason: note.trim() } : {};
+      setState(await api<DeletionState>("/api/me/deletion-request", { method: "POST", body }));
+      setConfirm(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label="Delete my account" className="rounded-[2rem] bg-paper p-6 md:p-8">
+      <span className="grid size-11 place-items-center rounded-full bg-mist">
+        <Trash2 className="size-5" />
+      </span>
+      <p className="mt-5 text-base font-bold">Delete my account</p>
+      {state?.open ? (
+        <div className="mt-3 rounded-2xl bg-mist p-4" role="status">
+          <p className="text-sm font-semibold">Deletion requested{state.createdAt ? ` on ${formatDate(state.createdAt)}` : ""}.</p>
+          <p className="mt-1 text-sm text-graphite">
+            The owner will erase your account and data, and we&apos;ll email you when it&apos;s done. Until then your page keeps working.
+          </p>
+        </div>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-slate">
+            Your cards will stop opening any page for good, and your page, photos, counts and sign-in details are deleted. Read the{" "}
+            <Link href="/privacy" target="_blank" rel="noopener" className="font-semibold text-ink underline underline-offset-2">
+              Privacy Notice
+            </Link>
+            .
+          </p>
+          {confirm ? (
+            <div className="mt-5 rounded-2xl bg-mist p-4" role="dialog" aria-labelledby={`${id}-t`}>
+              <p id={`${id}-t`} className="text-sm font-semibold">
+                Ask the owner to delete your account and data? This can&apos;t be undone once it&apos;s done.
+              </p>
+              <label htmlFor={`${id}-note`} className="mt-3 block text-xs font-semibold text-slate">
+                Note for the owner (optional)
+              </label>
+              <textarea
+                id={`${id}-note`}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={500}
+                rows={2}
+                className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-ink"
+              />
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" disabled={busy} onClick={() => void send()}>
+                  {busy ? <LoaderCircle className="size-4 animate-spin" /> : "Yes, delete my account"}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => (setConfirm(false), setError(""))}>
+                  Cancel
+                </Button>
+              </div>
+              {error && (
+                <p className="mt-2 text-sm font-semibold" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+          ) : (
+            <Button variant="secondary" size="sm" className="mt-5" disabled={!state} onClick={() => setConfirm(true)}>
+              <Trash2 className="size-4" /> Delete my account
+            </Button>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

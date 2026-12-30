@@ -66,6 +66,28 @@ describe("legal pages", () => {
     expect(terms.text).not.toMatch(/courts at\s*(have|\.)/i);
     expect(privacy.text).not.toContain("Designtotap is run by");
   });
+
+  it("/pricing, /refunds and /contact render with the rules the law sets; /shipping is 404 while delivery is off", async () => {
+    const pages = {
+      "/pricing": ["Pricing", "Cancellation and refunds", "Contact us"],
+      "/refunds": ["Cancellation and refunds", "we pay you the same amount", "defective or deficient", "within a reasonable time"],
+      "/contact": ["Contact us", "within 48 hours", "within one month", "National Consumer Helpline", "1915", "8800001915", "e-jagriti.gov.in", "Data Protection Board"],
+    };
+    for (const [path, words] of Object.entries(pages)) {
+      const page = await pageText(path);
+      expect(page.status, path).toBe(200);
+      for (const word of words) expect(page.text, `${path}: ${word}`).toContain(word);
+      expect(page.text, path).not.toMatch(/TBD|TODO|placeholder|lorem|\bnull\b|undefined|NaN|₹/i);
+      // No price, GST line or client timeline while the facts are empty (the 90 days on /contact is the DPDP limit).
+      expect(page.text, path).not.toMatch(/GSTIN|One-time payment|Every (month|year)/);
+      if (path !== "/contact") expect(page.text, path).not.toMatch(/\d+ days?\b/);
+    }
+    const terms = await pageText("/terms");
+    for (const word of ["What you buy", "Price and payment", "Liability", "Consumer Protection Act, 2019", "National Consumer Helpline"]) expect(terms.text, word).toContain(word);
+    expect(terms.text).not.toContain("Shipping and delivery");
+    expect((await pageText("/privacy")).text).not.toContain("When you buy a card");
+    expect((await pageText("/shipping")).status).toBe(404);
+  });
 });
 
 describe("consent at card sign-up", () => {

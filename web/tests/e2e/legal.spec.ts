@@ -2,8 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { Authenticator, fixture, newContext, ownerSignIn, stepUpIfAsked, userSignIn, type OwnerFixture, type UserFixture } from "./support/helpers";
 
 /**
- * Legal pages and data rights (FEAT-004): the footer of the public site and the sign-in screens link to
- * the Terms of Use and the Privacy Notice (with its cookie list); card sign-up can't be sent without
+ * Legal pages and data rights (FEAT-004, paid service): the footer of the public site and the sign-in
+ * screens link to the Terms of Use, the Privacy Notice (with its cookie list), Pricing, Cancellation and
+ * refunds and Contact us (Shipping only when cards are delivered); card sign-up can't be sent without
  * consent; a shop asks for deletion on its Account page and the owner erases it from the shop's details.
  */
 
@@ -14,7 +15,7 @@ async function noSideScroll(page: Page, where: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), where).toBeLessThanOrEqual(390);
 }
 
-test("footer links on the site and the sign-in pages open the Terms and the Privacy Notice", async ({ browser }) => {
+test("footer links on the site and the sign-in pages open the legal pages", async ({ browser }) => {
   const { page, cspErrors } = await newContext(browser);
   await page.goto("/");
   const footer = page.getByRole("contentinfo");
@@ -32,19 +33,40 @@ test("footer links on the site and the sign-in pages open the Terms and the Priv
   await expect(page.getByRole("heading", { name: "Cookies" })).toBeVisible();
   await expect(page.getByText("__Secure-dtt.session_token")).toBeVisible();
 
+  // The paid-service pages, next to Terms and Privacy. Shipping isn't linked (or served) while cards aren't delivered.
+  for (const [name, path, heading] of [
+    ["Pricing", "/pricing", "Pricing"],
+    ["Cancellation and refunds", "/refunds", "Cancellation and refunds"],
+    ["Contact us", "/contact", "Contact us"],
+  ] as const) {
+    await page.getByRole("contentinfo").getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  }
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Shipping and delivery" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "consumerhelpline.gov.in" })).toHaveAttribute("target", "_blank");
+  expect((await page.request.get("/shipping")).status()).toBe(404);
+
   for (const path of ["/login", "/ar-hq/login"]) {
     await page.goto(path);
     await expect(page.getByText("WhyCreatives")).toBeVisible();
-    await page.getByRole("link", { name: "Terms", exact: true }).click();
-    await expect(page).toHaveURL(/\/terms$/);
-    await page.goto(path);
-    await page.getByRole("link", { name: "Privacy", exact: true }).click();
-    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(page.getByRole("link", { name: "Shipping", exact: true })).toHaveCount(0);
+    for (const [name, target] of [
+      ["Terms", "/terms"],
+      ["Privacy", "/privacy"],
+      ["Pricing", "/pricing"],
+      ["Refunds", "/refunds"],
+      ["Contact", "/contact"],
+    ] as const) {
+      await page.goto(path);
+      await page.getByRole("link", { name, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`${target}$`));
+    }
   }
 
   // Readable on a phone, also with a larger font: nothing scrolls sideways.
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/privacy", "/terms"]) {
+  for (const path of ["/privacy", "/terms", "/pricing", "/refunds", "/contact", "/login", "/ar-hq/login"]) {
     await page.goto(path);
     await noSideScroll(page, path);
     await page.evaluate(() => (document.documentElement.style.fontSize = "20px"));

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { ProfileView } from "@/components/templates/profile-view";
 import { PhoneFrame, SMALL_DESIGN_WIDTH } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
+import { TextReveal } from "@/components/ui/text-reveal";
 import { cn } from "@/lib/cn";
 import type { Profile } from "@/lib/types";
 
@@ -55,9 +56,7 @@ export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: st
       <div className="wrap">
         <div className="max-w-2xl">
           <p className="eyebrow text-slate">How it works</p>
-          <h2 className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl">
-            From scan to live page.
-          </h2>
+          <TextReveal lines={["From scan to live page."]} className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl" />
         </div>
 
         <div ref={ref} className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">

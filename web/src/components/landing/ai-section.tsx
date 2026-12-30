@@ -9,6 +9,7 @@ import { AiMark } from "@/components/ui/ai-mark";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { LinkIcon } from "@/components/ui/link-icon";
 import { PhoneFrame } from "@/components/ui/phone-frame";
+import { TextReveal } from "@/components/ui/text-reveal";
 import { cn } from "@/lib/cn";
 import { blankProfile } from "@/lib/profiles";
 import { defaultStyle } from "@/lib/style";
@@ -69,11 +70,7 @@ export function AiSection() {
             <p className="eyebrow flex items-center gap-2 text-white/70">
               <AiMark className="shrink-0 text-sm" /> <span className="min-w-0">AI profile builder · Live demo</span>
             </p>
-            <h2 className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl">
-              Add links.
-              <br />
-              Get a profile.
-            </h2>
+            <TextReveal lines={["Add links.", "Get a profile."]} className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl" />
             <p className="mt-5 max-w-md text-base leading-relaxed text-white/80 md:text-lg">
               AI reads the links and Google Maps, writes the About and sorts the buttons.
             </p>

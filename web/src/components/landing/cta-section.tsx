@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { Qr } from "@/components/ui/qr";
 import { Reveal } from "@/components/ui/reveal";
+import { TextReveal } from "@/components/ui/text-reveal";
 
 export function CtaSection({ qrValue }: { qrValue: string }) {
   return (
@@ -10,11 +11,7 @@ export function CtaSection({ qrValue }: { qrValue: string }) {
         <Reveal>
           <div className="dot-grid grid items-center gap-10 overflow-hidden rounded-[2rem] bg-mist p-8 md:grid-cols-[1.5fr_1fr] md:rounded-[3rem] md:p-14 xl:p-20">
             <div>
-              <h2 className="text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl">
-                Print once.
-                <br />
-                Update anytime.
-              </h2>
+              <TextReveal lines={["Print once.", "Update anytime."]} className="text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl" />
               <p className="mt-5 max-w-md text-base leading-relaxed text-graphite md:text-lg">Got a card? Scan the QR on it to create your account. Already set up? Sign in.</p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <ButtonLink href="/login" size="lg">

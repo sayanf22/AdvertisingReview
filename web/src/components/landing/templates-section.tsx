@@ -3,6 +3,7 @@ import Link from "next/link";
 import { KindIcon } from "@/components/dashboard/kind-icon";
 import { ProfileView } from "@/components/templates/profile-view";
 import { Reveal } from "@/components/ui/reveal";
+import { TextReveal } from "@/components/ui/text-reveal";
 import { ScrollablePreview } from "./scrollable-preview";
 import { sampleFor } from "@/lib/profiles";
 import { pageKinds } from "@/lib/templates";
@@ -14,7 +15,7 @@ export function TemplatesSection() {
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div className="max-w-2xl">
             <p className="eyebrow text-slate">Page types</p>
-            <h2 className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl">One QR. Four uses.</h2>
+            <TextReveal lines={["One QR. Four uses."]} className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl" />
             <p className="mt-4 text-base text-graphite md:text-lg">Four templates for each. Your colours.</p>
           </div>
           <Link href="/templates" className="group inline-flex items-center gap-2 text-[0.9375rem] font-semibold">

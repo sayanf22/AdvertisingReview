@@ -9,6 +9,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Reveal } from "@/components/ui/reveal";
+import { TextReveal } from "@/components/ui/text-reveal";
 
 const items = [
   { icon: QrCode, title: "Dynamic QR", line: "Print once, update anytime" },
@@ -26,9 +27,7 @@ export function FeaturesSection() {
       <div className="wrap">
         <div className="max-w-2xl">
           <p className="eyebrow text-slate">Features</p>
-          <h2 className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl">
-            Everything included.
-          </h2>
+          <TextReveal lines={["Everything included."]} className="mt-4 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em] md:text-5xl xl:text-6xl" />
         </div>
         <div className="mt-12 grid grid-cols-2 gap-3 md:mt-16 md:gap-4 lg:grid-cols-4">
           {items.map((it, i) => (

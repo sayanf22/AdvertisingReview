@@ -469,6 +469,7 @@ config file.
 | `GET /q/:id`, `/t/:id` | IP | 120 / min (Nginx) | 429 |
 | unknown QR IDs | IP | 20 / 10 min | Turnstile page, then 429 |
 | unknown page addresses (`/p`, `/go`, alerts together, as built) | IP | 60 / 10 min | until the window ends: `/p` shows a Turnstile check for every address, `/go` and alerts answer 404; card scans are exempt (page marker) and a passed check opens one address |
+| robot checks `POST /api/scan/verify` and `POST /api/pages/verify` together (as built) | IP | 30 / 10 min | 429 |
 | `POST /api/claim/signup` | card | 1 waiting at a time, 3 in total | "being set up" screen; then card `held` |
 | | IP | 5 / hour, 20 / day | 429 |
 | | email | 3 / day | same answer, nothing recorded |
@@ -620,8 +621,8 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | GET, HEAD | `/q/{id}`, `/t/{id}` | anyone | 302 to `/p/{slug}` with the page marker (active + published) or to `/setup/{id}` (everything else, unknown ids too); counts scans and taps; 429 after 60 unknown ids per IP in 10 min |
 | GET | `/setup/{id}` | anyone | server-rendered state screen (section 4 step 1); the sign-up form only for a card In stock; an active, published card goes on to `/setup/{id}/open` |
 | GET, HEAD | `/setup/{id}/open` | anyone | the same answers as `/q/{id}` (302 to `/p/{slug}` with the page marker, or to `/setup/{id}`), unknown ids counted the same way; counts no scan |
-| POST | `/api/scan/verify` | anyone + Turnstile | clears the unknown-id soft limit for this IP |
-| POST | `/api/pages/verify` | anyone + Turnstile | `{slug}`: sets the page marker for that slug and this IP (the `/p` check after 60 unknown page addresses); the same `{ok: true}` for every slug; the counter stays |
+| POST | `/api/scan/verify` | anyone + Turnstile | clears the unknown-id soft limit for this IP; 429 over 30 checks in 10 minutes per IP (shared with `/api/pages/verify`) |
+| POST | `/api/pages/verify` | anyone + Turnstile | `{slug}`: sets the page marker for that slug and this IP (the `/p` check after 60 unknown page addresses); the same `{ok: true}` for every slug; the counter stays; 429 over 30 checks in 10 minutes per IP (shared with `/api/scan/verify`) |
 | POST | `/api/claim/signup` | anyone + Turnstile | `publicId` of a card in stock, email, password, name, phone (required), business (optional), `consent: true` (400 without it) → `{ok:true}` padded to ≥ 1.2 s, same answer for every email; 409 with one text for any card that can't take a request |
 | POST | `/api/auth/sign-in/account` | anyone | **user** sign-in: `{ok}` + session, or `{state: pending \| blocked \| needs-code}` after the right password only; Turnstile after 3 failures |
 | POST | `/api/auth/verify-approval`, `/api/auth/resend-approval` | pending-verification cookie | 6-digit approval code → card active, permanent binding, full session; resend once a minute, 5 a day |

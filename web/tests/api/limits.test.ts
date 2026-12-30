@@ -32,6 +32,21 @@ describe("limits: rate limits answer 429 with Retry-After", () => {
     expect((await new Client().post("/api/auth/reset-token-valid", { token: "nope" })).status).toBe(200);
   });
 
+  it("robot checks (/api/pages/verify, /api/scan/verify) allow 30 per network per 10 minutes, then 429", async () => {
+    const client = new Client();
+    const points = LIMITS.turnstileChecksPerIp.points;
+    for (let i = 0; i < points; i++) {
+      const path = i % 2 === 0 ? "/api/pages/verify" : "/api/scan/verify";
+      const body = i % 2 === 0 ? { slug: "some-page", turnstileToken: "fail-x" } : { turnstileToken: "fail-x" };
+      expect((await client.post(path, body)).status, `check ${i + 1}`).toBe(400);
+    }
+    const blocked = await client.post("/api/pages/verify", { slug: "some-page", turnstileToken: "fail-x" });
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await client.post("/api/scan/verify", { turnstileToken: "ok" })).status).toBe(429);
+    expect((await new Client().post("/api/pages/verify", { slug: "some-page", turnstileToken: "fail-x" })).status).toBe(400);
+  });
+
   it("the shared limiter counts, blocks and resets per key", async () => {
     const rule = { points: 3, duration: 60 };
     const l = limiter("test_unit_limiter", rule);

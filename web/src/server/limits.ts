@@ -166,6 +166,11 @@ export const LIMITS = {
    * robot check; without one every page address answers as unknown.
    */
   pages: { unknownSlugsPerIp: { points: 60, duration: 10 * MINUTE } },
+  /**
+   * POST /api/scan/verify and POST /api/pages/verify together, per network: each call costs a
+   * Cloudflare Siteverify request, so a script can't send them without end.
+   */
+  turnstileChecksPerIp: { points: 30, duration: 10 * MINUTE },
   eventsPerIpHour: { points: 300, duration: HOUR },
 
   /**

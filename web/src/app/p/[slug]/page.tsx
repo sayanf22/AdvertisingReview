@@ -5,6 +5,7 @@ import { FlowShell } from "@/components/flow/flow-shell";
 import { ScanCheck } from "@/components/flow/scan-check";
 import { PageNoLongerActive, PublicProfile } from "@/components/templates/public-profile";
 import { brand } from "@/lib/brand";
+import { pageMetadata } from "@/lib/seo";
 import { visitorPage } from "@/server/next/public-page";
 
 /**
@@ -25,9 +26,12 @@ export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Prom
   await connection();
   const page = await visitorPage((await params).slug);
   if (page.state !== "live") return { title: brand.name, robots: NOINDEX };
-  // Gaadi Hatao pages show the car owner's name and number: kept out of search results.
-  const robots = page.profile.kind === "vehicle" ? NOINDEX : undefined;
-  return { title: page.profile.name || brand.name, description: page.profile.tagline || undefined, robots };
+  const { profile } = page;
+  const name = profile.name || brand.name;
+  const meta = pageMetadata({ title: name, description: profile.tagline || `${name} on ${brand.name}.`, path: `/p/${profile.slug}` });
+  // Gaadi Hatao pages show the car owner's name and number: kept out of search results. Menu, personal
+  // and business pages are the shop's public page and may be indexed (deploy/RUNBOOK.md, "Search engines").
+  return profile.kind === "vehicle" ? { ...meta, robots: NOINDEX } : meta;
 }
 
 export default async function ProfilePage({ params }: PageProps<"/p/[slug]">) {

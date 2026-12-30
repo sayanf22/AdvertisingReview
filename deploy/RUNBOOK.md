@@ -576,3 +576,40 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 22 | Resend webhook (step 6): after row 5, Resend → Webhooks → the webhook's deliveries; and `curl -s -o /dev/null -w '%{http_code}' -X POST https://desintotap.in/api/webhooks/resend -d '{}'` | Resend shows the deliveries answered `200`; the unsigned curl gets `400` |
 | 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for the authenticator code; the card shows In stock again and the person can sign up again from the card |
 | 24 | **Required.** Legal details: fill `web/src/lib/legal.ts` with the client's facts (business name and type, postal address, grievance officer, customer care, city, and the paid-service facts: prices, billing, GST, payment, refunds, cancellation, delivery; list in `web/docs/legal-paid-service.md` section 4), have a lawyer review `/terms`, `/privacy`, `/pricing`, `/refunds`, `/contact` and `/shipping` (see `web/docs/legal-dpdp.md` and `web/docs/legal-paid-service.md`), then run `npm run check:release` in `web/` | prints "Legal details are filled in." and exits 0; until then it lists the missing fields and exits 1, and `designtotap-release` with `APP_ENV=production` stops after the build (`ALLOW_MISSING_LEGAL=1` lets a release through before go-live, with a warning). Do not go live without it |
+
+## 19. Search engines
+
+What the site gives search engines (code in `web/src/lib/seo.ts`, `web/src/app/sitemap.ts`, `robots.ts`,
+`manifest.ts` and `opengraph-image.tsx`):
+
+- Every public page (`/`, `/templates`, `/pricing`, `/refunds`, `/contact`, `/terms`, `/privacy`, `/shipping` when
+  delivery is on) has its own title, description, canonical URL, Open Graph and Twitter card tags and the share image
+  `/opengraph-image`. `/home` is the same page as `/` and points its canonical at `/`.
+- The home page carries `Organization` and `WebSite` structured data with the name **Desintotap** and the other ways
+  people write it (`Desin to tap`, `Designtotap`, `Design to tap`, `desintotap.in`) as `alternateName`. Those names
+  appear nowhere else; the page text says Desintotap.
+- `/sitemap.xml` lists only the public pages above. `/robots.txt` points to it and blocks `/dashboard`, `/setup/`,
+  `/reset-password`, `/api/` and `/go/`. `/login` and `/forgot-password` stay crawlable so Google can read their
+  `noindex`. The dashboard, the owner console, set-up and the sign-in pages answer with `X-Robots-Tag: noindex`.
+- Shop pages `/p/{slug}`: menu, personal and business pages may be indexed (canonical `/p/{slug}`) because they are
+  the shop's public page, and a shop that publishes wants to be found by its name. They are not in the sitemap:
+  listing them would hand out every page address, which the unknown-address limit protects (plan section 8, threat
+  4a). Google finds a shop page through links to it (the shop's social profiles, shared links). Gaadi Hatao (vehicle)
+  pages are always `noindex`. There is no per-page switch to keep a menu, personal or business page out of search
+  today; the only way is to unpublish it, which takes it offline.
+
+**Verify the site** (once, after go-live):
+
+1. Google Search Console (<https://search.google.com/search-console>) → **Add property**. Best: **Domain**
+   `desintotap.in` with the DNS TXT record it shows (covers `www` and `http` too). Alternative: **URL prefix**
+   `https://desintotap.in/` → **HTML tag**: copy only the `content="..."` value into `GOOGLE_SITE_VERIFICATION=` in
+   `/etc/designtotap/env`, then `sudo systemctl restart designtotap-web` and press **Verify**.
+2. In Search Console → **Sitemaps**, submit `https://desintotap.in/sitemap.xml`. Then **URL inspection** on
+   `https://desintotap.in/` → **Request indexing**.
+3. Bing Webmaster Tools (<https://www.bing.com/webmasters>) → **Import from Google Search Console** (quickest), or
+   **Add a site** → **HTML Meta Tag**: copy the `msvalidate.01` `content="..."` value into `BING_SITE_VERIFICATION=`,
+   restart `designtotap-web`, verify, and submit the same sitemap.
+4. Check the structured data with <https://validator.schema.org/> on `https://desintotap.in/` and a link preview with
+   <https://www.opengraph.xyz/> (or by pasting the link into WhatsApp).
+
+The site name in Google results can take a few weeks to switch from the old name to Desintotap.

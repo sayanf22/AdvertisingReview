@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { TemplateStudio } from "@/components/site/template-studio";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Templates" };
+export const metadata: Metadata = pageMetadata({
+  title: "Templates",
+  description: "Sixteen page templates for QR and NFC cards: menus, personal profiles, businesses and Gaadi Hatao car pages. Pick one, then set colours, buttons and motion.",
+  path: "/templates",
+});
 
 export default function TemplatesPage() {
   return (

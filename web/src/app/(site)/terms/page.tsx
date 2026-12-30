@@ -3,8 +3,13 @@ import { Contact, hasContact, LegalPage, LegalSection, Operator, Points, TextLin
 import { TermsDisputes, TermsLiability, TermsPurchase } from "@/components/site/legal-paid";
 import { brand } from "@/lib/brand";
 import { LEGAL } from "@/lib/legal";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Terms of Use" };
+export const metadata: Metadata = pageMetadata({
+  title: "Terms of Use",
+  description: `The rules for using ${brand.name}: who can use it, how cards and pages work, and what happens when the rules are broken.`,
+  path: "/terms",
+});
 
 /**
  * Terms of Use. Describes how the product works today (card set-up, owner approval, permanent binding,

@@ -3,10 +3,15 @@ import { Contact, hasContact, LegalPage, LegalSection, Operator, Points, Rows, T
 import { paymentProcessorRows, paymentRetentionRows, PrivacyPayments } from "@/components/site/legal-paid";
 import { brand } from "@/lib/brand";
 import { LEGAL } from "@/lib/legal";
+import { pageMetadata } from "@/lib/seo";
 import { RAW_EVENT_DAYS, SALT_KEEP_DAYS } from "@/server/analytics/jobs";
 import { LIMITS } from "@/server/limits";
 
-export const metadata: Metadata = { title: "Privacy Notice" };
+export const metadata: Metadata = pageMetadata({
+  title: "Privacy Notice",
+  description: `What ${brand.name} collects when you set up a card, build a page or visit one, how long it is kept, and your rights under the DPDP Act, 2023.`,
+  path: "/privacy",
+});
 
 const DAY = 24 * 60 * 60;
 const days = (seconds: number) => `${Math.round(seconds / DAY)} days`;

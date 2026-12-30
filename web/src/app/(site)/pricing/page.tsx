@@ -2,8 +2,13 @@ import type { Metadata } from "next";
 import { LegalPage } from "@/components/site/legal";
 import { PricingContent, pricingIntro } from "@/components/site/legal-paid";
 import { LEGAL } from "@/lib/legal";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Pricing" };
+export const metadata: Metadata = pageMetadata({
+  title: "Pricing",
+  description: `What a ${brand.name} QR and NFC card and its page cost, what the price includes and how to pay.`,
+  path: "/pricing",
+});
 
 /** Pricing: the plans or the quote, the total price with taxes, billing and how to pay, from src/lib/legal.ts. */
 export default function PricingPage() {

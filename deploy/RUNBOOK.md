@@ -620,8 +620,11 @@ What the site gives search engines (code in `web/src/lib/seo.ts`, `web/src/app/s
   delivery is on) has its own title, description, canonical URL, Open Graph and Twitter card tags and the share image
   `/opengraph-image`. `/home` is the same page as `/` and points its canonical at `/`.
 - The home page carries `Organization` and `WebSite` structured data with the name **Desintotap** and the other ways
-  people write it (`Desin to tap`, `Designtotap`, `Design to tap`, `desintotap.in`) as `alternateName`. Those names
-  appear nowhere else; the page text says Desintotap.
+  people write it (`Desin to tap`, `Designtotap`, `Design to tap`, `desintotap.in`) as `alternateName`. That labels
+  the result; it does not make a search for the old name match. So the home page description (also the Open Graph
+  description, the `Organization` description and the manifest) names the old spelling once, in plain words:
+  "Desintotap (formerly Designtotap, from "design to tap") makes printed QR and NFC cards…". There is no hidden text
+  or keyword list; the page text says Desintotap.
 - `/sitemap.xml` lists only the public pages above. `/robots.txt` points to it and blocks `/dashboard`, `/setup/`,
   `/reset-password`, `/api/` and `/go/`. `/login` and `/forgot-password` stay crawlable so Google can read their
   `noindex`. The dashboard, the owner console, set-up and the sign-in pages answer with `X-Robots-Tag: noindex`.

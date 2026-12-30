@@ -17,7 +17,7 @@ function publicUrl() {
 const url = publicUrl();
 
 export const brand = {
-  /** Matches the domain (desintotap.in). Older and misspelled names live in src/lib/seo.ts (alternateName). */
+  /** Matches the domain (desintotap.in). Older and misspelled names live in src/lib/seo.ts (alternateName, and the old name once in SITE_DESCRIPTION). */
   name: "Desintotap",
   /** Used for links and QR URLs only. The visible brand is `name`. */
   domain: new URL(url).host,

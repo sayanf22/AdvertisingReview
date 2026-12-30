@@ -7,14 +7,19 @@ import { brand } from "@/lib/brand";
  * sign-in) don't use this: src/proxy.ts sends them with X-Robots-Tag: noindex.
  */
 
-/** Used for "/" and as the fallback description of every page. */
+/**
+ * Used for "/" (meta description, Open Graph, Organization), the manifest and as the fallback
+ * description of every page. It names the old spelling once, in plain words, so a search for
+ * "Designtotap" or "design to tap" finds text that ties it to this site (alternateName only labels
+ * the result).
+ */
 export const SITE_DESCRIPTION =
-  "Desintotap makes printed QR and NFC cards that open your own page on desintotap.in: a menu, profile, business or Gaadi Hatao car page. Print once, update any time.";
+  'Desintotap (formerly Designtotap, from "design to tap") makes printed QR and NFC cards that open your own page on desintotap.in: a menu, profile, business or Gaadi Hatao car page.';
 
 /**
  * Other ways people write the name (the brand was spelled Designtotap before it was renamed to match
- * the domain). Only in the home page's structured data, as Google's site-name guide suggests; never as
- * hidden text. The lowercase domain comes last, as the fallback site name.
+ * the domain), as alternateName in the home page's structured data, as Google's site-name guide
+ * suggests; never as hidden text. The lowercase domain comes last, as the fallback site name.
  */
 export const ALTERNATE_NAMES = ["Desin to tap", "Designtotap", "Design to tap", brand.domain];
 

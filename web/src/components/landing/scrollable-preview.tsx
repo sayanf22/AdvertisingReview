@@ -1,0 +1,44 @@
+"use client";
+import { ChevronDown } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { PhoneFrame } from "@/components/ui/phone-frame";
+
+/**
+ * A phone preview the visitor can scroll inside (wheel, trackpad or finger) to see the whole sample page.
+ * Links inside the sample never fire; a tap anywhere on the phone opens `href` instead.
+ * `data-lenis-prevent` keeps the page's smooth scrolling from taking over the wheel inside the phone.
+ */
+export function ScrollablePreview({ children, href, label }: { children: React.ReactNode; href: string; label: string }) {
+  const router = useRouter();
+  const [scrolled, setScrolled] = useState(false);
+  return (
+    <div
+      data-lenis-prevent
+      className="relative cursor-pointer"
+      role="link"
+      tabIndex={0}
+      aria-label={label}
+      onScrollCapture={() => setScrolled(true)}
+      onClickCapture={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        router.push(href);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") router.push(href);
+      }}
+    >
+      <PhoneFrame className="max-w-[14rem]">
+        <div inert>{children}</div>
+      </PhoneFrame>
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-3 left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-1 rounded-full whitespace-nowrap bg-ink/85 px-3 py-1.5 text-[0.7rem] font-semibold text-paper shadow-lg transition-opacity duration-500 ${scrolled ? "opacity-0" : "opacity-100"}`}
+      >
+        Scroll to see more
+        <ChevronDown className="size-3.5 animate-bounce" />
+      </span>
+    </div>
+  );
+}

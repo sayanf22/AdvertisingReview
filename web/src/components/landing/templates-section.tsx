@@ -2,8 +2,8 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { KindIcon } from "@/components/dashboard/kind-icon";
 import { ProfileView } from "@/components/templates/profile-view";
-import { PhoneFrame } from "@/components/ui/phone-frame";
 import { Reveal } from "@/components/ui/reveal";
+import { ScrollablePreview } from "./scrollable-preview";
 import { sampleFor } from "@/lib/profiles";
 import { pageKinds } from "@/lib/templates";
 
@@ -28,18 +28,18 @@ export function TemplatesSection() {
             const profile = sampleFor(k.id);
             return (
               <Reveal key={k.id} delay={i * 0.08} className="w-[72%] shrink-0 snap-center sm:w-[45%] lg:w-auto">
-                <div className="group relative">
+                <div className="group">
                   <div className="rounded-[2rem] bg-paper p-5 transition-transform duration-500 group-hover:-translate-y-2 md:p-6">
-                    <PhoneFrame className="max-w-[14rem]">
+                    <ScrollablePreview href="/templates" label={`${k.name}: open the templates`}>
                       <ProfileView profile={profile} />
-                    </PhoneFrame>
+                    </ScrollablePreview>
                   </div>
-                  <div className="mt-5 flex items-center gap-3 px-1">
+                  <div className="relative mt-5 flex items-center gap-3 px-1">
                     <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-paper">
                       <KindIcon kind={k.id} className="size-[1.1rem]" />
                     </span>
                     <div className="min-w-0">
-                      <Link href="/templates" className="block text-lg font-bold after:absolute after:inset-0 after:z-10 after:rounded-[2rem]">
+                      <Link href="/templates" className="block text-lg font-bold after:absolute after:inset-0 after:z-10">
                         {k.name}
                       </Link>
                       <p className="truncate text-sm text-slate">{k.line}</p>

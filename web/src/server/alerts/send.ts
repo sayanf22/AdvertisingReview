@@ -52,16 +52,21 @@ export async function sendAlert(
   const message = page.profile.vehicle?.messages[input.message];
   if (!message?.trim()) return { kind: "bad_message" };
 
+  // The per-network count is taken first, so parallel requests can't all pass it, and the car's daily
+  // budget is only taken by an alert that passed it (and Turnstile). An alert refused after the
+  // per-network count gives that point back.
   const key = `${page.qrId}:${ip}`;
-  const used = await perCarAndIp().get(key);
-  const sent = used?.consumed ?? 0;
-  if (sent >= LIMITS.gaadiHatao.perQrAndIp.points) return { kind: "limited", retryAfter: used!.retryAfter, error: TEXT.tooMany };
-  if (sent >= 1 && !(await verifyTurnstile(input.turnstileToken, { ip, action: "vehicle_alert" }))) return { kind: "turnstile" };
-
-  const day = await perCarDay().consume(page.qrId);
-  if (!day.allowed) return { kind: "limited", retryAfter: day.retryAfter, error: TEXT.paused };
   const mine = await perCarAndIp().consume(key);
   if (!mine.allowed) return { kind: "limited", retryAfter: mine.retryAfter, error: TEXT.tooMany };
+  if (mine.consumed - 1 >= 1 && !(await verifyTurnstile(input.turnstileToken, { ip, action: "vehicle_alert" }))) {
+    await perCarAndIp().reward(key);
+    return { kind: "turnstile" };
+  }
+  const day = await perCarDay().consume(page.qrId);
+  if (!day.allowed) {
+    await perCarAndIp().reward(key);
+    return { kind: "limited", retryAfter: day.retryAfter, error: TEXT.paused };
+  }
 
   const delivery = alertDelivery();
   let delivered = false;

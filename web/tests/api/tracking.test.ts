@@ -9,6 +9,7 @@ import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
 import { alertEvents, dailySalts, dailyStats, emailSuppressions, linkEvents, scanEvents, users } from "@/server/db/schema";
 import { LIMITS } from "@/server/limits";
+import { limiter } from "@/server/ratelimit";
 import { PAGE_COOKIE } from "@/server/scan/unknown-slugs";
 import { makeCard, scan, signedInOwner } from "../support/cards";
 import { makeOwnerAccount } from "../support/fixtures";
@@ -300,6 +301,18 @@ describe("POST /api/alerts/{slug} (Gaadi Hatao)", () => {
     const paused = await alert(new Client(), page.slug, { message: 0 });
     expect(paused.status).toBe(429);
     expect(paused.body.error).toBe("Is gaadi ke alerts aaj ke liye band hain.");
+  });
+
+  it("20 parallel alerts from one network send 1 and take 1 from the car's daily budget", async () => {
+    const page = await publishedPage("vehicle");
+    const c = new Client();
+    const results = await Promise.all(Array.from({ length: 20 }, () => alert(c, page.slug, { message: 0 })));
+    const statuses = results.map((r) => r.status);
+    expect(statuses.filter((s) => s === 200).length, statuses.join(",")).toBe(1);
+    expect(statuses.every((s) => s === 200 || s === 400 || s === 429), statuses.join(",")).toBe(true);
+    const day = await limiter("alert_qr_day", LIMITS.gaadiHatao.perQrDay).get(page.user.cardId);
+    expect(day?.consumed).toBe(1);
+    expect(await alertRows(page.user.id)).toHaveLength(1);
   });
 
   it("refuses unknown messages, non-vehicle pages and cross-site posts", async () => {

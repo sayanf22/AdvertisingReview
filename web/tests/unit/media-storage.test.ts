@@ -174,6 +174,18 @@ describe("GET /media/{uuid}.webp with MEDIA_STORAGE=r2", () => {
       expect(res.headers.get("cache-control")).toContain("immutable");
       expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
 
+      // The 320 px dish copy comes from the bucket too; without one, the full image answers.
+      const small = bytes();
+      const dish = randomUUID();
+      await r2().put(`${dish}-320.webp`, small);
+      const smallRes = await call(`${dish}-320.webp`);
+      expect(smallRes.status).toBe(200);
+      expect(Buffer.from(await smallRes.arrayBuffer()).equals(small)).toBe(true);
+      const fallback = await call(`${id}-320.webp`);
+      expect(fallback.status).toBe(200);
+      expect(Buffer.from(await fallback.arrayBuffer()).equals(data)).toBe(true);
+      expect(fallback.headers.get("cache-control")).toContain("immutable");
+
       const gone = await call(`${randomUUID()}.webp`);
       expect(gone.status).toBe(404);
       expect(gone.headers.get("cache-control")).toBe("no-store");

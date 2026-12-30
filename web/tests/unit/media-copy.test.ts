@@ -35,7 +35,9 @@ let files: Map<string, Buffer>;
 
 beforeAll(() => {
   source = tmp();
-  files = new Map(Array.from({ length: 3 }, () => [`${randomUUID()}.webp`, randomBytes(2048)] as const));
+  // A dish photo with its 320 px copy, and one other upload: the small copy is a file of its own.
+  const dish = randomUUID();
+  files = new Map([`${dish}.webp`, `${dish}-320.webp`, `${randomUUID()}.webp`].map((name) => [name, randomBytes(2048)] as const));
   for (const [name, data] of files) writeFileSync(path.join(source, name), data);
   writeFileSync(path.join(source, `${randomUUID()}.webp.tmp-abc123`), "partial");
 });

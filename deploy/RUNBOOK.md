@@ -711,8 +711,9 @@ Servers set up before this release don't have the `designtotap-media-to-r2` comm
    `R2_BUCKET=designtotap-media`. Keep `MEDIA_STORAGE=local` for now.
 4. `sudo systemctl restart designtotap-web designtotap-worker`, then `journalctl -u designtotap-web -n 20`. A wrong
    or partial value stops the start and names the variable (never the value).
-5. `sudo designtotap-media-to-r2 --dry-run`: shows how many images would be copied, and proves the key and the
-   bucket work. Nothing is written.
+5. `sudo designtotap-media-to-r2 --dry-run`: shows how many files would be copied, and proves the key and the
+   bucket work. Nothing is written. A dish photo is two files (`{id}.webp` and its 320 px copy `{id}-320.webp`),
+   so the count can be higher than the number of photos.
 6. `sudo designtotap-media-to-r2`: copies every image and reads each one back to check it. It ends with
    `failed 0`; if not, run it again (it skips images already there, so re-running is safe).
 7. Set `MEDIA_STORAGE=r2` in `/etc/designtotap/env`, then `sudo systemctl restart designtotap-web designtotap-worker`.

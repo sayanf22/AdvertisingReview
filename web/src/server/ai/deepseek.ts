@@ -67,6 +67,10 @@ export async function deepseekCopy(input: CopyInput, fetchImpl: typeof fetch = f
           { role: "user", content: JSON.stringify(user) },
         ],
         response_format: { type: "json_object" },
+        // Thinking mode is on by default and would spend the token budget before the answer
+        // (api-docs.deepseek.com/guides/thinking_mode). Short copy doesn't need it; it's also
+        // faster and cheaper, and temperature only applies with thinking off.
+        thinking: { type: "disabled" },
         max_tokens: 500,
         temperature: 0.4,
         stream: false,

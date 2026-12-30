@@ -214,7 +214,7 @@ chmod 644 "$DTT_BACKUP_PUB"
 
 # --- 8. deploy scripts and systemd units -------------------------------------------------------
 log "8/12 deploy scripts and systemd units"
-for f in lib.sh release.sh rollback.sh backup.sh restore-test.sh uptime-check.sh owner-create.sh autodeploy.sh; do
+for f in lib.sh release.sh rollback.sh backup.sh restore-test.sh uptime-check.sh owner-create.sh autodeploy.sh media-to-r2.sh; do
   install -m 755 -o root -g root "$SRC/$f" "$DTT_LIB/$f"
 done
 install -m 644 -o root -g root "$SRC/env.example" "$DTT_LIB/env.example"
@@ -223,6 +223,7 @@ ln -sfn "$DTT_LIB/rollback.sh" /usr/local/sbin/designtotap-rollback
 ln -sfn "$DTT_LIB/backup.sh" /usr/local/sbin/designtotap-backup
 ln -sfn "$DTT_LIB/restore-test.sh" /usr/local/sbin/designtotap-restore-test
 ln -sfn "$DTT_LIB/owner-create.sh" /usr/local/sbin/designtotap-owner-create
+ln -sfn "$DTT_LIB/media-to-r2.sh" /usr/local/sbin/designtotap-media-to-r2
 for u in "$SRC"/systemd/*.service "$SRC"/systemd/*.timer; do
   install -m 644 -o root -g root "$u" /etc/systemd/system/
 done

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { OWNER_BASE, PUBLIC_HOME, SESSION_COOKIES } from "@/lib/brand";
+import { OWNER_BASE, SESSION_COOKIES } from "@/lib/brand";
 
 /**
  * Runs before every page (not API routes, scans, media or static files; see `config.matcher`).
@@ -52,13 +52,12 @@ export function proxy(req: NextRequest) {
   const forward = { request: { headers: requestHeaders } };
 
   const ownerConsole = pathname === OWNER_BASE || pathname.startsWith(`${OWNER_BASE}/`);
-  const ownerLogin = pathname === `${OWNER_BASE}/login`;
 
-  let res: NextResponse;
-  if (pathname === PUBLIC_HOME) res = NextResponse.rewrite(new URL("/", req.url), forward);
-  // No session cookie at all: the console answers 404 without rendering anything.
-  else if (ownerConsole && !ownerLogin && !signedIn) res = NextResponse.rewrite(new URL("/__not-found", req.url), forward);
-  else res = NextResponse.next(forward);
+  // No rewrites here: behind nginx (X-Forwarded-Proto: https) req.url is https://localhost:3000/…, which
+  // Next.js treats as an external origin and tries to proxy, so every rewrite answered 500 in production.
+  // PUBLIC_HOME is a real page (app/(site)/home) and the console layout answers 404 on the server for
+  // anyone without an owner session.
+  const res = NextResponse.next(forward);
 
   res.headers.set("Content-Security-Policy", csp);
   if (ownerConsole || pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname.startsWith("/setup/") || AUTH_PAGES.has(pathname)) {

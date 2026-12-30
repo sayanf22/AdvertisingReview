@@ -23,18 +23,23 @@ export const POST = route(async (req) => {
   assertSameOrigin(req);
   const owner = await requireOwner(req.headers);
   const ip = clientIp(req);
+  const { code } = await readJson(req, body);
   const perIp = limiter("owner_2fa_ip", LIMITS.ownerLogin.twoFactorPerIp);
-  const over = await perIp.isOver(ip);
-  if (over.over) return tooMany(over.retryAfter);
+  // Counted before the check, so parallel requests can't all pass it; given back unless the code was wrong.
+  const attempt = await perIp.consume(ip);
+  if (!attempt.allowed) return tooMany(attempt.retryAfter);
   // Shared with the sign-in second factor: 10 wrong codes an hour, from any network, lock it.
   const lock = await secondFactorLock(owner.user.id);
-  if (lock.over) return tooMany(lock.retryAfter, SECOND_FACTOR_LOCKED);
-  const { code } = await readJson(req, body);
+  if (lock.over) {
+    await perIp.reward(ip);
+    return tooMany(lock.retryAfter, SECOND_FACTOR_LOCKED);
+  }
 
   if (!(await verifyOwnerTotp(owner.user.id, code))) {
-    await Promise.all([perIp.consume(ip), countSecondFactorFailure(owner.user.id)]);
+    await countSecondFactorFailure(owner.user.id);
     return badRequest("That code isn't right. Check your authenticator app and try again.");
   }
+  await perIp.reward(ip);
   await recordStepUp(owner.session.id, owner.user.id);
   await withOwner((tx) => audit(tx, { actorId: owner.user.id, action: "owner.step_up", target: `user:${owner.user.id}`, ip }));
   return json({ ok: true, validFor: LIMITS.ownerLogin.stepUpSeconds });

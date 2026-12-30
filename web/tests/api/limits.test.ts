@@ -6,7 +6,7 @@ import { securityState } from "@/server/db/schema";
 import { limiter } from "@/server/ratelimit";
 import { circuitForced, countCircuit } from "@/server/security-state";
 import { LIMITS } from "@/server/limits";
-import { makeOwnerAccount, PASSWORD, uniqueEmail } from "../support/fixtures";
+import { makeOwnerAccount, makeUserAccount, PASSWORD, uniqueEmail } from "../support/fixtures";
 import { Client } from "../support/http";
 import { waitForMail } from "../support/mailbox";
 
@@ -102,6 +102,20 @@ describe("limits: global failure circuit", () => {
     // Clean up so later suites start with the circuit closed.
     await withSystem((tx) => tx.delete(securityState).where(eq(securityState.key, "signup")));
     await limiter("circuit_signup", LIMITS.signup.globalPerHour).delete("global");
+  });
+});
+
+describe("limits: parallel requests", () => {
+  it("20 parallel wrong passwords from one network check at most 3 before Turnstile", async () => {
+    const user = await makeUserAccount("active");
+    const client = new Client();
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => client.post<{ code?: string }>("/api/auth/sign-in/account", { email: user.email, password: `wrong password number ${i}` })),
+    );
+    const statuses = answers.map((a) => `${a.status}${a.body.code ? `:${a.body.code}` : ""}`);
+    expect(answers.filter((a) => a.status === 401).length, statuses.join(",")).toBeLessThanOrEqual(LIMITS.signIn.turnstileAfter);
+    const rest = answers.filter((a) => a.status !== 401);
+    expect(rest.every((a) => (a.status === 400 && a.body.code === "turnstile_required") || a.status === 429), statuses.join(",")).toBe(true);
   });
 });
 

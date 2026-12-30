@@ -6,6 +6,7 @@ import { afterAll, describe, expect, inject, it } from "vitest";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
 import { sessions, twoFactors, users } from "@/server/db/schema";
+import { LIMITS } from "@/server/limits";
 import { makeOwnerAccount, makeUserAccount, PASSWORD, totpCode, uniqueEmail } from "../support/fixtures";
 import { Client, freshIp, SESSION_COOKIE } from "../support/http";
 import { expectNoLeaks } from "../support/leaks";
@@ -209,6 +210,20 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
     expect(signIn.status).toBe(429);
     expect(signIn.body).toMatchObject({ message: "Too many wrong codes. This account is locked for a while." });
     expect(again.cookies.has(SESSION_COOKIE)).toBe(false);
+  });
+
+  it("10 parallel wrong step-up codes from one network: at most 5 are checked, the rest 429", async () => {
+    const owner = await makeOwnerAccount();
+    const { client, second } = await ownerSignIn(owner.email, owner.password, owner.totpSecret);
+    expect(second.status).toBe(200);
+    const live = new Set(await Promise.all([-1, 0, 1, 2].map((offset) => totpCode(owner.totpSecret, offset))));
+    let wrong = 200000;
+    while (live.has(String(wrong))) wrong++;
+    const ip = freshIp();
+    const answers = await Promise.all(Array.from({ length: 10 }, () => client.post("/api/owner/step-up", { code: String(wrong) }, { ip })));
+    const statuses = answers.map((a) => a.status);
+    expect(statuses.filter((s) => s === 400).length, statuses.join(",")).toBeLessThanOrEqual(LIMITS.ownerLogin.twoFactorPerIp.points);
+    expect(statuses.every((s) => s === 400 || s === 429), statuses.join(",")).toBe(true);
   });
 
   it("nothing secret reached the logs or job rows", async () => {

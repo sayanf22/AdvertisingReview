@@ -46,7 +46,8 @@ import {
  *   /passkey/*register*       owner with a fresh step-up only.
  *   session endpoints         idle timeout and account status (same rules as our session wrapper).
  * after:
- *   counts failed owner logins and two-factor attempts (per IP, and wrong codes per account);
+ *   counts failed owner logins and wrong two-factor codes per account (two-factor attempts per IP
+ *   are counted in the before hook and given back when the code is accepted);
  *   emails "password changed".
  *
  * Session create guard (databaseHooks): a user session only through cardAuth paths and only for an
@@ -162,18 +163,33 @@ async function secondFactorUserId(ctx: HookCtx): Promise<string | null> {
 /** A wrong TOTP or backup code (not a missing challenge or a lock), which counts against the account. */
 const WRONG_CODE = new Set(["INVALID_CODE", "INVALID_BACKUP_CODE"]);
 
+/**
+ * The per-IP count is taken before the code is checked, so parallel requests can't all pass a check
+ * made before the others are counted. Refusals that never test a code, and an accepted code, give
+ * the point back (here or in afterTwoFactor); a failed check keeps it.
+ */
 async function beforeTwoFactor(ctx: HookCtx) {
   const ip = clientIp(headersOf(ctx));
-  const over = await ownerLimits.twoFactorIp().isOver(ip);
-  if (over.over) throw tooMany(over.retryAfter);
+  const perIp = ownerLimits.twoFactorIp();
+  const attempt = await perIp.consume(ip);
+  if (!attempt.allowed) throw tooMany(attempt.retryAfter);
   // "Trust this device" would skip the second factor for 30 days: not allowed for the owner console.
-  if (bodyField(ctx, "trustDevice") === true) throw new APIError("BAD_REQUEST", { code: "TRUST_DEVICE_DISABLED", message: "Not available." });
-  if (bodyField(ctx, "disableSession") === true) throw new APIError("BAD_REQUEST", { code: "INVALID_REQUEST", message: "Not available." });
+  if (bodyField(ctx, "trustDevice") === true) {
+    await perIp.reward(ip);
+    throw new APIError("BAD_REQUEST", { code: "TRUST_DEVICE_DISABLED", message: "Not available." });
+  }
+  if (bodyField(ctx, "disableSession") === true) {
+    await perIp.reward(ip);
+    throw new APIError("BAD_REQUEST", { code: "INVALID_REQUEST", message: "Not available." });
+  }
 
   const userId = await secondFactorUserId(ctx);
-  if (!userId) return; // Better Auth answers INVALID_TWO_FACTOR_COOKIE
+  if (!userId) return; // Better Auth answers INVALID_TWO_FACTOR_COOKIE (the point is kept)
   const lock = await secondFactorLock(userId);
-  if (lock.over) throw tooMany(lock.retryAfter, SECOND_FACTOR_LOCKED);
+  if (lock.over) {
+    await perIp.reward(ip);
+    throw tooMany(lock.retryAfter, SECOND_FACTOR_LOCKED);
+  }
 
   if (ctx.path !== "/two-factor/verify-totp") return;
   const secret = await loadTotpSecret(userId);
@@ -181,15 +197,18 @@ async function beforeTwoFactor(ctx: HookCtx) {
   const step = await matchTotpStep(secret, bodyString(ctx, "code"));
   if (step === null) return; // wrong code: Better Auth refuses it and the after-hook counts it
   if (!(await claimTotpStep(userId, step))) {
-    await Promise.all([ownerLimits.twoFactorIp().consume(ip), countSecondFactorFailure(userId)]);
+    await countSecondFactorFailure(userId);
     throw APIError.from("UNAUTHORIZED", TWO_FACTOR_ERROR_CODES.INVALID_CODE);
   }
 }
 
 async function afterTwoFactor(ctx: HookCtx) {
   const returned = returnedOf(ctx);
-  if (!isAPIError(returned)) return;
-  await ownerLimits.twoFactorIp().consume(clientIp(headersOf(ctx)));
+  if (!isAPIError(returned)) {
+    // Accepted: the attempt counted in beforeTwoFactor is given back.
+    await ownerLimits.twoFactorIp().reward(clientIp(headersOf(ctx)));
+    return;
+  }
   const code = (returned.body as { code?: unknown } | undefined)?.code;
   if (typeof code !== "string" || !WRONG_CODE.has(code)) return;
   const userId = await secondFactorUserId(ctx);

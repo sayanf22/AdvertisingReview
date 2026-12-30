@@ -73,15 +73,14 @@ function tooMany(retryAfter: number, error: string, extra: Record<string, unknow
 
 const unauthorized = (error = GENERIC) => new APIError("UNAUTHORIZED", { error });
 
-/** Counts a failed sign-in; the 5th failure for an email locks it and (for a real account) emails it. */
-async function recordSignInFailure(email: string, ip: string, account: AccountRow | null) {
-  const [byEmail] = await Promise.all([
-    signInLimits.email().consume(email),
-    signInLimits.ipWindow().consume(ip),
-    signInLimits.ipHour().consume(ip),
-    countCircuit("sign_in"),
-  ]);
-  if (byEmail.consumed === LIMITS.signIn.perEmail.points) {
+/**
+ * A failed sign-in. The attempt was already counted per email and IP before the password check
+ * (`emailCount` is this attempt's count); this adds it to the global circuit, and the 5th failure for
+ * an email locks it and (for a real account) emails it.
+ */
+async function recordSignInFailure(email: string, account: AccountRow | null, emailCount: number) {
+  await countCircuit("sign_in");
+  if (emailCount === LIMITS.signIn.perEmail.points) {
     await signInLimits.email().block(email, LIMITS.signIn.lockSeconds);
     if (account && account.role === "user") {
       sendEmailLater("account_locked", account.email, { minutes: Math.round(LIMITS.signIn.lockSeconds / 60) });
@@ -154,20 +153,33 @@ export const cardAuth = () =>
           const email = normalizeEmail(ctx.body.email);
           const { password } = ctx.body;
 
-          // Locks and hard limits first; identical for known and unknown emails.
-          const lock = await signInLimits.email().isOver(email);
-          if (lock.over) throw tooMany(lock.retryAfter, lockedMessage(lock.retryAfter));
-          const ipHour = await signInLimits.ipHour().isOver(ip);
-          if (ipHour.over) throw tooMany(ipHour.retryAfter, "Too many attempts from this network. Please try again later.");
-
-          const [emailFails, ipFails, forced] = await Promise.all([
-            signInLimits.email().get(email),
-            signInLimits.ipWindow().get(ip),
+          // Every attempt is counted before any check, so parallel requests can't all pass a check
+          // made before the others are counted. Refused attempts and the right password give it back,
+          // so the counters end up holding wrong passwords only. Identical for known and unknown emails.
+          const [byEmail, byIpWindow, byIpHour, forced] = await Promise.all([
+            signInLimits.email().consume(email),
+            signInLimits.ipWindow().consume(ip),
+            signInLimits.ipHour().consume(ip),
             circuitForced("sign_in"),
           ]);
-          const turnstileNeeded =
-            forced || (emailFails?.consumed ?? 0) >= LIMITS.signIn.turnstileAfter || (ipFails?.consumed ?? 0) >= LIMITS.signIn.turnstileAfter;
+          const release = () =>
+            Promise.all([signInLimits.email().reward(email), signInLimits.ipWindow().reward(ip), signInLimits.ipHour().reward(ip)]);
+
+          // Locks and hard limits first.
+          if (!byEmail.allowed) {
+            await release();
+            throw tooMany(byEmail.retryAfter, lockedMessage(byEmail.retryAfter));
+          }
+          if (!byIpHour.allowed) {
+            await release();
+            throw tooMany(byIpHour.retryAfter, "Too many attempts from this network. Please try again later.");
+          }
+
+          // The counts include this attempt: Turnstile once 3 earlier attempts are counted.
+          const after = LIMITS.signIn.turnstileAfter;
+          const turnstileNeeded = forced || byEmail.consumed - 1 >= after || byIpWindow.consumed - 1 >= after;
           if (turnstileNeeded && !(await verifyTurnstile(ctx.body.turnstileToken, { ip, action: "sign_in" }))) {
+            await release();
             throw new APIError("BAD_REQUEST", { ...TURNSTILE_REQUIRED });
           }
 
@@ -179,10 +191,10 @@ export const cardAuth = () =>
 
           // Owner and staff accounts never sign in here (they need two-factor on the console).
           if (!ok || !account || account.role !== "user") {
-            await recordSignInFailure(email, ip, account);
+            await recordSignInFailure(email, account, byEmail.consumed);
             throw unauthorized();
           }
-          await signInLimits.email().delete(email);
+          await Promise.all([signInLimits.email().delete(email), signInLimits.ipWindow().reward(ip), signInLimits.ipHour().reward(ip)]);
 
           if (account.status === "pending") return ctx.json({ state: "pending" as const, email });
           if (account.status !== "approved") return ctx.json({ state: "blocked" as const, email });

@@ -1,13 +1,15 @@
 import type { PgBoss } from "pg-boss";
 import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jobs";
+import { cleanupAuth } from "@/server/auth/cleanup";
 import { ensureQueue } from "@/server/boss";
 import { purgeWebhookEvents } from "@/server/email/webhook";
 import { log } from "@/server/log";
 import { collectMedia } from "@/server/media/gc";
 
 /**
- * Daily housekeeping jobs (D3, D7, D18): analytics roll-up, raw event purge, visitor-salt rotation and
- * media clean-up. Cron times are UTC (pg-boss default), spread out and after midnight in India
+ * Daily housekeeping jobs (D3, D7, D18): analytics roll-up, raw event purge, visitor-salt rotation,
+ * media clean-up and the clean-up of expired auth rows (sessions, verifications, Better Auth rate-limit
+ * rows, pending verifications). Cron times are UTC (pg-boss default), spread out and after midnight in India
  * (UTC+5:30), the analytics day boundary. Each job is idempotent: a missed or repeated run does no harm.
  */
 
@@ -15,6 +17,7 @@ export const ANALYTICS_ROLLUP = "analytics.rollup";
 export const EVENTS_PURGE = "events.purge";
 export const SALTS_ROTATE = "salts.rotate";
 export const MEDIA_GC = "media.gc";
+export const AUTH_CLEANUP = "auth.cleanup";
 
 const DAILY_QUEUE_OPTIONS = { retryLimit: 2, retryDelay: 60, expireInSeconds: 30 * 60, deleteAfterSeconds: 7 * 24 * 3600 } as const;
 
@@ -26,6 +29,7 @@ const jobs: Job[] = [
   // 03:10 IST, after the roll-up; also forgets Resend webhook delivery ids older than 30 days
   { name: EVENTS_PURGE, cron: "40 21 * * *", run: async () => ({ ...(await purgeEvents()), webhookEvents: await purgeWebhookEvents() }) },
   { name: MEDIA_GC, cron: "17 22 * * *", run: () => collectMedia() }, // 03:47 IST
+  { name: AUTH_CLEANUP, cron: "5 23 * * *", run: () => cleanupAuth() }, // 04:35 IST
 ];
 
 export async function startMaintenanceWorker(boss: PgBoss) {

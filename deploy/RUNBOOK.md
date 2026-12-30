@@ -466,6 +466,14 @@ Every push to `main` goes live on its own, about 5 to 8 minutes later:
    and its `ci` check passed, it runs `designtotap-release <that commit>`: backup, migrations, health check and
    automatic rollback, as above. A commit whose CI failed is never deployed.
 3. A failed CI run or release emails `ALERT_EMAIL`. A failed commit is not retried; push a fix, or release by hand.
+4. If GitHub never runs CI for a commit (jobs stuck in "Queued", an Actions outage), the server waits
+   `CI_WAIT_MINUTES` (15), then releases with `RUN_CHECKS=1`: the same lint and unit tests run on the server after the
+   build and before anything changes, and an email says the commit went out without GitHub CI. Set `CI_FALLBACK=none`
+   to wait for GitHub instead. A commit whose CI failed is never released.
+
+The scripts in `/usr/local/lib/designtotap` and the systemd units are not updated by a release (a push must never
+be able to change what runs as root). After a change under `deploy/`, install them by hand from the running release:
+`~/update-deploy.sh` on the server, or the `install` lines in `setup-server.sh` step 8.
 
 The server pulls; GitHub holds no key to the server. Whoever can push to `main` can deploy, so keep 2FA on the
 GitHub account and protect the branch (Settings → Branches: require the `ci` check, block force pushes).

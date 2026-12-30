@@ -26,14 +26,19 @@ release_log=/var/log/designtotap-release.log
 mkdir -p "$state_dir"
 
 [[ -r $conf ]] || exit 0
-load_env "$conf" AUTODEPLOY REPO_SLUG BRANCH REQUIRE_CI ALLOW_MISSING_LEGAL CI_WAIT_MINUTES
+load_env "$conf" AUTODEPLOY REPO_SLUG BRANCH REQUIRE_CI ALLOW_MISSING_LEGAL CI_WAIT_MINUTES CI_FALLBACK
 [[ ${AUTODEPLOY:-0} == 1 ]] || exit 0
 slug=${REPO_SLUG:?REPO_SLUG is empty in $conf}
 branch=${BRANCH:-main}
 [[ $slug =~ ^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$ ]] || die "REPO_SLUG is not owner/name: $slug"
 [[ $branch =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || die "BRANCH is not a branch name: $branch"
-ci_wait=${CI_WAIT_MINUTES:-30}
-[[ $ci_wait =~ ^[0-9]{1,4}$ ]] || ci_wait=30
+ci_wait=${CI_WAIT_MINUTES:-15}
+[[ $ci_wait =~ ^[0-9]{1,4}$ ]] || ci_wait=15
+# CI_FALLBACK=server: when GitHub never runs or finishes CI within CI_WAIT_MINUTES (queued runners, Actions
+# outage), release anyway with the same lint and unit tests run on this server first (RUN_CHECKS=1).
+# CI_FALLBACK=none: wait for CI forever. A CI run that FAILED is never deployed either way.
+fallback=${CI_FALLBACK:-server}
+run_checks=0
 
 status() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >"$state_dir/status"; }
 
@@ -95,15 +100,19 @@ if [[ ${REQUIRE_CI:-1} == 1 ]]; then
       exit 0
       ;;
     *)
-      if (($(date +%s) - first_seen > ci_wait * 60)); then
+      if (($(date +%s) - first_seen <= ci_wait * 60)); then
+        status "${sha:0:12} waiting for CI ($ci)"
+        exit 0
+      fi
+      if [[ $fallback != server ]]; then
         remember ci-missing
         status "${sha:0:12} not deployed: no CI result after $ci_wait minutes"
         alert "Designtotap: no CI result for ${sha:0:12}" "cimissing-$sha" \
           "No successful ci check appeared for commit $sha within $ci_wait minutes, so it was not deployed. Check https://github.com/$slug/actions"
-      else
-        status "${sha:0:12} waiting for CI ($ci)"
+        exit 0
       fi
-      exit 0
+      run_checks=1
+      log "no CI result for ${sha:0:12} after $ci_wait minutes ($ci): releasing with lint and unit tests on this server"
       ;;
   esac
 fi
@@ -116,11 +125,15 @@ if ! flock -n /run/designtotap-release.lock true; then
 fi
 status "${sha:0:12} releasing"
 remember releasing
-log "auto-deploy ${sha:0:12} from $branch" | tee "$release_log"
-if ALLOW_MISSING_LEGAL=${ALLOW_MISSING_LEGAL:-0} "$DTT_LIB/release.sh" "$sha" >>"$release_log" 2>&1 </dev/null; then
+log "auto-deploy ${sha:0:12} from $branch$( ((run_checks)) && echo " (no CI result: checks on the server)")" | tee "$release_log"
+if ALLOW_MISSING_LEGAL=${ALLOW_MISSING_LEGAL:-0} RUN_CHECKS=$run_checks "$DTT_LIB/release.sh" "$sha" >>"$release_log" 2>&1 </dev/null; then
   remember deployed
-  status "deployed ${sha:0:12}"
+  status "deployed ${sha:0:12}$( ((run_checks)) && echo " (server checks, no CI)")"
   log "auto-deploy ${sha:0:12} is live"
+  if ((run_checks)); then
+    alert "Designtotap: ${sha:0:12} deployed without GitHub CI" "nocideploy-$sha" \
+      "GitHub Actions did not report a result for commit $sha within $ci_wait minutes. It was released after lint, unit tests and the production build passed on the server. Check why CI is not running: https://github.com/$slug/actions"
+  fi
 else
   remember failed
   status "${sha:0:12} release failed; previous release kept"

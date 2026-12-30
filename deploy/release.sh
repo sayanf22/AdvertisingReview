@@ -81,6 +81,13 @@ if ! build; then
 fi
 run_app - - "$dir/web" mkdir -p .next/cache
 
+# RUN_CHECKS=1 (auto-deploy when GitHub Actions did not run): the CI checks, run here before anything changes.
+if [[ ${RUN_CHECKS:-0} == 1 ]]; then
+  log "checks: lint and unit tests"
+  run_app - - "$dir/web" npm run --silent lint
+  run_app - - "$dir/web" node_modules/.bin/vitest run --project unit --reporter=dot
+fi
+
 # --- 4. environment check ----------------------------------------------------------------------
 log "checking the production environment"
 run_app "*" "$DTT_ENV_FILE" "$dir/web" node_modules/.bin/tsx -e 'require("./src/server/config").config(); console.log("environment ok")'

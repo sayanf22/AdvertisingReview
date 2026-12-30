@@ -49,6 +49,7 @@ At your DNS provider (hPanel → **Domains → DNS / Nameservers** if the domain
 |---|---|---|---|
 | A | `@` | the VPS IPv4 | 3600 |
 | AAAA | `@` | the VPS IPv6 (or leave out IPv6 completely; IPv6 visitors are rate-limited per /64, like the app) | 3600 |
+| CNAME | `www` | `desintotap.in` (Nginx answers `www` with a 301 to `https://desintotap.in`; see "The www name" below) | 3600 |
 
 Remove any other A/AAAA records for `@` (parking pages).
 
@@ -65,6 +66,36 @@ nslookup desintotap.in 1.1.1.1
 ```
 
 The setup script asks Let's Encrypt for a certificate, which only works once DNS points at the VPS.
+
+### The www name
+
+`https://www.desintotap.in` answers with one permanent redirect (301) to `https://desintotap.in`, keeping the path,
+so people who type `www` arrive and search engines count one address. The Nginx file has the `www` server blocks
+(`deploy/nginx/designtotap.conf`); the certificate must also list `www.desintotap.in`. The setup script asks only for
+`desintotap.in`, so do this once per server, after the `www` CNAME answers and the release with the www blocks is
+running:
+
+```bash
+nslookup www.desintotap.in 1.1.1.1          # must answer with the VPS address (through desintotap.in)
+sudo bash www-redirect.sh                   # the script from the hand-over, or the steps below
+```
+
+The steps the script runs, if you prefer to type them:
+
+```bash
+src=/srv/designtotap/current/deploy/nginx/designtotap.conf
+sudo cp -a /etc/nginx/sites-available/designtotap.conf /etc/nginx/sites-available/designtotap.conf.bak
+sed 's/__DOMAIN__/desintotap.in/g' "$src" | sudo tee /etc/nginx/sites-available/designtotap.conf >/dev/null
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot certonly --webroot -w /var/www/letsencrypt --cert-name desintotap.in \
+  -d desintotap.in -d www.desintotap.in --expand --non-interactive --deploy-hook "systemctl reload nginx"
+sudo systemctl reload nginx
+curl -sI https://www.desintotap.in/pricing | head -n 3   # HTTP/2 301, location: https://desintotap.in/pricing
+```
+
+The certificate keeps its name (`desintotap.in`), so `/etc/designtotap/tls/` needs no change, and `certbot.timer`
+renews both names. HSTS on `desintotap.in` includes subdomains, so a browser that visited the site refuses `www`
+without a valid certificate: do not leave the CNAME in place on a server that skipped this step.
 
 ## 4. Admin user and SSH keys
 
@@ -185,6 +216,8 @@ email about it once sending works again. The worker sends at most 5 emails a sec
 Resend's 10 requests a second even when it catches up.
 
 The sender is `EMAIL_FROM` in the env file (`Desintotap <no-reply@desintotap.in>`); it must use the verified domain.
+A server set up before the brand was renamed still has `Designtotap <...>` there; `www-redirect.sh` (step 3, "The www
+name") changes it, or edit the line by hand and run `sudo systemctl restart designtotap-web designtotap-worker`.
 
 ## 7. Turnstile
 
@@ -576,6 +609,7 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 22 | Resend webhook (step 6): after row 5, Resend → Webhooks → the webhook's deliveries; and `curl -s -o /dev/null -w '%{http_code}' -X POST https://desintotap.in/api/webhooks/resend -d '{}'` | Resend shows the deliveries answered `200`; the unsigned curl gets `400` |
 | 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for the authenticator code; the card shows In stock again and the person can sign up again from the card |
 | 24 | **Required.** Legal details: fill `web/src/lib/legal.ts` with the client's facts (business name and type, postal address, grievance officer, customer care, city, and the paid-service facts: prices, billing, GST, payment, refunds, cancellation, delivery; list in `web/docs/legal-paid-service.md` section 4), have a lawyer review `/terms`, `/privacy`, `/pricing`, `/refunds`, `/contact` and `/shipping` (see `web/docs/legal-dpdp.md` and `web/docs/legal-paid-service.md`), then run `npm run check:release` in `web/` | prints "Legal details are filled in." and exits 0; until then it lists the missing fields and exits 1, and `designtotap-release` with `APP_ENV=production` stops after the build (`ALLOW_MISSING_LEGAL=1` lets a release through before go-live, with a warning). Do not go live without it |
+| 25 | `curl -sI https://www.desintotap.in/pricing`, `curl -sI http://www.desintotap.in/` (step 3, The www name) | both `301` with `location: https://desintotap.in/...`; no certificate warning for `www` in a browser |
 
 ## 19. Search engines
 

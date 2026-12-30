@@ -140,6 +140,13 @@ https)
   code=$(curl -s -o /dev/null -w '%{http_code}' --resolve "$HOST:80:127.0.0.1" "http://$HOST/login")
   loc=$(curl -s -o /dev/null -w '%{redirect_url}' --resolve "$HOST:80:127.0.0.1" "http://$HOST/login")
   [[ $code == 301 && $loc == "https://$HOST/login" ]] && pass "http:// redirects 301 to https://" || fail "http redirect: $code $loc"
+  # www: one 301 to the main name, path and query kept (the container's self-signed certificate has no www, so -k).
+  out=$(curl -s -k -o /dev/null -w '%{http_code} %{redirect_url}' --resolve "www.$HOST:443:127.0.0.1" "https://www.$HOST/pricing?a=1")
+  [[ $out == "301 https://$HOST/pricing?a=1" ]] && pass "https://www. redirects 301 to https://$HOST" || fail "www https redirect: $out"
+  www_hsts=$(curl -s -k -o /dev/null -D - --resolve "www.$HOST:443:127.0.0.1" "https://www.$HOST/" | tr -d '\r' | grep -i '^strict-transport-security:' || true)
+  [[ -n $www_hsts ]] && pass "www redirect carries HSTS" || fail "www redirect without HSTS"
+  out=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --resolve "www.$HOST:80:127.0.0.1" "http://www.$HOST/pricing?a=1")
+  [[ $out == "301 https://$HOST/pricing?a=1" ]] && pass "http://www. redirects 301 straight to https://$HOST" || fail "www http redirect: $out"
   # The client side allows old protocols (SECLEVEL=0), so a refusal can only come from the server.
   if openssl s_client -connect 127.0.0.1:443 -servername "$HOST" -tls1_1 -cipher 'DEFAULT@SECLEVEL=0' </dev/null >/dev/null 2>&1; then
     fail "TLS 1.1 accepted"

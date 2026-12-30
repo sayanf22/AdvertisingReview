@@ -123,7 +123,7 @@ export function AdminLoginForm() {
               type="email"
               required
               autoComplete="username webauthn"
-              placeholder="owner@designtotap.in"
+              placeholder="owner@desintotap.in"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />

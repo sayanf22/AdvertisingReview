@@ -4,7 +4,7 @@
       "key": "c-scan",
       "who": "customer",
       "caption": "Scan the QR on your card, or tap it with your phone. Then tap Start setup.",
-      "detail": "Check that the page says designtotap.in at the top.",
+      "detail": "Check that the page says desintotap.in at the top.",
       "m": {
         "src": "/guide/c-scan-m.webp",
         "w": 390,
@@ -288,7 +288,7 @@
       "key": "l-open",
       "who": "owner",
       "caption": "Open the owner sign-in page.",
-      "detail": "Go to designtotap.in/ar-hq/login on your phone or computer. Keep this address to yourself: it isn't linked anywhere on the site.",
+      "detail": "Go to desintotap.in/ar-hq/login on your phone or computer. Keep this address to yourself: it isn't linked anywhere on the site.",
       "m": {
         "src": "/guide/l-open-m.webp",
         "w": 390,

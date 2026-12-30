@@ -1,6 +1,6 @@
 import { scanResponse } from "@/server/scan/handle";
 
-/** QR scan: https://designtotap.in/q/{public_id}. See src/server/scan/handle.ts. */
+/** QR scan: https://desintotap.in/q/{public_id}. See src/server/scan/handle.ts. */
 
 export const dynamic = "force-dynamic";
 

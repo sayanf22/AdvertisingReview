@@ -1,7 +1,7 @@
 import { scanResponse } from "@/server/scan/handle";
 
 /**
- * NFC tap: https://designtotap.in/t/{public_id}, written to the tag and locked (plan section 3.5), so
+ * NFC tap: https://desintotap.in/t/{public_id}, written to the tag and locked (plan section 3.5), so
  * taps are counted apart from QR scans. Query parameters (NTAG 424 DNA `picc_data`, `cmac`) are ignored.
  */
 

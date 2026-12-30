@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time (and safe to re-run) server setup for Designtotap on Ubuntu 24.04 (Hostinger KVM 2).
 #
-#   sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy ./deploy/setup-server.sh
+#   sudo DOMAIN=desintotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy ./deploy/setup-server.sh
 #
 # Variables:
 #   DOMAIN             the site's domain (printed into every QR code)                    required
@@ -28,7 +28,7 @@ require_root
 
 DOMAIN=${DOMAIN:-}
 TLS_MODE=${TLS_MODE:-letsencrypt}
-[[ $DOMAIN =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "set DOMAIN to the site's domain (lowercase), e.g. DOMAIN=designtotap.in"
+[[ $DOMAIN =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "set DOMAIN to the site's domain (lowercase), e.g. DOMAIN=desintotap.in"
 [[ $TLS_MODE == letsencrypt || $TLS_MODE == selfsigned ]] || die "TLS_MODE must be letsencrypt or selfsigned"
 if [[ $TLS_MODE == letsencrypt ]]; then
   [[ ${LETSENCRYPT_EMAIL:-} =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "set LETSENCRYPT_EMAIL for Let's Encrypt"

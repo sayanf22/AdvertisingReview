@@ -34,7 +34,7 @@ function tidy() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.textContent ?? "";
-    const next = text.replace(/localhost:3100/g, "designtotap.in").replace(/owner[\w-]*@example\.test/g, "owner@designtotap.in");
+    const next = text.replace(/localhost:3100/g, "desintotap.in").replace(/owner[\w-]*@example\.test/g, "owner@desintotap.in");
     if (next !== text) node.textContent = next;
   }
   const changed: [HTMLInputElement, string][] = [];
@@ -331,7 +331,7 @@ function writeManifests() {
   };
 
   const login = [
-    step("l-open", "Open the owner sign-in page.", "Go to designtotap.in/ar-hq/login on your phone or computer. Keep this address to yourself: it isn't linked anywhere on the site."),
+    step("l-open", "Open the owner sign-in page.", "Go to desintotap.in/ar-hq/login on your phone or computer. Keep this address to yourself: it isn't linked anywhere on the site."),
     step("l-details", "Type your email and password, then tap Continue.", "A quick robot check runs by itself. After 5 wrong tries, sign-in pauses for 15 minutes to stop guessing."),
     step("l-code", "Open your authenticator app and type the 6-digit code.", "Google or Microsoft Authenticator shows a new code every 30 seconds. Type the one on screen now, then tap Sign in."),
     step("l-backup", "Lost your phone? Tap Use a backup code.", "Type one of the 10 backup codes you saved when the account was made. Each one works once, so cross it off after using it."),
@@ -390,7 +390,7 @@ function writeManifests() {
   ];
 
   const customer = [
-    step("c-scan", "Scan the QR on your card, or tap it with your phone. Then tap Start setup.", "Check that the page says designtotap.in at the top."),
+    step("c-scan", "Scan the QR on your card, or tap it with your phone. Then tap Start setup.", "Check that the page says desintotap.in at the top."),
     step("c-signup", "Enter your email, a password, your name, mobile number and shop name.", "Use a long password of at least 15 characters. Leave the shop name empty for a personal page."),
     step("c-consent", "Read what we collect and why, tick the box, then tap Send for approval.", "The links open the Privacy Notice and Terms of Use. You can't send the request without agreeing."),
     step("c-waiting", "The shop checks your details and may call your number.", "There's nothing to do until their email arrives."),

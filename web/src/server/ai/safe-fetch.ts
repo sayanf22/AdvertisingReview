@@ -36,7 +36,7 @@ export type Resolver = (hostname: string) => Promise<Address[]>;
 export type Hop = { status: number; location: string | null; contentType: string; read: () => Promise<string>; discard: () => void };
 export type Transport = (url: URL, address: Address, signal: AbortSignal) => Promise<Hop>;
 
-const USER_AGENT = "DesigntotapBot/1.0 (+https://designtotap.in)";
+const USER_AGENT = "DesigntotapBot/1.0 (+https://desintotap.in)";
 
 /** True only for public unicast addresses (IPv4-mapped IPv6 is judged as the IPv4 inside). */
 export function isPublicAddress(address: string): boolean {

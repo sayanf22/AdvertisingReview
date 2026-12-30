@@ -3,7 +3,7 @@
 From a fresh VPS to a live site, then day-to-day operation. Every command is meant to be copied as is; replace
 `deploy` (your admin user name) and the repository URL with yours. You do not need to read the source code.
 
-The production domain is `designtotap.in`. It is printed into every QR code, so it never changes.
+The production domain is `desintotap.in`. It is printed into every QR code, so it never changes.
 
 Contents: [1. What you need](#1-what-you-need) · [2. Create the VPS](#2-create-the-vps) · [3. DNS](#3-dns) ·
 [4. Admin user and SSH keys](#4-admin-user-and-ssh-keys) · [5. Run the setup script](#5-run-the-setup-script) ·
@@ -20,7 +20,7 @@ Contents: [1. What you need](#1-what-you-need) · [2. Create the VPS](#2-create-
 | What | Why |
 |---|---|
 | Hostinger VPS **KVM 2** with **Ubuntu 24.04** (plain OS, no panel) | runs Nginx, Next.js, the worker and PostgreSQL; the build needs the memory of KVM 2 |
-| The domain `designtotap.in` with access to its DNS | QR links, TLS certificate, email sender |
+| The domain `desintotap.in` with access to its DNS | QR links, TLS certificate, email sender |
 | A [Resend](https://resend.com) account | approval codes, reset links, owner alerts |
 | A [Cloudflare](https://dash.cloudflare.com) account (free; the domain does not have to be on Cloudflare) | Turnstile robot checks |
 | Git access to this repository (GitHub) | the server builds every release from git |
@@ -61,7 +61,7 @@ visitor counts would collapse. (What the proxy would need is written as a commen
 Wait until both answer with your VPS, from your laptop:
 
 ```bash
-nslookup designtotap.in 1.1.1.1
+nslookup desintotap.in 1.1.1.1
 ```
 
 The setup script asks Let's Encrypt for a certificate, which only works once DNS points at the VPS.
@@ -97,7 +97,7 @@ As `deploy`, get the repository (it holds the scripts) and run the setup:
 sudo apt-get update && sudo apt-get install -y git
 git clone https://github.com/<you>/<repo>.git ~/designtotap      # private repo: see "Private repository" below
 cd ~/designtotap
-sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh
+sudo DOMAIN=desintotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh
 ```
 
 *Private repository:* either copy the scripts from your laptop instead of cloning, or clone with a GitHub
@@ -114,7 +114,7 @@ Then, on the VPS as `deploy`:
 
 ```bash
 cd ~/designtotap
-sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh
+sudo DOMAIN=desintotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh
 ```
 
 It takes about 5 minutes and is safe to run again (it keeps existing secrets, passwords and certificates). It:
@@ -153,18 +153,18 @@ sudo cat /etc/designtotap/env /etc/designtotap/migrate.env
 
 ## 6. Email: Resend
 
-1. Resend → **Domains → Add domain** → `designtotap.in` (region close to India, e.g. Tokyo or Singapore if offered).
+1. Resend → **Domains → Add domain** → `desintotap.in` (region close to India, e.g. Tokyo or Singapore if offered).
 2. Add the DNS records Resend shows, exactly as shown (copy them from Resend, not from here). They are usually:
    - **SPF**: a `TXT` record on `send` (`v=spf1 include:amazonses.com ~all`) and an `MX` record on `send`;
    - **DKIM**: a `TXT` record on `resend._domainkey` (a long `p=...` value).
 3. Add **DMARC** yourself (Resend does not create it): `TXT` on `_dmarc` with
-   `v=DMARC1; p=none; rua=mailto:dmarc@designtotap.in`. After two to four weeks without problems, change `p=none`
+   `v=DMARC1; p=none; rua=mailto:dmarc@desintotap.in`. After two to four weeks without problems, change `p=none`
    to `p=quarantine`.
 4. Wait until Resend shows the domain as **Verified**.
-5. Resend → **API keys → Create** → permission **Sending access**, domain `designtotap.in`. Copy the key (`re_...`);
+5. Resend → **API keys → Create** → permission **Sending access**, domain `desintotap.in`. Copy the key (`re_...`);
    it is shown once.
 6. Resend → **Webhooks → Add webhook**:
-   - Endpoint URL: `https://designtotap.in/api/webhooks/resend`
+   - Endpoint URL: `https://desintotap.in/api/webhooks/resend`
    - Events: `email.bounced`, `email.complained`, `suppression.added`, `suppression.removed` (nothing else is needed)
    - Save, open the webhook and copy the **Signing secret** (`whsec_...`) into `RESEND_WEBHOOK_SECRET` (step 8).
 
@@ -184,12 +184,12 @@ tried again every 6 hours). The console Overview shows "Emails are paused" with 
 email about it once sending works again. The worker sends at most 5 emails a second, one at a time, so it stays under
 Resend's 10 requests a second even when it catches up.
 
-The sender is `EMAIL_FROM` in the env file (`Designtotap <no-reply@designtotap.in>`); it must use the verified domain.
+The sender is `EMAIL_FROM` in the env file (`Designtotap <no-reply@desintotap.in>`); it must use the verified domain.
 
 ## 7. Turnstile
 
 1. Cloudflare dashboard → **Turnstile** → **Add widget**.
-2. Name `Designtotap`, hostname `designtotap.in`, widget mode **Managed**, pre-clearance **No**.
+2. Name `Designtotap`, hostname `desintotap.in`, widget mode **Managed**, pre-clearance **No**.
 3. Copy the **site key** and the **secret key**.
 
 Turnstile protects card sign-up, forgot password, owner sign-in, the scan robot check, Gaadi Hatao
@@ -215,7 +215,7 @@ Fill in the values marked `FILL IN`:
 | `BACKUP_AGE_RECIPIENT`, `BACKUP_RCLONE_REMOTE` | step 13 (both required before go-live) |
 
 Leave everything else as generated. Check that `APP_URL`, `APP_HOSTNAME`, `NEXT_PUBLIC_APP_URL` and
-`BETTER_AUTH_URL` all say `https://designtotap.in` / `designtotap.in`.
+`BETTER_AUTH_URL` all say `https://desintotap.in` / `desintotap.in`.
 
 When you change the file later:
 
@@ -253,7 +253,7 @@ Check:
 
 ```bash
 systemctl status designtotap-web designtotap-worker --no-pager
-curl -sI https://designtotap.in/ | head -n 5        # HTTP/2 200
+curl -sI https://desintotap.in/ | head -n 5        # HTTP/2 200
 ```
 
 ## 10. Create the owner
@@ -269,7 +269,7 @@ It asks for a password twice (15+ characters; breached passwords are refused) an
   second device (an old phone, your password manager) so losing one phone does not lock you out.
 - 10 `backup:` codes: store them in your password manager.
 
-Then sign in at `https://designtotap.in/ar-hq/login` (password, then the 6-digit code), open **Security** (key icon)
+Then sign in at `https://desintotap.in/ar-hq/login` (password, then the 6-digit code), open **Security** (key icon)
 and **Add a passkey** on your phone or laptop: it is a second way in if the authenticator is lost.
 
 The console address is not secret protection, but do not publish it. Optional: limit it to the shop's and your IP
@@ -289,7 +289,7 @@ Do this once before printing real batches, with your own second email address.
    *Waiting for approval*. You get a "new sign-up" email.
 6. Console → **Users** → check the name, mobile number and email (call the number) → approve (authenticator code).
    The approval code arrives at the second address.
-7. `https://designtotap.in/login` → email + password → approval code → pick a page type → editor → **Publish**.
+7. `https://desintotap.in/login` → email + password → approval code → pick a page type → editor → **Publish**.
 8. Scan the card again with another phone: it opens the page.
 9. Put that card's ID (12 characters, without `AR-` and dashes) into `UPTIME_QR_ID` in `/etc/designtotap/env`. The
    uptime check uses it from its next run (no restart needed). Its user agent is never counted as a scan.
@@ -299,7 +299,7 @@ Do this once before printing real batches, with your own second email address.
 Use NTAG213, NTAG215 or NTAG216 tags (open question: NTAG 424 DNA for anti-cloning). With the free **NFC Tools** app
 (Android or iPhone):
 
-1. Take the card's NFC link from the CSV (`https://designtotap.in/t/<ID>`). Each card gets its own link; the QR
+1. Take the card's NFC link from the CSV (`https://desintotap.in/t/<ID>`). Each card gets its own link; the QR
    (`/q/`) and the tag (`/t/`) are counted separately.
 2. NFC Tools → **Write** → **Add a record** → **URL / URI** → paste the link → **Write** → hold the tag to the phone.
 3. **Test it**: tap the tag with another phone; it must open the same screen as the card's QR.
@@ -411,14 +411,14 @@ systemctl list-timers 'designtotap-*' --no-pager
    sudo systemctl start designtotap-web designtotap-worker
    ```
 
-4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=designtotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh`
+4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=desintotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh`
    again if the certificate was self-signed while DNS still pointed elsewhere.
 
 ## 14. Monitoring
 
 **On the server** (installed by the setup script):
 
-- `designtotap-uptime.timer` opens `https://designtotap.in/q/<UPTIME_QR_ID>` through Nginx every minute. After two
+- `designtotap-uptime.timer` opens `https://desintotap.in/q/<UPTIME_QR_ID>` through Nginx every minute. After two
   failures in a row it sends **one** email to `ALERT_EMAIL`; the next email comes only after the site has answered
   again.
 - The same check reads the certificate Nginx serves. With fewer than 14 days left (certbot renews at 30, so renewals
@@ -429,7 +429,7 @@ systemctl list-timers 'designtotap-*' --no-pager
   `ALERT_EMAIL`.
 
 **From outside** (recommended, the server cannot report its own power cut): a free monitor such as UptimeRobot or
-Better Stack on `https://designtotap.in/api/auth/ok` every 5 minutes, alerting your phone. Use that address, not a
+Better Stack on `https://desintotap.in/api/auth/ok` every 5 minutes, alerting your phone. Use that address, not a
 `/q/` link, so the monitor is never counted as a scan.
 
 **Logs** (JSON lines, no codes, passwords or full emails):
@@ -480,7 +480,7 @@ sudo designtotap-rollback 20261222T101500Z-1a2b3c4d5e6f   # a specific one (ls /
 2. A sign-up that is still waiting and looks like fraud: **Hold card** instead of Reject (the card goes On hold, the
    sign-up is refused).
 3. Read the audit log: the console has no audit screen yet, so while signed in to the console open
-   `https://designtotap.in/api/owner/audit` in the same browser. It shows JSON, newest first: who did what and when
+   `https://desintotap.in/api/owner/audit` in the same browser. It shows JSON, newest first: who did what and when
    (`?limit=200` for more entries, `?before=<id>` for older ones).
 4. Decide: **Reactivate** (it was fine), **Release** a held card (Codes → Release, counters reset, the buyer can set
    it up again), or **Replace card** (Codes → Replace card: the old card is retired for good, a new in-stock card is
@@ -524,7 +524,7 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 |---|---|---|
 | 1 | <https://www.ssllabs.com/ssltest/> for the domain | grade A or A+ |
 | 2 | <https://securityheaders.com> for the domain | HSTS, CSP, X-Frame-Options, nosniff present |
-| 3 | `curl -sI http://designtotap.in/` | `301` to `https://` |
+| 3 | `curl -sI http://desintotap.in/` | `301` to `https://` |
 | 4 | Owner console without a session, and while signed in as a shopkeeper | 404 both times |
 | 5 | Test card, step 11, with real Turnstile and Resend | robot check shows, approval code and welcome email arrive, not in spam; Resend shows SPF and DKIM pass |
 | 6 | Sign up with a known breached password (e.g. `password123password`) | refused ("appeared in a data breach") |
@@ -537,12 +537,12 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 13 | `sudo systemctl kill -s SIGKILL designtotap-web` | back within ~10 s; if it stayed down for two checks, exactly one uptime email |
 | 14 | `sudo designtotap-restore-test` | "restore test passed" |
 | 15 | **Required.** Off-server copy in R2 (step 13): `BACKUP_RCLONE_REMOTE` set, `sudo rclone lsl offsite:designtotap-backups`, then `sudo rclone deletefile` on one copy | last night's file is there; the delete fails (bucket lock); `journalctl -u designtotap-backup` shows "off-server copy done", not "exists only on this server". Do not go live without it |
-| 16 | OWASP ZAP baseline from your laptop: `docker run --rm ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://designtotap.in/` | no FAIL; WARN items as in `deploy/test/RESULTS.md` |
+| 16 | OWASP ZAP baseline from your laptop: `docker run --rm ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://desintotap.in/` | no FAIL; WARN items as in `deploy/test/RESULTS.md` |
 | 17 | `cd web && npm audit --omit=dev` and the Next.js / Better Auth advisories | no high or critical item open |
 | 18 | The domain on the printed card front and `APP_URL` | identical; domain auto-renew on |
 | 19 | Secrets, backup key, owner backup codes | in the password manager, not on a laptop desktop |
 | 20 | `sudo ufw status`, `sudo sshd -T \| grep -E 'permitrootlogin\|passwordauthentication'` | active with 22/80/443; `no` and `no` |
-| 21 | DNS records for the domain (step 3), and `nslookup designtotap.in 1.1.1.1` | the A/AAAA answers are the VPS addresses, not Cloudflare ones; on Cloudflare DNS the records show **DNS only** (grey cloud) |
-| 22 | Resend webhook (step 6): after row 5, Resend → Webhooks → the webhook's deliveries; and `curl -s -o /dev/null -w '%{http_code}' -X POST https://designtotap.in/api/webhooks/resend -d '{}'` | Resend shows the deliveries answered `200`; the unsigned curl gets `400` |
+| 21 | DNS records for the domain (step 3), and `nslookup desintotap.in 1.1.1.1` | the A/AAAA answers are the VPS addresses, not Cloudflare ones; on Cloudflare DNS the records show **DNS only** (grey cloud) |
+| 22 | Resend webhook (step 6): after row 5, Resend → Webhooks → the webhook's deliveries; and `curl -s -o /dev/null -w '%{http_code}' -X POST https://desintotap.in/api/webhooks/resend -d '{}'` | Resend shows the deliveries answered `200`; the unsigned curl gets `400` |
 | 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for the authenticator code; the card shows In stock again and the person can sign up again from the card |
 | 24 | **Required.** Legal details: fill `web/src/lib/legal.ts` with the client's facts (business name and type, postal address, grievance officer, city), have a lawyer review `/terms` and `/privacy` (see `web/docs/legal-dpdp.md`), then run `npm run check:release` in `web/` | prints "Legal details are filled in." and exits 0; until then it lists the missing fields and exits 1, and `designtotap-release` with `APP_ENV=production` stops after the build (`ALLOW_MISSING_LEGAL=1` lets a release through before go-live, with a warning). Do not go live without it |

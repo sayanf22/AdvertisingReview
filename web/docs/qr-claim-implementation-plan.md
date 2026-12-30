@@ -81,7 +81,7 @@ PostgreSQL, nginx/Ubuntu and sharp advisories: every pinned version has the fixe
 
 1. **Owner generates a batch** in the owner console, for example 500 cards. Each card gets a random ID and a random
    **card code**. The owner downloads the print file **once**; card codes are never shown again.
-2. **The printer prints cards**: QR + short ID + `designtotap.in` on the front, the card code under a **scratch-off
+2. **The printer prints cards**: QR + short ID + `desintotap.in` on the front, the card code under a **scratch-off
    panel** on the back, and the line "Don't buy if the panel is scratched". The client writes the NFC tag with the NFC
    link and **locks** it.
 3. **Cards go on the shelf** as *In stock*. Scanning one shows "Not activated yet. Buy it at the shop." Nothing else.
@@ -147,9 +147,9 @@ stateDiagram-v2
 
 | Medium | URL | Counted as |
 |---|---|---|
-| QR | `https://designtotap.in/q/{public_id}` | QR scan |
-| NFC | `https://designtotap.in/t/{public_id}` | NFC tap |
-| Sharing | `https://designtotap.in/p/{slug}` | Page view (shared link) |
+| QR | `https://desintotap.in/q/{public_id}` | QR scan |
+| NFC | `https://desintotap.in/t/{public_id}` | NFC tap |
+| Sharing | `https://desintotap.in/p/{slug}` | Page view (shared link) |
 
 - `/q` and `/t` answer with **302** to `/p/{slug}`, `Cache-Control: no-store`, so every scan reaches the server and
   people who share the page share `/p/…`, not the QR link. This keeps scan counts honest (section 10).
@@ -170,14 +170,14 @@ stateDiagram-v2
 
 ### 3.4 The printed card
 
-- Front: QR, `AR-XXXX-XXXX-XXXX`, the domain text `designtotap.in` (people can check where it goes).
+- Front: QR, `AR-XXXX-XXXX-XXXX`, the domain text `desintotap.in` (people can check where it goes).
 - Back: the card code under a **scratch-off** panel (or inside a sealed sleeve), and "Don't buy if the panel is
   scratched". Staff check the panel at the sale.
 - Tamper-evident lamination if the card is shown on a counter.
 
 ### 3.5 NFC tags
 
-- The client writes `https://designtotap.in/t/{public_id}` and then **permanently locks** the tag
+- The client writes `https://desintotap.in/t/{public_id}` and then **permanently locks** the tag
   (NTAG213/215/216 static lock bits), so nobody can rewrite it to a scam link.
 - Optional upgrade for anti-cloning: **NTAG 424 DNA** with SUN messages. Each tap adds a fresh AES-signed counter to the
   URL, which the server verifies, so copied tags and replayed links are rejected. Costs more per tag; the plan keeps
@@ -444,7 +444,7 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 | 13 | Attacker | Finds and attacks the owner console | 404 without session, optional IP allowlist, Turnstile, password + TOTP/passkey, lockout, login alerts. |
 | 14 | Insider (staff) | Copies card codes or claims cards | Staff never see card codes (only the one-time print file has them, downloaded by the owner) and cannot approve sign-ups. Sales are logged per staff member. |
 | 15 | Leaked database | Card codes, approval codes, passwords | Codes are HMAC'd with a pepper outside the DB; passwords Argon2id; reset tokens hashed; backups encrypted. |
-| 16 | Scammer | Sticks a fake QR over a real one (quishing) | Domain printed on the card; pages only on `designtotap.in`; no login is ever asked on a scanned page except the card set-up; tamper-evident lamination; tell buyers to check the domain. Consider registering obvious look-alike domains. |
+| 16 | Scammer | Sticks a fake QR over a real one (quishing) | Domain printed on the card; pages only on `desintotap.in`; no login is ever asked on a scanned page except the card set-up; tamper-evident lamination; tell buyers to check the domain. Consider registering obvious look-alike domains. |
 | 17 | Scammer | Rewrites an NFC tag to a scam link | Tags permanently locked after writing; optional NTAG 424 DNA. |
 | 18 | Attacker | Clones an NFC tag | A clone points to the same real page (harmless). With NTAG 424 DNA, clones fail verification. |
 | 19 | Attacker | Inflates scan or click counts | Server-side counting with bot/prefetch filtering, per-IP caps, unique-visitor counts (section 10). |

@@ -17,7 +17,7 @@ describe("print file build", () => {
       last = now;
     }, 5);
     const started = performance.now();
-    const zip = await buildPrintFile({ id: "b", code: "B-0001", name: "Test" }, cards, "https://designtotap.in");
+    const zip = await buildPrintFile({ id: "b", code: "B-0001", name: "Test" }, cards, "https://desintotap.in");
     const took = performance.now() - started;
     clearInterval(timer);
 

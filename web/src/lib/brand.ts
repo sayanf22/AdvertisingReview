@@ -1,6 +1,6 @@
 /** Single place for the platform's name, domain and private routes. */
 
-const DEFAULT_URL = "https://designtotap.in";
+const DEFAULT_URL = "https://desintotap.in";
 
 /**
  * The public origin, printed into every QR and NFC link. Comes from NEXT_PUBLIC_APP_URL (inlined at

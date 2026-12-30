@@ -6,10 +6,10 @@ import { testEnv } from "../support/test-env";
 function productionEnv(overrides: Record<string, string | undefined> = {}) {
   return testEnv({
     APP_ENV: "production",
-    APP_URL: "https://designtotap.in",
-    APP_HOSTNAME: "designtotap.in",
-    NEXT_PUBLIC_APP_URL: "https://designtotap.in",
-    BETTER_AUTH_URL: "https://designtotap.in",
+    APP_URL: "https://desintotap.in",
+    APP_HOSTNAME: "desintotap.in",
+    NEXT_PUBLIC_APP_URL: "https://desintotap.in",
+    BETTER_AUTH_URL: "https://desintotap.in",
     BETTER_AUTH_SECRET: "a".repeat(44),
     CARD_PEPPER: "b".repeat(44),
     APP_SECRET: "c".repeat(44),
@@ -89,9 +89,9 @@ describe("config", () => {
   it("production refuses an http APP_URL", () => {
     const msg = problems(
       productionEnv({
-        APP_URL: "http://designtotap.in",
-        NEXT_PUBLIC_APP_URL: "http://designtotap.in",
-        BETTER_AUTH_URL: "http://designtotap.in",
+        APP_URL: "http://desintotap.in",
+        NEXT_PUBLIC_APP_URL: "http://desintotap.in",
+        BETTER_AUTH_URL: "http://desintotap.in",
       }),
     );
     expect(msg).toContain("APP_URL: must use https in production");
@@ -130,7 +130,7 @@ describe("config", () => {
   it("checks that the URLs agree and the secrets differ", () => {
     expect(problems(productionEnv({ APP_HOSTNAME: "evil.example" }))).toContain("APP_HOSTNAME");
     expect(problems(productionEnv({ BETTER_AUTH_URL: "https://other.example" }))).toContain("BETTER_AUTH_URL");
-    expect(problems(productionEnv({ APP_URL: "https://designtotap.in/app" }))).toContain("APP_URL");
+    expect(problems(productionEnv({ APP_URL: "https://desintotap.in/app" }))).toContain("APP_URL");
     expect(problems(productionEnv({ APP_SECRET: "a".repeat(44) }))).toContain("must all be different");
   });
 

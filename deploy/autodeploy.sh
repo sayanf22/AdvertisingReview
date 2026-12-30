@@ -84,7 +84,8 @@ if [[ ${REQUIRE_CI:-1} == 1 ]]; then
     -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$api" |
     node -e '
       let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-        const runs = (JSON.parse(s).check_runs ?? []).filter((r) => r.name === "ci");
+        // Only the "ci" check that GitHub Actions itself reports (another app could post a check named "ci").
+        const runs = (JSON.parse(s).check_runs ?? []).filter((r) => r.name === "ci" && r.app?.slug === "github-actions");
         if (runs.length === 0) return console.log("none");
         if (runs.some((r) => r.status !== "completed")) return console.log("pending");
         console.log(runs.every((r) => r.conclusion === "success") ? "success" : "failure");

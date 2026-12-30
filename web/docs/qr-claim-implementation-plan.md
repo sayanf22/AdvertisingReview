@@ -482,6 +482,7 @@ config file.
 | forgot password | email | 3 / hour | same answer, nothing sent |
 | | IP | 10 / hour | 429 |
 | reset password | token | 5 tries | token dead |
+| change password (as built) | account | 5 wrong current passwords / 15 min | 429 |
 | owner login | IP | 5 / 15 min | 429 |
 | | account | 10 / hour | locked 1 hour, owner emailed |
 | owner authenticator code (sign-in TOTP, backup code, step-up) | IP | 5 wrong / 15 min | 429 |
@@ -626,7 +627,7 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | POST | `/api/auth/verify-approval`, `/api/auth/resend-approval` | pending-verification cookie | 6-digit approval code → card active, permanent binding, full session; resend once a minute, 5 a day |
 | POST | `/api/auth/request-password-reset` | anyone + Turnstile (header) | always the same answer; only activated user accounts get the 1-hour link |
 | POST | `/api/auth/reset-token-valid`, `/api/auth/reset-password` | token | check (does not spend) and reset; all sessions revoked |
-| POST | `/api/auth/change-password` | user or owner session | current password + policy; other sessions revoked |
+| POST | `/api/auth/change-password` | user or owner session | current password + policy; other sessions revoked; 429 after 5 wrong current passwords in 15 minutes |
 | POST | `/api/auth/sign-in/email` → `/api/auth/two-factor/verify-totp` | owner + Turnstile (header) | **owner** sign-in: password, then TOTP; or `/api/auth/passkey/*` |
 | GET, POST | `/api/auth/get-session`, `/api/auth/sign-out`, `/api/auth/revoke-sessions` | session | Better Auth session endpoints ("Sign out everywhere") |
 | GET | `/api/me` | user | own account (no ids taken from the request) |

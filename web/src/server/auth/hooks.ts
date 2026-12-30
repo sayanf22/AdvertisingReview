@@ -40,7 +40,8 @@ import {
  *                             (then 1-hour lock + email). Any other account gets the generic error.
  *   /request-password-reset   Turnstile, 10/h per IP; over 3/h per email: same answer, nothing sent.
  *   /reset-password           password policy (D8) for the token's account, 5 rejected tries per link.
- *   /change-password          password policy (D8), not the current password, other sessions revoked.
+ *   /change-password          5 wrong current passwords/15 min per account (then 429), password policy
+ *                             (D8), not the current password, other sessions revoked.
  *   /two-factor/verify-*      5/15 min per IP; 10 wrong codes/h per account, shared with step-up (then a
  *                             1-hour lock + email); no "trust this device"; TOTP steps never reused.
  *   /passkey/*register*       owner with a fresh step-up only.
@@ -71,6 +72,8 @@ const forgotLimits = {
   ip: () => limiter("forgot_ip", LIMITS.password.forgotPerIpHour),
 };
 const resetTriesLimit = () => limiter("reset_token_tries", LIMITS.password.resetTriesPerToken);
+/** Change password: counted per account before Better Auth checks the current password. */
+const changePasswordLimit = () => limiter("change_password_user", LIMITS.password.changeWrongPerUser);
 
 const FORGOT_OK = { status: true, message: "If this email exists in our system, check your email for the reset link" };
 const SAME_PASSWORD = "Choose a password you haven't used here.";
@@ -256,11 +259,25 @@ async function beforeChangePassword(ctx: HookCtx) {
   if (!session) return; // Better Auth answers 401
   const current = bodyString(ctx, "currentPassword");
   const next = bodyString(ctx, "newPassword");
+  // Every attempt counts first; the ones that never test the current password, and a successful
+  // change (afterHook), give the point back, so the count holds wrong current passwords only.
+  const quota = await changePasswordLimit().consume(session.user.id);
+  if (!quota.allowed) throw tooMany(quota.retryAfter);
+  const giveBack = () => changePasswordLimit().reward(session.user.id);
   const account = await findAccountById(session.user.id);
-  if (!account) throw new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED", message: "Unauthorized" });
+  if (!account) {
+    await giveBack();
+    throw new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED", message: "Unauthorized" });
+  }
   const problem = await passwordRejection(next, { email: account.email, name: account.name, business: account.businessName });
-  if (problem) throw rejectPassword(problem);
-  if (current === next) throw rejectPassword(SAME_PASSWORD);
+  if (problem) {
+    await giveBack();
+    throw rejectPassword(problem);
+  }
+  if (current === next) {
+    await giveBack();
+    throw rejectPassword(SAME_PASSWORD);
+  }
   // Always sign out the other devices (plan section 6: revokeOtherSessions on change).
   return { context: { body: { ...(ctx.body as object), revokeOtherSessions: true } } };
 }
@@ -343,7 +360,9 @@ export const afterHook = createAuthMiddleware(async (ctx) => {
       return afterTwoFactor(c);
     case "/change-password": {
       const session = c.context.session ?? c.context.newSession;
-      if (!isAPIError(returnedOf(c)) && session?.user.email) sendEmailLater("password_changed", session.user.email, {});
+      if (isAPIError(returnedOf(c)) || !session) return; // a wrong current password keeps its point
+      await changePasswordLimit().reward(session.user.id);
+      if (session.user.email) sendEmailLater("password_changed", session.user.email, {});
       return;
     }
   }

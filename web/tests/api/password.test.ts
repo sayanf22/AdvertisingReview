@@ -159,6 +159,22 @@ describe("password: change password", () => {
     await waitForMail(user.email, "password_changed", { after: started });
   });
 
+  it("5 wrong current passwords in 15 minutes pause change password for that account only", async () => {
+    const user = await makeUserAccount("active");
+    const client = new Client();
+    expect((await client.post("/api/auth/sign-in/account", { email: user.email, password: user.password })).status).toBe(200);
+    const change = (currentPassword: string) => client.post("/api/auth/change-password", { currentPassword, newPassword: NEW_PASSWORD });
+    for (let i = 0; i < 5; i++) expect((await change(`not my current password ${i}`)).status, `try ${i + 1}`).toBe(400);
+    const paused = await change(user.password);
+    expect(paused.status).toBe(429);
+    expect(Number(paused.headers.get("retry-after"))).toBeGreaterThan(0);
+
+    const other = await makeUserAccount("active");
+    const otherClient = new Client();
+    expect((await otherClient.post("/api/auth/sign-in/account", { email: other.email, password: other.password })).status).toBe(200);
+    expect((await otherClient.post("/api/auth/change-password", { currentPassword: other.password, newPassword: NEW_PASSWORD })).status).toBe(200);
+  });
+
   it("nothing secret reached the logs or job rows", async () => {
     await expectNoLeaks([...secrets, NEW_PASSWORD, ...BREACHED_PASSWORDS]);
   });

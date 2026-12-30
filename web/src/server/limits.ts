@@ -78,6 +78,8 @@ export const LIMITS = {
     resetTriesPerToken: { points: 5, duration: HOUR },
     /** POST /api/auth/reset-token-valid per IP. */
     tokenCheckPerIpHour: { points: 10, duration: HOUR },
+    /** Wrong current passwords on change password per account, then 429 until the window ends. */
+    changeWrongPerUser: { points: 5, duration: 15 * MINUTE },
   },
 
   /** Owner console login (POST /api/auth/sign-in/email + two-factor). */

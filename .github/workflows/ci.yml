@@ -16,14 +16,16 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a new push replaces the old run. main: one group per commit, so no run is ever cancelled,
+# because the server deploys a commit only after its own ci check passed (deploy/autodeploy.sh).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-{0}', github.sha) }}
   cancel-in-progress: true
 
 jobs:
   ci:
     name: ci
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:

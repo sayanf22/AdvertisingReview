@@ -24,13 +24,15 @@ export async function rollupAnalytics(now = new Date()): Promise<{ from: string 
   return withSystem(async (tx) => {
     const tz = ANALYTICS_TIME_ZONE;
     const local = sql.raw(`(created_at at time zone '${tz}')::date`);
+    // min(created_at) first, then the conversion (monotonic, same day): the created_at index answers it.
+    const firstDay = sql.raw(`(min(created_at) at time zone '${tz}')::date`);
     const [bounds] = (
       await tx.execute<{ last: string | null; first: string | null }>(sql`
         select (select to_char(max(day), 'YYYY-MM-DD') from daily_stats) as last,
                (select to_char(min(d), 'YYYY-MM-DD') from (
-                  select min(${local}) as d from scan_events
-                  union all select min(${local}) from link_events
-                  union all select min(${local}) from alert_events) m) as first`)
+                  select ${firstDay} as d from scan_events
+                  union all select ${firstDay} from link_events
+                  union all select ${firstDay} from alert_events) m) as first`)
     ).rows;
     let from = bounds?.last ? addDays(bounds.last, -1) : bounds?.first ?? null;
     if (!from) return { from: null, to: yesterday, rows: 0 };

@@ -307,6 +307,11 @@ export const qrCodes = pgTable(
     index("qr_codes_batch_status_idx").on(t.batchId, t.status),
     index("qr_codes_status_idx").on(t.status),
     index("qr_codes_account_id_idx").on(t.accountId),
+    /** Batch preview: the first N public ids of a batch without sorting the whole batch. */
+    index("qr_codes_batch_public_idx").on(t.batchId, t.publicId),
+    /** Foreign-key checks when a claim or user is deleted; most cards have neither, hence partial. */
+    index("qr_codes_claim_id_idx").on(t.claimId).where(sql`${t.claimId} is not null`),
+    index("qr_codes_sold_by_idx").on(t.soldBy).where(sql`${t.soldBy} is not null`),
   ],
 );
 
@@ -475,6 +480,8 @@ export const scanEvents = pgTable(
     index("scan_events_qr_created_idx").on(t.qrId, t.createdAt),
     index("scan_events_qr_visitor_created_idx").on(t.qrId, t.visitorHash, t.createdAt),
     index("scan_events_user_created_idx").on(t.userId, t.createdAt),
+    /** Platform analytics, the roll-up bounds and the 90-day purge filter on time alone. */
+    index("scan_events_created_idx").on(t.createdAt),
   ],
 );
 
@@ -499,6 +506,7 @@ export const linkEvents = pgTable(
     check("link_events_link_id_length", sql`char_length(${t.linkId}) between 1 and 40`),
     index("link_events_profile_created_idx").on(t.profileId, t.createdAt),
     index("link_events_user_created_idx").on(t.userId, t.createdAt),
+    index("link_events_created_idx").on(t.createdAt),
   ],
 );
 
@@ -524,6 +532,7 @@ export const alertEvents = pgTable(
   (t) => [
     index("alert_events_qr_created_idx").on(t.qrId, t.createdAt),
     index("alert_events_user_created_idx").on(t.userId, t.createdAt),
+    index("alert_events_created_idx").on(t.createdAt),
   ],
 );
 

@@ -17,10 +17,10 @@ import { config, type Config } from "../config";
  * never the URL, headers or response body: an S3 error body can contain the access key id.
  */
 
-/** `{uuid}.webp`; group 1 is the media id. */
-export const MEDIA_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.webp$/;
-/** A file being written on disk: `{uuid}.webp.tmp-{hex}`. */
-export const TEMP_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp\.tmp-[0-9a-f]+$/;
+/** `{uuid}.webp`, or `{uuid}-320.webp` (the small copy of a dish photo); group 1 is the media id. */
+export const MEDIA_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(-320)?\.webp$/;
+/** A file being written on disk: `{uuid}.webp.tmp-{hex}` or `{uuid}-320.webp.tmp-{hex}`. */
+export const TEMP_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-320)?\.webp\.tmp-[0-9a-f]+$/;
 
 export type StoredFile = { name: string; modifiedMs: number; temp: boolean };
 

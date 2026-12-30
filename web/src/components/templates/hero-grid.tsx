@@ -35,7 +35,7 @@ export function HeroGridTemplate({ profile }: { profile: Profile }) {
             >
               {profile.logoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={profile.logoUrl} alt={`${profile.name} logo`} className="size-full object-cover" />
+                <img src={profile.logoUrl} alt={`${profile.name} logo`} decoding="async" className="size-full object-cover" />
               ) : (
                 profile.initials || "··"
               )}

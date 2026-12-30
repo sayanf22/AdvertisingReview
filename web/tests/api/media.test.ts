@@ -21,6 +21,9 @@ afterAll(async () => {
 
 const mediaDir = () => inject("stack").env.MEDIA_DIR!;
 const stored = (id: string) => path.join(mediaDir(), `${id}.webp`);
+const storedSmall = (id: string) => path.join(mediaDir(), `${id}-320.webp`);
+const HEADERS = ["content-type", "x-content-type-options", "cache-control", "content-security-policy", "cross-origin-resource-policy"];
+const headersOf = (res: Response) => Object.fromEntries(HEADERS.map((h) => [h, res.headers.get(h)]));
 const solid = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: { r: 200, g: 40, b: 30 } } });
 
 let owner: PageUser;
@@ -112,6 +115,49 @@ describe("POST /api/me/media", () => {
     }
   });
 
+  it("stores a 320 px copy of a dish photo and serves it at {uuid}-320.webp; the quota counts both files", async () => {
+    const page = await pageUser();
+    const res = await upload(page.client, await solid(900, 600).jpeg().toBuffer(), { kind: "dish", type: "image/jpeg", name: "dish.jpg" });
+    expect(res.status).toBe(201);
+    const id = res.body.id!;
+    const main = readFileSync(stored(id));
+    const small = readFileSync(storedSmall(id));
+    expect(await sharp(main).metadata()).toMatchObject({ format: "webp", width: 800, height: 533 });
+    const meta = await sharp(small).metadata();
+    expect(meta.format).toBe("webp");
+    expect(Math.max(meta.width!, meta.height!)).toBe(320);
+
+    const [row] = await withSystem((tx) => tx.select({ bytes: media.bytes }).from(media).where(eq(media.id, id)));
+    expect(row!.bytes).toBe(main.length + small.length);
+    expect(res.body.bytes).toBe(main.length + small.length);
+
+    const full = await fetch(`${page.client.base}/media/${id}.webp`);
+    const served = await fetch(`${page.client.base}/media/${id}-320.webp`);
+    expect(served.status).toBe(200);
+    expect(headersOf(served)).toEqual(headersOf(full));
+    expect(Buffer.from(await served.arrayBuffer()).equals(small)).toBe(true);
+  });
+
+  it("answers {uuid}-320.webp with the full image when there is no small copy (logos, older uploads)", async () => {
+    const page = await pageUser();
+    const res = await upload(page.client, await solid(600, 600).png().toBuffer(), { kind: "logo" });
+    expect(res.status).toBe(201);
+    const id = res.body.id!;
+    expect(existsSync(storedSmall(id))).toBe(false);
+    const served = await fetch(`${page.client.base}/media/${id}-320.webp`);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("image/webp");
+    expect(served.headers.get("cache-control")).toContain("immutable");
+    expect(Buffer.from(await served.arrayBuffer()).equals(readFileSync(stored(id)))).toBe(true);
+
+    const unknown = await fetch(`${page.client.base}/media/${randomUUID()}-320.webp`);
+    expect(unknown.status).toBe(404);
+    expect(unknown.headers.get("cache-control")).toBe("no-store");
+    for (const name of [`${id}-640.webp`, `${id}-320.png`, `${id}--320.webp`, `${id}-320.webp.tmp-ab`]) {
+      expect((await fetch(`${page.client.base}/media/${name}`)).status, name).toBe(404);
+    }
+  });
+
   it("limits uploads to 20 an hour and 50 MB stored per user", async () => {
     const page = await pageUser();
     const png = await solid(8, 8).png().toBuffer();
@@ -157,19 +203,26 @@ describe("media.gc", () => {
     );
     const [unused, used, recent] = rows.map((r) => r.id);
     for (const id of [unused!, used!, recent!]) writeFileSync(stored(id), "x");
+    for (const id of [unused!, used!]) writeFileSync(storedSmall(id), "x");
     await withSystem((tx) => tx.update(profiles).set({ draft: { ...draft, logoUrl: `/media/${used}.webp` } }).where(eq(profiles.id, page.profileId)));
     const strayOld = stored(randomUUID());
     const strayNew = stored(randomUUID());
+    const straySmall = storedSmall(randomUUID());
     writeFileSync(strayOld, "x");
     writeFileSync(strayNew, "x");
+    writeFileSync(straySmall, "x");
     utimesSync(strayOld, old, old);
+    utimesSync(straySmall, old, old);
 
     const result = await collectMedia();
     expect(result.rows).toBeGreaterThanOrEqual(1);
     const left = await withSystem((tx) => tx.select({ id: media.id }).from(media).where(eq(media.userId, page.user.id)));
     expect(left.map((r) => r.id).sort()).toEqual([used!, recent!].sort());
     expect(existsSync(stored(unused!))).toBe(false);
+    expect(existsSync(storedSmall(unused!))).toBe(false);
     expect(existsSync(stored(used!))).toBe(true);
+    expect(existsSync(storedSmall(used!))).toBe(true);
+    expect(existsSync(straySmall)).toBe(false);
     expect(existsSync(stored(recent!))).toBe(true);
     expect(existsSync(strayOld)).toBe(false);
     expect(existsSync(strayNew)).toBe(true);

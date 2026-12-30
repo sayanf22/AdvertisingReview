@@ -48,7 +48,7 @@ export function ShowcaseTemplate({ profile }: { profile: Profile }) {
               transition={{ duration: 0.6, ease }}
               className="absolute inset-0"
             >
-              <PhotoSlot label={slides[index]?.label} src={slides[index]?.src} index={index} />
+              <PhotoSlot label={slides[index]?.label} src={slides[index]?.src} index={index} loading="eager" />
             </m.div>
           </AnimatePresence>
           {slides.length > 1 && (

@@ -7,6 +7,7 @@ import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { track } from "@/lib/analytics-track";
 import { cn } from "@/lib/cn";
 import { linkHref } from "@/lib/link-href";
+import { dishSrcSet } from "@/lib/media-src";
 import type { Profile, ProfileLink, SectionId, SectionSettings } from "@/lib/types";
 import { SectionIcon } from "./section-icons";
 
@@ -112,7 +113,7 @@ export function Avatar({ profile, base, className, textClassName }: { profile: P
     >
       {profile.logoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={profile.logoUrl} alt={`${profile.name} logo`} className="size-full object-cover" />
+        <img src={profile.logoUrl} alt={`${profile.name} logo`} decoding="async" className="size-full object-cover" />
       ) : (
         <span className={textClassName}>{profile.initials || "··"}</span>
       )}
@@ -257,11 +258,41 @@ const patterns = [
   ),
 ];
 
-/** A photo, or a neutral placeholder until one is uploaded. */
-export function PhotoSlot({ label, index, src, className, small }: { label?: string; index: number; src?: string; className?: string; small?: boolean }) {
+/**
+ * A photo, or a neutral placeholder until one is uploaded. With `sizes`, an uploaded dish photo also offers
+ * its 320 px copy through srcset (src/lib/media-src.ts). Lazy by default; pass `loading="eager"` above the fold.
+ */
+export function PhotoSlot({
+  label,
+  index,
+  src,
+  className,
+  small,
+  sizes,
+  loading = "lazy",
+}: {
+  label?: string;
+  index: number;
+  src?: string;
+  className?: string;
+  small?: boolean;
+  sizes?: string;
+  loading?: "lazy" | "eager";
+}) {
   if (src) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt={label ?? ""} className={cn("size-full object-cover", className)} />;
+    const srcSet = sizes ? dishSrcSet(src) : undefined;
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={src}
+        srcSet={srcSet}
+        sizes={srcSet ? sizes : undefined}
+        loading={loading}
+        decoding="async"
+        alt={label ?? ""}
+        className={cn("size-full object-cover", className)}
+      />
+    );
   }
   return (
     <div className={cn("relative size-full overflow-hidden bg-(--t-card) text-(--t-fg)", className)}>

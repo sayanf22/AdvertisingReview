@@ -5,7 +5,8 @@ import { withUser } from "../db/context";
 import { media } from "../db/schema";
 import { LIMITS } from "../limits";
 import { log } from "../log";
-import { mediaStorage } from "./storage";
+import { SMALL_MEDIA_WIDTH } from "@/lib/media-src";
+import { mediaStorage, type MediaStorage } from "./storage";
 
 /**
  * Image uploads (plan threat 21, sec doc 5 and 6b-1, D18). The browser resizes to WebP first; the server
@@ -19,7 +20,8 @@ import { mediaStorage } from "./storage";
  *   WebP as set in WEBP below;
  * - stored as {random uuid}.webp in the media store (src/server/media/storage.ts: ${MEDIA_DIR} outside the
  *   app directory, or the private R2 bucket with MEDIA_STORAGE=r2) and always served by the app from
- *   /media/{uuid}.webp with image/webp and nosniff (src/app/media/[file]/route.ts);
+ *   /media/{uuid}.webp with image/webp and nosniff (src/app/media/[file]/route.ts); a dish photo also gets
+ *   {uuid}-320.webp, the same encode at 320 px, for the page's srcset (both files count towards the quota);
  * - 20 uploads an hour and 50 MB stored per user (src/server/limits.ts).
  */
 
@@ -60,22 +62,28 @@ export function sniff(data: Uint8Array): Format | null {
   return null;
 }
 
-export const mediaName = (id: string) => {
+/** The stored name of an upload, or of its small copy (`{id}-320.webp`, dish photos only). */
+export const mediaName = (id: string, small = false) => {
   if (!MEDIA_ID.test(id)) throw new Error("media: bad id");
-  return `${id}.webp`;
+  return small ? `${id}-${SMALL_MEDIA_WIDTH}.webp` : `${id}.webp`;
 };
+
+/** Deletes an upload and its small copy (a missing file is fine). */
+export async function removeMedia(storage: MediaStorage, id: string): Promise<void> {
+  await storage.remove(mediaName(id));
+  await storage.remove(mediaName(id, true));
+}
 export const mediaUrl = (id: string) => `/media/${id}.webp`;
 
 export type Processed = { data: Buffer; width: number; height: number };
 
 /** Decodes and re-encodes; throws when the bytes are not a readable PNG, JPEG or WebP. */
-export async function reencode(input: Buffer, kind: MediaKind): Promise<Processed> {
+export async function reencode(input: Buffer, kind: MediaKind, cap = MEDIA_CAPS[kind]): Promise<Processed> {
   const format = sniff(input);
   if (!format) throw new Error("media: unknown type");
   const image = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false });
   const meta = await image.metadata();
   if (meta.format !== format) throw new Error("media: type does not match its bytes");
-  const cap = MEDIA_CAPS[kind];
   const { data, info } = await image
     .rotate()
     .resize({ width: cap, height: cap, fit: "inside", withoutEnlargement: true })
@@ -93,8 +101,11 @@ export async function storeUpload(userId: string, kind: MediaKind, input: Buffer
   if (input.length > MAX_UPLOAD_BYTES) return { kind: "refused", status: 413, error: TEXT.tooBig };
   if (!sniff(input)) return { kind: "refused", status: 415, error: TEXT.badType };
   let image: Processed;
+  let small: Processed | null = null;
   try {
     image = await reencode(input, kind);
+    // Dish photos show at 56-80 CSS px or about 13rem: the page asks for this copy through srcset.
+    if (kind === "dish") small = await reencode(input, kind, SMALL_MEDIA_WIDTH);
   } catch (error) {
     log.warn("image upload refused", { kind, error: error instanceof Error ? error.message : "unknown" });
     return { kind: "refused", status: 415, error: TEXT.unreadable };
@@ -102,10 +113,12 @@ export async function storeUpload(userId: string, kind: MediaKind, input: Buffer
 
   const id = randomUUID();
   const storage = mediaStorage();
-  const name = mediaName(id);
-  await storage.put(name, image.data);
+  const bytes = image.data.length + (small?.data.length ?? 0);
+  const cleanUp = () => removeMedia(storage, id).catch(() => {});
 
   try {
+    await storage.put(mediaName(id), image.data);
+    if (small) await storage.put(mediaName(id, true), small.data);
     const stored = await withUser(userId, async (tx) => {
       // One upload at a time per user, so two parallel uploads can't both slip under the quota.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`media:${userId}`}, 0))`);
@@ -113,17 +126,17 @@ export async function storeUpload(userId: string, kind: MediaKind, input: Buffer
         .select({ bytes: sql<number>`coalesce(sum(${media.bytes}), 0)::bigint` })
         .from(media)
         .where(eq(media.userId, userId));
-      if (Number(used?.bytes ?? 0) + image.data.length > LIMITS.imageUpload.totalBytes) return false;
-      await tx.insert(media).values({ id, userId, kind, bytes: image.data.length, width: image.width, height: image.height });
+      if (Number(used?.bytes ?? 0) + bytes > LIMITS.imageUpload.totalBytes) return false;
+      await tx.insert(media).values({ id, userId, kind, bytes, width: image.width, height: image.height });
       return true;
     });
     if (!stored) {
-      await storage.remove(name).catch(() => {});
+      await cleanUp();
       return { kind: "refused", status: 429, error: TEXT.quota };
     }
   } catch (error) {
-    await storage.remove(name).catch(() => {});
+    await cleanUp();
     throw error;
   }
-  return { kind: "ok", id, url: mediaUrl(id), width: image.width, height: image.height, bytes: image.data.length, mediaKind: kind };
+  return { kind: "ok", id, url: mediaUrl(id), width: image.width, height: image.height, bytes, mediaKind: kind };
 }

@@ -99,7 +99,14 @@ export function MenuPages({ profile }: { profile: Profile }) {
             >
               {p.src ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.src} alt={p.label || `Menu page ${i + 1}`} className="block h-auto w-full" />
+                <img
+                  src={p.src}
+                  alt={p.label || `Menu page ${i + 1}`}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  fetchPriority={i === 0 ? "high" : undefined}
+                  decoding="async"
+                  className="block h-auto w-full"
+                />
               ) : (
                 <div className="aspect-[3/4] w-full">
                   <PhotoSlot label={p.label || `Page ${i + 1}`} index={i} />
@@ -191,7 +198,7 @@ function ExampleMenuPage({ title, index }: { title: string; index: number }) {
 export function DishThumb({ src, name, index, size = "md" }: { src?: string; name: string; index: number; size?: "sm" | "md" }) {
   return (
     <span className={cn("t-card-r block shrink-0 overflow-hidden", size === "sm" ? "size-14" : "size-20")}>
-      <PhotoSlot src={src} label={name} index={index} small />
+      <PhotoSlot src={src} label={name} index={index} small sizes={size === "sm" ? "56px" : "80px"} />
     </span>
   );
 }

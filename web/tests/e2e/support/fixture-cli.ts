@@ -1,10 +1,15 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { formatId, ID_LENGTH } from "@/lib/codes";
+import { parseProfile } from "@/lib/profile-schema";
 import { starterProfile } from "@/lib/profiles";
 import { randomCrockford } from "@/server/crypto";
 import { closeDb } from "@/server/db";
 import { withSystem } from "@/server/db/context";
 import { batches, profiles, qrCodes, users } from "@/server/db/schema";
+import { storeUpload } from "@/server/media/store";
 import { makeOwnerAccount, makeUserAccount, type AccountState } from "../../support/fixtures";
 
 /**
@@ -17,6 +22,9 @@ import { makeOwnerAccount, makeUserAccount, type AccountState } from "../../supp
  *                         owner's approval creates (slug, no page type yet), ready for onboarding
  *   shop <stock>          an active business with a published page, and a batch with <stock> cards
  *                         In stock plus one not in stock yet
+ *   menu-page [dishes=60] an active shop with a published QR Menu (dishes, menu-list) of <dishes> dish
+ *                         photos in 3 categories and a logo, all crops of tests/fixtures/phone-photo-menu.jpg
+ *                         sized like the browser uploads them and stored through storeUpload
  */
 async function main() {
   const [command, arg] = process.argv.slice(2);
@@ -29,6 +37,7 @@ async function main() {
     await withSystem((tx) => tx.insert(profiles).values({ userId: user.id, qrId: user.cardId, slug }));
     out = { ...user, slug };
   } else if (command === "shop") out = await shop(Number(arg ?? 2));
+  else if (command === "menu-page") out = await menuPage(Number(arg ?? 60));
   else throw new Error(`unknown fixture: ${command}`);
   process.stdout.write(`\n${JSON.stringify(out)}\n`);
   await closeDb();
@@ -77,6 +86,68 @@ async function shop(stock: number) {
     stock: batch.cards.filter((c) => c.status === "in_stock").map((c) => card(c.publicId)),
     notInStock: card(batch.cards.find((c) => c.status === "generated")!.publicId),
   };
+}
+
+/**
+ * An active shop with a published QR Menu in dishes mode (template menu-list): `dishes` dish photos split
+ * over 3 categories, and a logo. Each image is a different crop of the 12 MP fixture photo, resized like
+ * the browser uploads it (dish 640 px, logo 480 px, JPEG 95) and stored through storeUpload, so the files
+ * are exactly what a real upload leaves behind (page-weight.spec.ts).
+ */
+async function menuPage(dishes: number) {
+  const user = await makeUserAccount("active");
+  const slug = `menu-${randomCrockford(6).toLowerCase()}`;
+  const photo = readFileSync(path.join("tests", "fixtures", "phone-photo-menu.jpg"));
+  const meta = await sharp(photo).metadata();
+  const turned = (meta.orientation ?? 1) >= 5;
+  const fullWidth = turned ? meta.height! : meta.width!;
+  const fullHeight = turned ? meta.width! : meta.height!;
+  const upload = async (i: number, kind: "dish" | "logo", width: number, height: number) => {
+    const cropWidth = kind === "dish" ? 1200 : 900;
+    const cropHeight = 900;
+    const left = (i * 263) % (fullWidth - cropWidth + 1);
+    const top = (i * 181) % (fullHeight - cropHeight + 1);
+    const buffer = await sharp(photo)
+      .rotate()
+      .extract({ left, top, width: cropWidth, height: cropHeight })
+      .resize(width, height)
+      .jpeg({ quality: 95 })
+      .toBuffer();
+    const stored = await storeUpload(user.id, kind, buffer);
+    if (stored.kind !== "ok") throw new Error(`menu-page: ${kind} upload refused (${stored.status})`);
+    return stored.url;
+  };
+
+  const logoUrl = await upload(dishes, "logo", 480, 480);
+  const perCategory = Math.ceil(dishes / 3);
+  const titles = ["Starters", "Mains", "Desserts"];
+  const menu = await Promise.all(
+    titles.map(async (title, c) => {
+      const items = [];
+      for (let i = c * perCategory; i < Math.min(dishes, (c + 1) * perCategory); i++) {
+        items.push({ id: `d${i}`, name: `Dish ${i + 1}`, price: "120", veg: i % 2 === 0, img: await upload(i, "dish", 640, 480) });
+      }
+      return { id: `c${c + 1}`, title, items };
+    }),
+  );
+  const profile = { ...starterProfile("menu", user.businessName), slug, logoUrl, menuMode: "dishes" as const, template: "menu-list" as const, menu };
+  if (parseProfile(profile) === null) throw new Error("menu-page: the profile does not pass parseProfile");
+
+  await withSystem(async (tx) => {
+    await tx.update(users).set({ kind: "menu" }).where(eq(users.id, user.id));
+    await tx.insert(profiles).values({
+      userId: user.id,
+      qrId: user.cardId,
+      slug,
+      kind: "menu",
+      draft: profile,
+      draftUpdatedAt: new Date(),
+      published: profile,
+      publishedAt: new Date(),
+      publishedVersion: 1,
+    });
+  });
+  return { ...user, slug, dishes };
 }
 
 main().catch((error: unknown) => {

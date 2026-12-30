@@ -62,7 +62,7 @@ ZAP baseline: no high-risk alert (10 alert types); `npm audit --omit=dev`: 0 cri
 | `/api/auth/ok` carries `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'…`; `/_next/image?url=/favicon.ico&w=64&q=75` → 404 (image optimizer off) | pass |
 | `Server: nginx` without version, no `X-Powered-By` | pass |
 | `http://` → 301 to `https://` | pass |
-| TLS 1.1 refused by the server (client allowed it); TLS 1.2 and 1.3 accepted; HTTP/2 negotiated; brotli on | pass |
+| TLS 1.1 refused by the server (client allowed it); TLS 1.2 and 1.3 accepted; HTTP/2 negotiated; brotli on, also for a browser's `Accept-Encoding: gzip, deflate, br, zstd` on `/` and a `/_next/static` script (nginx clears the header toward Next.js) | pass |
 | TLS handshake refused for an unknown host name (`ssl_reject_handshake`) | pass |
 | `/q/<unknown id>` → 302 to `https://designtotap.test/setup/<id>`, `no-store`; `X-Forwarded-Host` / `X-Forwarded-For` ignored | pass |
 | Nginx scan limit (zones keyed on `$dtt_client`: IPv4 address or IPv6 /64): 200 rapid `/q/` requests from one IP → 35 × 302, 165 × 429 (120/min, burst 30), Nginx's own 429 body with `Retry-After: 60`; another IP unaffected | pass |

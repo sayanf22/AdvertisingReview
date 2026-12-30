@@ -200,7 +200,16 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 
 - **Storage**: table `media` (`id uuid, user_id, kind (logo|bg|gallery|menu_page|dish), bytes, width, height,
   created_at`), files `${MEDIA_DIR}/{id}.webp` or, with `MEDIA_STORAGE=r2`, R2 objects `{id}.webp`. The profile JSON holds `/media/{id}.webp` paths of the user's own
-  media only.
+  media only. A dish upload also stores `{id}-320.webp` (long side 320 px, the same sharp encode); `bytes` counts
+  both files, so the 50 MB quota does too, and clean-up and erasure delete both. The public page asks for it
+  through `srcset` (`{id}-320.webp 320w, {id}.webp 640w`; `sizes` 56px or 80px in the dish list, 13rem or half
+  the screen in dish cards). `GET /media/{id}-320.webp` answers the full image for uploads made before the small
+  copy existed (no sharp on the read path). Logos, backgrounds, gallery and menu pages keep one size.
+- **Delivery**: public pages lazy-load images that may be below the fold (`loading="lazy"`, `decoding="async"`);
+  the first menu page loads eagerly with `fetchpriority="high"`, logos and the showcase slide stay eager. Nginx
+  does the compression (brotli 5, gzip 5 for older clients): it clears `Accept-Encoding` toward Next.js, which
+  otherwise compresses with gzip itself and nginx's brotli is skipped. `/media/*` and `/_next/static/*` are cached
+  for a year (`immutable`); HTML is not cached because every page carries its own CSP nonce.
 - **Upload**: the browser resizes first (logo 480, gallery 1080, dish 640, menu page 1600, background 1280 px; 20 MB
   pre-check), then the server rules of section 5 apply (server caps: menu page 2000, dish 800, logo 512,
   background 1600, gallery 1080 px).

@@ -44,7 +44,7 @@ export function MenuCardsTemplate({ profile }: { profile: Profile }) {
                     {cat.items.map((it, i) => (
                       <li key={it.id} className="t-surface t-card-r flex min-w-0 flex-col overflow-hidden">
                         <span className="block aspect-square w-full overflow-hidden">
-                          <PhotoSlot src={it.img} label={it.name} index={ci + i} small />
+                          <PhotoSlot src={it.img} label={it.name} index={ci + i} small sizes="(min-width: 28rem) 13rem, 50vw" />
                         </span>
                         <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
                           <div className="flex items-start gap-1.5">

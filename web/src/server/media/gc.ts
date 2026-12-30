@@ -3,15 +3,15 @@ import { withSystem } from "../db/context";
 import { media } from "../db/schema";
 import { log } from "../log";
 import { MEDIA_NAME, mediaStorage, type StoredFile } from "./storage";
-import { mediaName } from "./store";
+import { removeMedia } from "./store";
 
 /**
  * Daily media clean-up (worker job media.gc, D18, sec doc 6b-1 "deleting a page or dish deletes its file
  * in a background job"). Works the same on both media stores (MEDIA_DIR on disk or the R2 bucket):
  *
  * - an upload that neither the draft nor the published page of its user uses, and that is older than
- *   24 hours, loses its row and its file (the grace period covers an editor that uploaded but hasn't
- *   saved yet);
+ *   24 hours, loses its row and its files, the small dish copy included (the grace period covers an editor
+ *   that uploaded but hasn't saved yet);
  * - files without a row (a crash between writing the file and recording it) and leftover temporary
  *   files (disk only) are deleted after the same 24 hours.
  */
@@ -36,7 +36,7 @@ export async function collectMedia(now = Date.now()): Promise<{ rows: number; fi
   const storage = mediaStorage();
   let files = 0;
   for (const id of removed) {
-    await storage.remove(mediaName(id)).then(
+    await removeMedia(storage, id).then(
       () => files++,
       (error: unknown) => log.warn("media file delete failed", { error }),
     );

@@ -487,6 +487,7 @@ config file.
 | owner authenticator code (sign-in TOTP, backup code, step-up) | IP | 5 wrong / 15 min | 429 |
 | | account | 10 wrong / hour, all of them together | codes refused 1 hour, owner emailed |
 | profile save | user | 60 / min | 429 |
+| `POST /api/me/publish` (as built) | user | 10 / min, 200 / day | 429 |
 | image upload | user | 20 / hour, 50 MB total | 429 |
 | AI builder | user | 10 / day | message |
 | Gaadi Hatao alert | QR + IP | 3 / 10 min | 429 |
@@ -631,7 +632,7 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | GET | `/api/me` | user | own account (no ids taken from the request) |
 | GET, PUT | `/api/me/profile` | user | own **draft** only; GET returns `{draft, publishedAt, hasUnpublishedChanges, slug}` |
 | POST | `/api/me/onboarding`, `/api/me/reset-kind` | user | pick the page type and template; reset it (draft cleared, live page stays) |
-| POST | `/api/me/publish` | approved user, active card | copies draft → published, expires the `/p/{slug}` cache and the `/q` cache (section 11.1) |
+| POST | `/api/me/publish` | approved user, active card | copies draft → published, expires the `/p/{slug}` cache and the `/q` cache (section 11.1); 429 over 10 a minute or 200 a day |
 | POST | `/api/me/media` | user | image upload (2 MB, sniffed, re-encoded WebP); `GET /media/{uuid}.webp` serves it |
 | POST | `/api/me/ai-prefill` | user | SSRF-safe website read + DeepSeek when a key is set, else the built-in pre-fill; 10 a day |
 | GET | `/api/me/analytics?days=7\|30\|90` | user | own stats only |

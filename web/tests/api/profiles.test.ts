@@ -8,6 +8,8 @@ import type { Profile } from "@/lib/types";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
 import { auditLog, media, profiles, qrCodes, users } from "@/server/db/schema";
+import { LIMITS } from "@/server/limits";
+import { limiter } from "@/server/ratelimit";
 import { scan, signedInOwner } from "../support/cards";
 import { Client } from "../support/http";
 import { onboard, pageUser, publish, publishedPage, saveDraft, visit, waitForPage, type ProfileState } from "../support/pages";
@@ -176,6 +178,23 @@ describe("publish and the live page (section 11.1)", () => {
 
     const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `profile:${page.profileId}`)));
     expect(audits.filter((a) => a.action === "profile.publish")).toHaveLength(2);
+  });
+
+  it("limits publishes to 10 a minute and 200 a day per user (each one writes an audit row)", async () => {
+    const page = await pageUser();
+    await onboard(page);
+    const results = [];
+    for (let i = 0; i < 11; i++) results.push(await publish(page));
+    expect(results.slice(0, 10).map((r) => r.status)).toEqual(Array(10).fill(200));
+    expect(results[10]!.status).toBe(429);
+    expect(Number(results[10]!.headers.get("retry-after"))).toBeGreaterThan(0);
+    const audits = await withSystem((tx) => tx.select().from(auditLog).where(eq(auditLog.target, `profile:${page.profileId}`)));
+    expect(audits.filter((a) => a.action === "profile.publish")).toHaveLength(10);
+
+    const other = await pageUser();
+    await onboard(other);
+    await limiter("publish_user_day", LIMITS.publish.perUserDay).penalty(other.user.id, LIMITS.publish.perUserDay.points);
+    expect((await publish(other)).status).toBe(429);
   });
 
   it("sends only the active menu mode to visitors", async () => {

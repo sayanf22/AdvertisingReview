@@ -134,6 +134,11 @@ export const LIMITS = {
 
   /** Logged-in user and public page endpoints (FEAT-004). */
   profileSavePerMinute: { points: 60, duration: MINUTE },
+  /**
+   * POST /api/me/publish per user. Every publish writes an audit row and clears the page and scan
+   * caches, so it is capped well above what a person editing their page needs.
+   */
+  publish: { perUserMinute: { points: 10, duration: MINUTE }, perUserDay: { points: 200, duration: DAY } },
   imageUpload: { perHour: { points: 20, duration: HOUR }, totalBytes: 50 * 1024 * 1024 },
   aiBuilderPerDay: { points: 10, duration: DAY },
   gaadiHatao: {

@@ -685,7 +685,9 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
   (USN-9159-1, USN-9182-1 with the HTTP/2 RCEs, USN-9796-1). Raise them with each security release.
 - **npm** (as built, `web/.npmrc`): no dependency install scripts (`ignore-scripts=true`), and `npm install` /
   `npm update` take only versions at least 7 days old (`min-release-age=7`, npm 11.19+). A newer security fix is
-  installed by exact version.
+  installed by exact version. A fix for a package another package pins goes in `overrides` in `web/package.json`:
+  `ws` 8.23.4 (GHSA-rx28-c24h-x234, high), because `miniflare` (from `wrangler`, pulled in by
+  `@opennextjs/cloudflare`) pins 8.23.1. Remove the override once `miniflare` ships a fixed `ws`.
 - **Database**: **PostgreSQL 19**, listening on localhost only. App role `dtt_app` without DDL rights; migrations run
   as `dtt_migrator` from `/etc/designtotap/migrate.env`. Daily `pg_dump` + media encrypted with age, 14 kept,
   copied off the server with rclone; monthly restore test into a scratch database.

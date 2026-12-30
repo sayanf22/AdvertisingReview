@@ -26,6 +26,16 @@ describe("security headers and attack surface", () => {
     expect(csp).not.toContain("base-uri 'self'");
   });
 
+  it("pages behind Nginx (X-Forwarded-Proto: https) answer without a proxy rewrite", async () => {
+    // Regression for 351652d: behind Nginx req.url is https://localhost:3000/…, and a proxy rewrite to that
+    // origin answered 500 with x-middleware-rewrite naming the internal upstream.
+    for (const [path, status] of [["/ar-hq", 404], ["/ar-hq/users", 404], ["/home", 200], ["/login", 200]] as const) {
+      const res = await new Client().get(path, { headers: { "x-forwarded-proto": "https" } });
+      expect(res.status, path).toBe(status);
+      expect(res.headers.get("x-middleware-rewrite"), path).toBeNull();
+    }
+  });
+
   it("the image optimizer is off: /_next/image answers 404", async () => {
     const base = inject("stack").baseUrl;
     for (const url of ["/favicon.ico", "/media/00000000-0000-4000-8000-000000000000.webp", "https://example.com/a.svg"]) {

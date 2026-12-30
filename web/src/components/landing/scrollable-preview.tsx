@@ -7,14 +7,14 @@ import { PhoneFrame } from "@/components/ui/phone-frame";
 /**
  * A phone preview the visitor can scroll inside (wheel, trackpad or finger) to see the whole sample page.
  * Links inside the sample never fire; a tap anywhere on the phone opens `href` instead.
- * `data-lenis-prevent` keeps the page's smooth scrolling from taking over the wheel inside the phone.
+ * The page's smooth scrolling (Lenis, allowNestedScroll) lets the phone scroll natively; at its end the page goes on.
  */
 export function ScrollablePreview({ children, href, label }: { children: React.ReactNode; href: string; label: string }) {
   const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
   return (
     <div
-      data-lenis-prevent
+      data-preview
       className="relative cursor-pointer"
       role="link"
       tabIndex={0}

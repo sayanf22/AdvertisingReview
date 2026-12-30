@@ -457,6 +457,28 @@ sudo designtotap-rollback 20261222T101500Z-1a2b3c4d5e6f   # a specific one (ls /
 - Releases are built on the server with the production `NEXT_PUBLIC_*` values (they are built into the pages).
 - Deploy outside shop hours: the web process restarts in about 2 seconds; scans during that moment get a 502.
 
+### Auto-deploy from GitHub
+
+Every push to `main` goes live on its own, about 5 to 8 minutes later:
+
+1. GitHub Actions runs `.github/workflows/ci.yml` (dependency audit, lint, unit tests, production build).
+2. `designtotap-autodeploy.timer` checks GitHub every minute (`deploy/autodeploy.sh`). When `main` has a new commit
+   and its `ci` check passed, it runs `designtotap-release <that commit>`: backup, migrations, health check and
+   automatic rollback, as above. A commit whose CI failed is never deployed.
+3. A failed CI run or release emails `ALERT_EMAIL`. A failed commit is not retried; push a fix, or release by hand.
+
+The server pulls; GitHub holds no key to the server. Whoever can push to `main` can deploy, so keep 2FA on the
+GitHub account and protect the branch (Settings → Branches: require the `ci` check, block force pushes).
+
+```bash
+cat /var/lib/designtotap-autodeploy/status        # what it did last (readable without sudo)
+tail -f /var/log/designtotap-release.log          # the running or last release
+sudo sed -i 's/^AUTODEPLOY=1/AUTODEPLOY=0/' /etc/designtotap/autodeploy.conf   # pause it (=1 to resume)
+```
+
+Settings live in `/etc/designtotap/autodeploy.conf` (no secrets). Set `ALLOW_MISSING_LEGAL=0` there once the legal
+details are filled in (section 18 row 24).
+
 ## 16. Maintenance
 
 | When | What |

@@ -212,7 +212,7 @@ chmod 644 "$DTT_BACKUP_PUB"
 
 # --- 8. deploy scripts and systemd units -------------------------------------------------------
 log "8/12 deploy scripts and systemd units"
-for f in lib.sh release.sh rollback.sh backup.sh restore-test.sh uptime-check.sh owner-create.sh; do
+for f in lib.sh release.sh rollback.sh backup.sh restore-test.sh uptime-check.sh owner-create.sh autodeploy.sh; do
   install -m 755 -o root -g root "$SRC/$f" "$DTT_LIB/$f"
 done
 install -m 644 -o root -g root "$SRC/env.example" "$DTT_LIB/env.example"
@@ -235,6 +235,22 @@ systemctl restart systemd-journald || true
 systemctl daemon-reload
 systemctl enable --quiet designtotap-web.service designtotap-worker.service
 systemctl enable --quiet --now designtotap-backup.timer designtotap-restore-test.timer designtotap-uptime.timer
+# Auto-deploy from GitHub (autodeploy.sh). Off until AUTODEPLOY=1 is set in this file (RUNBOOK "Auto-deploy").
+if [[ ! -e $DTT_ETC/autodeploy.conf ]]; then
+  install -m 644 -o root -g root /dev/null "$DTT_ETC/autodeploy.conf"
+  cat >"$DTT_ETC/autodeploy.conf" <<'EOF'
+# Auto-deploy (deploy/autodeploy.sh). No secrets here: the repository is read anonymously.
+AUTODEPLOY=0
+REPO_SLUG=owner/repository
+BRANCH=main
+# Deploy only commits whose GitHub Actions "ci" check passed.
+REQUIRE_CI=1
+CI_WAIT_MINUTES=30
+# Before go-live only (RUNBOOK section 18 row 24): release even with empty legal details.
+ALLOW_MISSING_LEGAL=0
+EOF
+fi
+systemctl enable --quiet --now designtotap-autodeploy.timer
 
 # --- 9. TLS ------------------------------------------------------------------------------------
 log "9/12 TLS ($TLS_MODE)"

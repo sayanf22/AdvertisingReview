@@ -1,0 +1,63 @@
+# CI for every push and pull request. The VPS deploys a commit on main only after this "ci" check
+# succeeded for it (deploy/autodeploy.sh), so a red build never reaches production.
+#
+# Hardening (GitHub "Security hardening for GitHub Actions"):
+# - actions pinned to full commit SHAs (a tag can be moved; a SHA cannot);
+# - the GITHUB_TOKEN is read-only, and checkout does not keep it in .git/config;
+# - no secrets: the build gets only public NEXT_PUBLIC_* values, like deploy/release.sh;
+# - no pull_request_target, so code from forks never runs with this repository's permissions.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1" # same as the VPS (deploy/lib.sh DTT_MIN_NODE)
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund --loglevel=error
+
+      - name: Dependency audit (production, high and critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npx vitest run --project unit
+
+      - name: Build (includes the TypeScript check)
+        env:
+          NODE_ENV: production
+          APP_ENV: production
+          NEXT_PUBLIC_APP_URL: https://desintotap.in
+          # Public by design: the site key is sent to every browser.
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: 0x4AAAAAAHJ26dsRB1etXdMn
+        run: npm run build

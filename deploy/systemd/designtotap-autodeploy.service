@@ -1,0 +1,19 @@
+[Unit]
+Description=Designtotap auto-deploy (newest commit on GitHub main, after CI passed)
+Documentation=file:///srv/designtotap/current/deploy/RUNBOOK.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/designtotap/autodeploy.conf
+
+[Service]
+Type=oneshot
+# Root: a release switches /srv/designtotap/current and restarts the app. Every git, npm and curl
+# call inside runs as the unprivileged designtotap user (run_app in lib.sh).
+ExecStart=/usr/local/lib/designtotap/autodeploy.sh
+StateDirectory=designtotap-autodeploy
+StateDirectoryMode=0755
+TimeoutStartSec=30min
+# A build on a 1 vCPU server must not slow down the live site.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

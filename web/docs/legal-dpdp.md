@@ -7,7 +7,8 @@ Pages: [`/privacy`](../src/app/(site)/privacy/page.tsx) (with the cookie list at
 [`/terms`](../src/app/(site)/terms/page.tsx). Business facts the client hasn't given live in
 [`src/lib/legal.ts`](../src/lib/legal.ts); every one is `null` today and the pages render nothing for it.
 `npm run check:release` (in `web/`) lists the empty required fields and exits 1 until they are filled
-(`deploy/RUNBOOK.md`, section 18, row 24).
+(`deploy/RUNBOOK.md`, section 18, row 24). The paid-service pages (`/pricing`, `/refunds`, `/contact`, `/shipping`)
+and the payment parts of `/terms` and `/privacy` are described in [legal-paid-service.md](legal-paid-service.md).
 
 ## 1. Sources (official only, read 27 December 2026)
 
@@ -92,8 +93,10 @@ open items in section 4).
 
 ## 4. Open client items
 
-1. Fill `src/lib/legal.ts`: business name and type, postal address, grievance officer (name, email, phone), city for
-   the courts; fees only if they should be in the Terms. Then `npm run check:release` must pass.
+1. Fill `src/lib/legal.ts`: business name and type, postal address, grievance officer (name, designation, email,
+   phone), city for the courts, and the paid-service facts (price, billing, GST, payment, refunds, cancellation,
+   delivery) listed in [legal-paid-service.md](legal-paid-service.md) section 4. Then `npm run check:release` must
+   pass.
 2. A lawyer reviews `/terms` and `/privacy`, including whether to add a limitation of liability (left out on purpose:
    no liability text without a lawyer) and the lawful basis for counting page visitors, Gaadi Hatao alert senders and
    the Turnstile check (people who never consented).

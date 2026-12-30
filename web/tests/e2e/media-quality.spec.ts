@@ -118,6 +118,36 @@ test("a full-size phone photo is stored small with no visible loss, as a menu pa
   await context.close();
 });
 
+test("a phone photo over 8 MB is shrunk in the browser below the 2 MB limit and accepted", async ({ browser }) => {
+  test.setTimeout(240_000);
+  // A 12 MP frame of gaussian noise with full chroma: about the worst case a camera hands over. At sigma 60 and
+  // quality 98 it is 28 MB (over the 20 MB pre-check); sigma 20 at quality 92 is about 12.8 MB.
+  let buffer = Buffer.alloc(0);
+  for (const [width, height] of [[4032, 3024], [4800, 3600], [5600, 4200]]) {
+    buffer = await sharp({ create: { width, height, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 20 } } })
+      .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
+      .toBuffer();
+    if (buffer.length > 8 * 1024 * 1024) break;
+  }
+  expect(buffer.length).toBeGreaterThan(8 * 1024 * 1024);
+  expect(buffer.length).toBeLessThan(20 * 1024 * 1024);
+
+  const user = fixture<UserFixture>("page-user", "+919876543212");
+  const { context, page, cspErrors } = await newContext(browser);
+  await onboardMenu(page, user);
+
+  const menu = await upload(page, menuPageInput(page), { name: "IMG_big.jpg", mimeType: "image/jpeg", buffer });
+  console.log(`big photo: input ${buffer.length} bytes, sent ${menu.sentBytes} bytes (${menu.sentType}), stored ${menu.stored.length} bytes`);
+  expect(menu.sentBytes).toBeLessThan(MAX_UPLOAD);
+  expect(menu.sentType).toBe("image/webp");
+  const meta = await sharp(menu.stored).metadata();
+  expect(meta.format).toBe("webp");
+  expect(Math.max(meta.width!, meta.height!)).toBeLessThanOrEqual(1600);
+
+  expect(cspErrors).toEqual([]);
+  await context.close();
+});
+
 test("on a browser that can't encode WebP (Safari, iPhone), photos go up as JPEG and transparent logos as PNG", async ({ browser }) => {
   test.setTimeout(240_000);
   const user = fixture<UserFixture>("page-user", "+919876543211");

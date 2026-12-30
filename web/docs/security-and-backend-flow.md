@@ -198,7 +198,7 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 - **Storage**: table `media` (`id uuid, user_id, kind (logo|bg|gallery|menu_page|dish), bytes, width, height,
   created_at`), files `${MEDIA_DIR}/{id}.webp`. The profile JSON holds `/media/{id}.webp` paths of the user's own
   media only.
-- **Upload**: the browser resizes first (logo 480, gallery 1080, dish 640, menu page 1600, background 1280 px; 8 MB
+- **Upload**: the browser resizes first (logo 480, gallery 1080, dish 640, menu page 1600, background 1280 px; 20 MB
   pre-check), then the server rules of section 5 apply (server caps: menu page 2000, dish 800, logo 512,
   background 1600, gallery 1080 px).
   - Browser (`src/lib/image.ts`): canvas smoothing set to `high`, since the default skips source pixels when a photo
@@ -206,6 +206,8 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
     re-encodes it and its encode is the only lossy step visitors see. Safari, and so every browser on iPhone,
     can't encode WebP and returns a PNG, which for a photo is over 2 MB. There, an image without transparency
     goes as JPEG 0.95 and one with transparent pixels stays PNG. A file over 2 MB at 0.95 is encoded again at 0.82.
+    If a file is still over 2 MB, the browser shrinks it to 80% up to 4 times, then refuses it with the server's
+    "too big" text.
   - Server (`src/server/media/store.ts`): WebP quality 90, smart chroma subsampling, effort 6.
   - Measured on a real 12 MP phone photo of a printed menu (3,707,254 bytes, `tests/fixtures/README.md`), scored
     with SSIMULACRA 2.1 against the same photo resized in the browser without compression. The metric's authors

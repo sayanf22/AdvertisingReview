@@ -27,9 +27,10 @@ export function Hero({ profile, qrValue }: { profile: Profile; qrValue: string }
             NFC & QR business profiles
           </m.p>
 
+          {/* Visible from the first paint (it is the LCP element): only the slide animates, never the opacity. */}
           <m.h1
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 24 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.8, ease, delay: 0.08 }}
             className="mt-6 text-[2.6rem] leading-[1.02] font-extrabold tracking-[-0.035em] sm:text-6xl lg:text-[4.25rem] xl:text-[5rem]"
           >

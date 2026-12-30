@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
 import { pageHealth, type PageIssue } from "@/lib/page-health";
 import { deviceLabel } from "../auth/device";
 import { batchCode } from "../cards/codes";
@@ -89,7 +89,20 @@ export function userDetail(userId: string, now = new Date()): Promise<UserDetail
       })
       .sort((a, b) => (RANK[a.status] ?? 3) - (RANK[b.status] ?? 3) || b.createdAt.getTime() - a.createdAt.getTime());
 
-    const [profile] = await tx.select().from(profiles).where(eq(profiles.userId, user.id));
+    // The published page for its health checks; of the draft only whether there is one.
+    const [profile] = await tx
+      .select({
+        id: profiles.id,
+        slug: profiles.slug,
+        kind: profiles.kind,
+        publishedAt: profiles.publishedAt,
+        publishedVersion: profiles.publishedVersion,
+        draftUpdatedAt: profiles.draftUpdatedAt,
+        published: profiles.published,
+        hasDraft: sql<boolean>`${profiles.draft} is not null`,
+      })
+      .from(profiles)
+      .where(eq(profiles.userId, user.id));
     const cardOn = bound.some((c) => c.status === "active");
     const page = profile
       ? {
@@ -99,7 +112,7 @@ export function userDetail(userId: string, now = new Date()): Promise<UserDetail
           publishedVersion: profile.publishedVersion,
           hasUnpublishedChanges: profile.published
             ? !!profile.draftUpdatedAt && !!profile.publishedAt && profile.draftUpdatedAt > profile.publishedAt
-            : !!profile.draft && !!profile.draftUpdatedAt,
+            : profile.hasDraft && !!profile.draftUpdatedAt,
           live: !!profile.published && user.status === "approved" && cardOn,
           health: profile.published ? pageHealth(profile.published) : [],
         }

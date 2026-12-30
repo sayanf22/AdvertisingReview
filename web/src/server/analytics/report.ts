@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Analytics, RangeDays } from "@/lib/analytics";
-import type { Profile } from "@/lib/types";
+import type { Profile, ProfileLink } from "@/lib/types";
 import { withOwner, withUser, type Tx } from "../db/context";
 import { profiles, users } from "../db/schema";
 import { addDays, ANALYTICS_TIME_ZONE, shopDay } from "./time";
@@ -21,6 +21,8 @@ import { addDays, ANALYTICS_TIME_ZONE, shopDay } from "./time";
  */
 
 type Day = { day: string; qr: number; nfc: number; link: number; visitors: number; clicks: number; alerts: number };
+/** The page fields the report reads (links for the per-link clicks, vehicle messages for the alerts). */
+type PageFields = { kind: Profile["kind"] | null; links: ProfileLink[] | null; messages: string[] | null };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "7 Dec" for 2026-12-07 (the chart labels). */
@@ -62,7 +64,14 @@ export async function buildAnalytics(tx: Tx, userId: string, days: RangeDays, no
   const prevStart = addDays(start, -days);
   const end = startOf(addDays(today, 1));
 
-  const [profile] = await tx.select({ published: profiles.published, draft: profiles.draft }).from(profiles).where(eq(profiles.userId, userId));
+  // Only the page fields the report uses (the published page, or the draft before the first publish).
+  const [profile] = await tx
+    .select({
+      page: sql<PageFields | null>`(select case when p is null then null else jsonb_build_object('kind', p->'kind', 'links', p->'links', 'messages', p->'vehicle'->'messages') end
+        from (select coalesce(${profiles.published}, ${profiles.draft}) as p) x)`,
+    })
+    .from(profiles)
+    .where(eq(profiles.userId, userId));
 
   const perDay = await tx.execute<{ day: string; qr: number; nfc: number; link: number; visitors: number; clicks: number; alerts: number }>(sql`
     with days as (
@@ -132,7 +141,7 @@ export async function buildAnalytics(tx: Tx, userId: string, days: RangeDays, no
       group by 1`),
   ]);
 
-  const page: Profile | null = profile?.published ?? profile?.draft ?? null;
+  const page = profile?.page ?? null;
   const clicksByLink = new Map(byLink.rows.map((r) => [r.link_id, n(r.clicks)]));
   const links = (page?.links ?? [])
     .map((l) => ({ id: l.id, label: l.label || l.kind, kind: l.kind, clicks: clicksByLink.get(l.id) ?? 0 }))
@@ -181,7 +190,7 @@ export async function buildAnalytics(tx: Tx, userId: string, days: RangeDays, no
   };
   if (page?.kind === "vehicle") {
     const byIndex = new Map(byAlert.rows.map((r) => [n(r.message_index), n(r.alerts)]));
-    result.alerts = (page.vehicle?.messages ?? []).map((message, i) => ({ message, count: byIndex.get(i) ?? 0 }));
+    result.alerts = (page.messages ?? []).map((message, i) => ({ message, count: byIndex.get(i) ?? 0 }));
   }
   return result;
 }

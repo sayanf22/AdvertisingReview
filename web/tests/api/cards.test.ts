@@ -1,11 +1,11 @@
-import { eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { formatId } from "@/lib/codes";
 import { stopBoss } from "@/server/boss";
 import { cleanupPrintFiles } from "@/server/cards/batches";
 import { withSystem } from "@/server/db/context";
-import { auditLog, batches, printFiles, scanEvents } from "@/server/db/schema";
+import { auditLog, batches, printFiles, qrCodes, scanEvents } from "@/server/db/schema";
 import { clearScanCheck, scanCheckRequired } from "@/server/scan/unknown-ids";
 import {
   cardRow,
@@ -94,6 +94,14 @@ describe("cards: batches and the print file", () => {
     const list = await session.client.get<{ batches: BatchBody[] }>("/api/owner/batches");
     const listed = list.body.batches.find((b) => b.id === created.id)!;
     expect(listed.preview).toHaveLength(3);
+    // The preview is the batch's first public ids in order.
+    const firstIds = (
+      await withSystem((tx) =>
+        tx.select({ publicId: qrCodes.publicId }).from(qrCodes).where(eq(qrCodes.batchId, created.id)).orderBy(asc(qrCodes.publicId)).limit(8),
+      )
+    ).map((r) => r.publicId);
+    expect(ready.preview).toEqual(firstIds);
+    expect(listed.preview).toEqual(firstIds.slice(0, 3));
 
     // Nothing secret in it: another owner session without a fresh authenticator code can download it.
     const other = await signedInOwner();

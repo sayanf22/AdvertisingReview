@@ -68,11 +68,18 @@ async function countsByBatch(tx: Tx, batchIds: string[]): Promise<Map<string, St
 async function previewIds(tx: Tx, batchIds: string[], perBatch: number): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (batchIds.length === 0) return out;
+  // Per batch, the first ids straight from qr_codes_batch_public_idx (no sort of the whole batch).
+  const ids = sql.join(
+    batchIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
   const rows = await tx.execute<{ batch_id: string; public_id: string }>(sql`
-    select batch_id, public_id from (
-      select batch_id, public_id, row_number() over (partition by batch_id order by public_id) as rn
-      from qr_codes where ${inArray(qrCodes.batchId, batchIds)}
-    ) t where rn <= ${perBatch}`);
+    select b.id as batch_id, x.public_id
+    from unnest(array[${ids}]::uuid[]) as b(id)
+    cross join lateral (
+      select q.public_id from qr_codes q where q.batch_id = b.id order by q.public_id limit ${perBatch}
+    ) x
+    order by b.id, x.public_id`);
   for (const r of rows.rows) out.set(r.batch_id, [...(out.get(r.batch_id) ?? []), r.public_id]);
   return out;
 }

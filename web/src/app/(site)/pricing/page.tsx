@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/site/legal";
 import { PricingContent, pricingIntro } from "@/components/site/legal-paid";
+import { brand } from "@/lib/brand";
 import { LEGAL } from "@/lib/legal";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = pageMetadata({
   title: "Pricing",
-  description: `What a ${brand.name} QR and NFC card and its page cost, what the price includes and how to pay.`,
+  description:
+    LEGAL.pricing.mode === "quote"
+      ? `How ${brand.name} QR and NFC cards and pages are priced: quoted for your requirements before you order.`
+      : `What a ${brand.name} QR and NFC card and its page cost, what the price includes and how to pay.`,
   path: "/pricing",
 });
 

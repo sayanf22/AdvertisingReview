@@ -1,13 +1,11 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import sharp, { type WebpOptions } from "sharp";
-import { config } from "../config";
 import { withUser } from "../db/context";
 import { media } from "../db/schema";
 import { LIMITS } from "../limits";
 import { log } from "../log";
+import { mediaStorage } from "./storage";
 
 /**
  * Image uploads (plan threat 21, sec doc 5 and 6b-1, D18). The browser resizes to WebP first; the server
@@ -19,8 +17,9 @@ import { log } from "../log";
  * - every image is decoded and re-encoded with sharp: EXIF rotation applied, then all metadata dropped
  *   (EXIF, GPS, ICC, XMP), only the first frame, at most 40 megapixels decoded, long side capped per kind,
  *   WebP as set in WEBP below;
- * - stored as ${MEDIA_DIR}/{random uuid}.webp outside the app directory and served from /media/{uuid}.webp
- *   with image/webp and nosniff (src/app/media/[file]/route.ts);
+ * - stored as {random uuid}.webp in the media store (src/server/media/storage.ts: ${MEDIA_DIR} outside the
+ *   app directory, or the private R2 bucket with MEDIA_STORAGE=r2) and always served by the app from
+ *   /media/{uuid}.webp with image/webp and nosniff (src/app/media/[file]/route.ts);
  * - 20 uploads an hour and 50 MB stored per user (src/server/limits.ts).
  */
 
@@ -61,10 +60,9 @@ export function sniff(data: Uint8Array): Format | null {
   return null;
 }
 
-export const mediaDir = () => path.resolve(config().MEDIA_DIR);
-export const mediaFile = (id: string) => {
+export const mediaName = (id: string) => {
   if (!MEDIA_ID.test(id)) throw new Error("media: bad id");
-  return path.join(mediaDir(), `${id}.webp`);
+  return `${id}.webp`;
 };
 export const mediaUrl = (id: string) => `/media/${id}.webp`;
 
@@ -90,7 +88,7 @@ export type UploadResult =
   | { kind: "ok"; id: string; url: string; width: number; height: number; bytes: number; mediaKind: MediaKind }
   | { kind: "refused"; status: 413 | 415 | 429; error: string };
 
-/** Re-encodes, writes the file, then records it (within the user's 50 MB) in one transaction. */
+/** Re-encodes, writes it to the media store, then records it (within the user's 50 MB) in one transaction. */
 export async function storeUpload(userId: string, kind: MediaKind, input: Buffer): Promise<UploadResult> {
   if (input.length > MAX_UPLOAD_BYTES) return { kind: "refused", status: 413, error: TEXT.tooBig };
   if (!sniff(input)) return { kind: "refused", status: 415, error: TEXT.badType };
@@ -103,11 +101,9 @@ export async function storeUpload(userId: string, kind: MediaKind, input: Buffer
   }
 
   const id = randomUUID();
-  const file = mediaFile(id);
-  await mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.tmp-${randomBytes(6).toString("hex")}`;
-  await writeFile(temp, image.data, { flag: "wx", mode: 0o640 });
-  await rename(temp, file);
+  const storage = mediaStorage();
+  const name = mediaName(id);
+  await storage.put(name, image.data);
 
   try {
     const stored = await withUser(userId, async (tx) => {
@@ -122,11 +118,11 @@ export async function storeUpload(userId: string, kind: MediaKind, input: Buffer
       return true;
     });
     if (!stored) {
-      await unlink(file).catch(() => {});
+      await storage.remove(name).catch(() => {});
       return { kind: "refused", status: 429, error: TEXT.quota };
     }
   } catch (error) {
-    await unlink(file).catch(() => {});
+    await storage.remove(name).catch(() => {});
     throw error;
   }
   return { kind: "ok", id, url: mediaUrl(id), width: image.width, height: image.height, bytes: image.data.length, mediaKind: kind };

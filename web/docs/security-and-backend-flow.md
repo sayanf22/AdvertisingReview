@@ -124,8 +124,11 @@ by a database trigger.
 - Text is rendered as text (React escapes it). No HTML from users. The profile JSON is validated with one strict
   zod schema (`src/lib/profile-schema.ts`) on save and on publish, with length caps on every field.
 - Uploads (`POST /api/me/media`): max 2 MB, magic bytes checked (PNG/JPEG/WebP), re-encoded to WebP with sharp
-  (quality 90, see 6b-1; EXIF rotation applied, then all metadata dropped), random uuid names in `MEDIA_DIR` outside the app, served from
-  `/media/{uuid}.webp` with `image/webp`, `nosniff` and a sandbox CSP. 20 uploads an hour, 50 MB per user.
+  (quality 90, see 6b-1; EXIF rotation applied, then all metadata dropped), random uuid names in the media store
+  (`MEDIA_DIR` outside the app by default, or a private Cloudflare R2 bucket with `MEDIA_STORAGE=r2`), always served
+  by the app from `/media/{uuid}.webp` with `image/webp`, `nosniff` and a sandbox CSP, the same headers for both. The
+  R2 keys are server-only environment variables, validated at start (all four or none), never logged and never in
+  an error message. 20 uploads an hour, 50 MB per user.
 - Profile media fields accept only `/media/{uuid}.webp` paths of the user's own uploads (checked on save and publish).
 - Links: only `http`, `https`, `tel` and `mailto`; https buttons go through `/go/{slug}/{linkId}`, which redirects only
   to the link stored in the published page; outbound links get `rel="noopener noreferrer"`.
@@ -196,7 +199,7 @@ A QR Menu page has a `menuMode`, picked during first sign-in and switchable in t
 Both lists are kept when switching, so changing mode never deletes work. As built:
 
 - **Storage**: table `media` (`id uuid, user_id, kind (logo|bg|gallery|menu_page|dish), bytes, width, height,
-  created_at`), files `${MEDIA_DIR}/{id}.webp`. The profile JSON holds `/media/{id}.webp` paths of the user's own
+  created_at`), files `${MEDIA_DIR}/{id}.webp` or, with `MEDIA_STORAGE=r2`, R2 objects `{id}.webp`. The profile JSON holds `/media/{id}.webp` paths of the user's own
   media only.
 - **Upload**: the browser resizes first (logo 480, gallery 1080, dish 640, menu page 1600, background 1280 px; 20 MB
   pre-check), then the server rules of section 5 apply (server caps: menu page 2000, dish 800, logo 512,

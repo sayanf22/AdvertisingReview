@@ -143,6 +143,65 @@ describe("config", () => {
     expect(problems(productionEnv({ PRINT_FILE_KEY: Buffer.alloc(16, 1).toString("base64") }))).toContain("PRINT_FILE_KEY");
   });
 
+  describe("media storage", () => {
+    const R2 = {
+      R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+      R2_ACCESS_KEY_ID: "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6",
+      R2_SECRET_ACCESS_KEY: "0123456789abcdef".repeat(4),
+      R2_BUCKET: "designtotap-media",
+    };
+
+    it("defaults to local with no R2 values", () => {
+      const c = parseConfig(testEnv());
+      expect(c.MEDIA_STORAGE).toBe("local");
+      expect(c.R2_ACCOUNT_ID).toBeUndefined();
+      expect(c.R2_BUCKET).toBeUndefined();
+    });
+
+    it("refuses a partial R2 config and names each missing variable", () => {
+      const msg = problems(testEnv({ R2_BUCKET: R2.R2_BUCKET }));
+      expect(msg).toContain("R2_ACCOUNT_ID: is required when any R2_ variable is set");
+      expect(msg).toContain("R2_ACCESS_KEY_ID: is required when any R2_ variable is set");
+      expect(msg).toContain("R2_SECRET_ACCESS_KEY: is required when any R2_ variable is set");
+      expect(msg).not.toContain("R2_BUCKET:");
+    });
+
+    it("refuses MEDIA_STORAGE=r2 without the R2 values", () => {
+      const msg = problems(testEnv({ MEDIA_STORAGE: "r2" }));
+      for (const name of Object.keys(R2)) expect(msg).toContain(`${name}: is required when MEDIA_STORAGE=r2`);
+    });
+
+    it("accepts all four values while MEDIA_STORAGE is still local", () => {
+      const c = parseConfig(testEnv({ ...R2, MEDIA_STORAGE: "local" }));
+      expect(c.MEDIA_STORAGE).toBe("local");
+      expect(c.R2_BUCKET).toBe(R2.R2_BUCKET);
+    });
+
+    it("accepts R2 in production", () => {
+      const c = parseConfig(productionEnv({ ...R2, MEDIA_STORAGE: "r2" }));
+      expect(c.MEDIA_STORAGE).toBe("r2");
+    });
+
+    it("production refuses the R2_ENDPOINT test override", () => {
+      const msg = problems(productionEnv({ ...R2, MEDIA_STORAGE: "r2", R2_ENDPOINT: "http://127.0.0.1:3199" }));
+      expect(msg).toContain("R2_ENDPOINT: is a test override");
+      expect(problems(testEnv({ ...R2, R2_ENDPOINT: "http://127.0.0.1:3199/bucket" }))).toContain("R2_ENDPOINT: must be an origin");
+    });
+
+    it("production refuses a placeholder secret", () => {
+      const msg = problems(productionEnv({ ...R2, R2_SECRET_ACCESS_KEY: `insecure${"0".repeat(40)}` }));
+      expect(msg).toContain("R2_SECRET_ACCESS_KEY: is the .env.example placeholder");
+    });
+
+    it("refuses malformed values without printing them", () => {
+      expect(problems(testEnv({ ...R2, R2_ACCOUNT_ID: "acct-1" }))).toContain("R2_ACCOUNT_ID: must be the 32-character Cloudflare account ID");
+      const bad = "not a valid secret value!!";
+      const msg = problems(testEnv({ ...R2, R2_SECRET_ACCESS_KEY: bad }));
+      expect(msg).toContain("R2_SECRET_ACCESS_KEY: must be the R2 Secret Access Key");
+      expect(msg).not.toContain(bad);
+    });
+  });
+
   it("the migrator URL is read on its own", () => {
     expect(migratorDatabaseUrl({ MIGRATOR_DATABASE_URL: "postgres://m:p@127.0.0.1:5432/db" })).toContain("postgres://");
     expect(() => migratorDatabaseUrl({})).toThrow("MIGRATOR_DATABASE_URL");

@@ -1,4 +1,3 @@
-import { unlink } from "node:fs/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { audit } from "../audit";
 import { accountCards } from "../cards/account-cards";
@@ -25,7 +24,8 @@ import {
 } from "../db/schema";
 import { sendEmailLater } from "../email/queue";
 import { log } from "../log";
-import { mediaFile } from "../media/store";
+import { mediaStorage } from "../media/storage";
+import { mediaName } from "../media/store";
 import { retireSlug } from "../profiles/slug";
 import { lockUser, type Actor } from "./users";
 
@@ -126,9 +126,9 @@ export async function eraseUser(actor: Actor, userId: string): Promise<EraseResu
 
   if (done.erased) {
     for (const id of done.erased.images) {
-      await unlink(mediaFile(id)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") log.warn("could not delete an erased image", { error });
-      });
+      await mediaStorage()
+        .remove(mediaName(id))
+        .catch((error: unknown) => log.warn("could not delete an erased image", { error }));
     }
     // To the old address, which only the person who asked knows now. No personal data in the email.
     sendEmailLater("account_erased", done.erased.email, {});

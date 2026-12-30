@@ -49,6 +49,26 @@ const schema = z
     EMAIL_CAPTURE_DIR: z.string().min(1).optional(),
     DEEPSEEK_API_KEY: z.string().min(1).optional(),
     MEDIA_DIR: z.string().min(1),
+    /** Where uploaded images live: local = files in MEDIA_DIR; r2 = a private Cloudflare R2 bucket. */
+    MEDIA_STORAGE: z.enum(["local", "r2"]).default("local"),
+    R2_ACCOUNT_ID: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/, "must be the 32-character Cloudflare account ID")
+      .optional(),
+    R2_ACCESS_KEY_ID: z
+      .string()
+      .regex(/^[A-Za-z0-9]{16,128}$/, "must be the R2 Access Key ID")
+      .optional(),
+    R2_SECRET_ACCESS_KEY: z
+      .string()
+      .regex(/^[A-Za-z0-9+/=]{32,128}$/, "must be the R2 Secret Access Key")
+      .optional(),
+    R2_BUCKET: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be an R2 bucket name")
+      .optional(),
+    /** Test override: the S3 stub instead of https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com. */
+    R2_ENDPOINT: httpUrl.optional(),
     TRUST_PROXY: z
       .enum(["0", "1"])
       .default("0")
@@ -75,6 +95,19 @@ const schema = z
       fail("BETTER_AUTH_SECRET", "BETTER_AUTH_SECRET, CARD_PEPPER, APP_SECRET and PRINT_FILE_KEY must all be different");
     }
 
+    // R2: all four values or none (the switch can be prepared while MEDIA_STORAGE is still local).
+    const r2 = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
+    const missing = r2.filter((name) => c[name] === undefined);
+    if (missing.length > 0 && missing.length < r2.length) {
+      for (const name of missing) fail(name, "is required when any R2_ variable is set (set all four or none)");
+    } else if (c.MEDIA_STORAGE === "r2") {
+      for (const name of missing) fail(name, "is required when MEDIA_STORAGE=r2");
+    }
+    if (c.R2_ENDPOINT !== undefined) {
+      const endpoint = new URL(c.R2_ENDPOINT);
+      if (endpoint.pathname !== "/" || endpoint.search || endpoint.hash) fail("R2_ENDPOINT", "must be an origin without path, query or hash");
+    }
+
     if (c.APP_ENV !== "production") return;
 
     // Production: no test seams, no placeholders, no dummy keys (D4).
@@ -87,16 +120,17 @@ const schema = z
     if (DUMMY_TURNSTILE.test(c.NEXT_PUBLIC_TURNSTILE_SITE_KEY)) {
       fail("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "Cloudflare test site keys are refused in production");
     }
-    for (const name of ["TURNSTILE_SITEVERIFY_URL", "HIBP_API_URL", "EMAIL_CAPTURE_DIR"] as const) {
+    for (const name of ["TURNSTILE_SITEVERIFY_URL", "HIBP_API_URL", "EMAIL_CAPTURE_DIR", "R2_ENDPOINT"] as const) {
       if (c[name] !== undefined) fail(name, "is a test override and must not be set in production");
     }
-    const named = {
+    const named: Record<string, string> = {
       BETTER_AUTH_SECRET: c.BETTER_AUTH_SECRET,
       CARD_PEPPER: c.CARD_PEPPER,
       APP_SECRET: c.APP_SECRET,
       PRINT_FILE_KEY: Buffer.from(c.PRINT_FILE_KEY, "base64").toString("latin1"),
       RESEND_WEBHOOK_SECRET: Buffer.from((c.RESEND_WEBHOOK_SECRET ?? "").slice("whsec_".length), "base64").toString("latin1"),
     };
+    if (c.R2_SECRET_ACCESS_KEY !== undefined) named.R2_SECRET_ACCESS_KEY = c.R2_SECRET_ACCESS_KEY;
     for (const [name, value] of Object.entries(named)) {
       if (value.toLowerCase().includes(PLACEHOLDER)) fail(name, "is the .env.example placeholder; generate a real secret");
     }

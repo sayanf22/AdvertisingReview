@@ -13,7 +13,7 @@ export const PASSWORD_MAX = 128;
 /** A small local list; the server also checks Have I Been Pwned (k-anonymity, only a hash prefix leaves the server). */
 const common = [
   "password", "passw0rd", "123456", "12345678", "123456789", "1234567890", "qwerty", "qwertyuiop", "iloveyou",
-  "admin", "welcome", "letmein", "abc123", "111111", "000000", "india", "designtotap", "advertisingreview",
+  "admin", "welcome", "letmein", "abc123", "111111", "000000", "india", "desintotap", "designtotap", "advertisingreview",
 ];
 
 /** Returns a message when the password can't be used, or undefined when it is fine. */

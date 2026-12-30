@@ -24,7 +24,7 @@ export type Plan = {
 };
 
 export type LegalFacts = {
-  /** Legal name of the business that runs Designtotap (the Data Fiduciary and the seller). */
+  /** Legal name of the business that runs Desintotap (the Data Fiduciary and the seller). */
   entityName: string | null;
   /** For example "sole proprietorship" or "private limited company". */
   entityType: string | null;

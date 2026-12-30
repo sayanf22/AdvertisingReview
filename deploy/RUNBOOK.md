@@ -1,4 +1,4 @@
-# Designtotap runbook: Hostinger KVM 2 VPS
+# Desintotap runbook: Hostinger KVM 2 VPS
 
 From a fresh VPS to a live site, then day-to-day operation. Every command is meant to be copied as is; replace
 `deploy` (your admin user name) and the repository URL with yours. You do not need to read the source code.
@@ -184,12 +184,12 @@ tried again every 6 hours). The console Overview shows "Emails are paused" with 
 email about it once sending works again. The worker sends at most 5 emails a second, one at a time, so it stays under
 Resend's 10 requests a second even when it catches up.
 
-The sender is `EMAIL_FROM` in the env file (`Designtotap <no-reply@desintotap.in>`); it must use the verified domain.
+The sender is `EMAIL_FROM` in the env file (`Desintotap <no-reply@desintotap.in>`); it must use the verified domain.
 
 ## 7. Turnstile
 
 1. Cloudflare dashboard → **Turnstile** → **Add widget**.
-2. Name `Designtotap`, hostname `desintotap.in`, widget mode **Managed**, pre-clearance **No**.
+2. Name `Desintotap`, hostname `desintotap.in`, widget mode **Managed**, pre-clearance **No**.
 3. Copy the **site key** and the **secret key**.
 
 Turnstile protects card sign-up, forgot password, owner sign-in, the scan robot check, Gaadi Hatao
@@ -264,8 +264,8 @@ sudo designtotap-owner-create --email you@example.com --name "Your name"
 
 It asks for a password twice (15+ characters; breached passwords are refused) and prints, **once**:
 
-- `otpauth://totp/Designtotap:you@example.com?secret=XXXX...`: in your authenticator app choose *Enter a setup key*,
-  name `Designtotap`, key = the part after `secret=` up to the next `&`, type *time based*. Add the same key to a
+- `otpauth://totp/Desintotap:you@example.com?secret=XXXX...`: in your authenticator app choose *Enter a setup key*,
+  name `Desintotap`, key = the part after `secret=` up to the next `&`, type *time based*. Add the same key to a
   second device (an old phone, your password manager) so losing one phone does not lock you out.
 - 10 `backup:` codes: store them in your password manager.
 

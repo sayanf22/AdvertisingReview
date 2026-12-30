@@ -149,7 +149,7 @@ if [[ ! -e $DTT_ENV_FILE ]]; then
       [CARD_PEPPER]="$(gen_secret)"
       [APP_SECRET]="$(gen_secret)"
       [PRINT_FILE_KEY]="$(gen_secret)"
-      [EMAIL_FROM]="\"Designtotap <no-reply@$DOMAIN>\""
+      [EMAIL_FROM]="\"Desintotap <no-reply@$DOMAIN>\""
     )
     while IFS= read -r line || [[ -n $line ]]; do
       if [[ $line =~ ^([A-Z_][A-Z0-9_]*)= && -n ${fill[${BASH_REMATCH[1]}]:-} ]]; then

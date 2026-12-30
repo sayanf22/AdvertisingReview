@@ -64,7 +64,7 @@ describe("legal pages", () => {
     }
     // Empty legal facts render nothing: no label without its value.
     expect(terms.text).not.toMatch(/courts at\s*(have|\.)/i);
-    expect(privacy.text).not.toContain("Designtotap is run by");
+    expect(privacy.text).not.toContain("Desintotap is run by");
   });
 
   it("/pricing, /refunds and /contact render with the rules the law sets; /shipping is 404 while delivery is off", async () => {

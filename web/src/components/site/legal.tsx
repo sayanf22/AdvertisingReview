@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { brand } from "@/lib/brand";
 import { LEGAL, NOTICE_VERSION, type LegalFacts } from "@/lib/legal";
 
 /**
@@ -69,7 +70,7 @@ export function Operator({ legal = LEGAL }: { legal?: LegalFacts }) {
     <p>
       {entityName && (
         <>
-          Designtotap is run by <strong>{entityName}</strong>
+          {brand.name} is run by <strong>{entityName}</strong>
           {entityType && `, a ${entityType}`}.
         </>
       )}

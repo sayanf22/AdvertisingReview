@@ -22,7 +22,7 @@ describe("email: queued, encrypted, sent by the worker", () => {
     expect(mail.id).toBe(jobId);
     expect(mail.subject).toContain("approved");
     expect(mail.text).toContain(`Sign in and enter this code: ${code}`);
-    expect(mail.from).toContain("Designtotap");
+    expect(mail.from).toContain("Desintotap");
   });
 
   it("job rows hold only the sealed payload and status words", async () => {

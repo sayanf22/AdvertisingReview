@@ -87,7 +87,7 @@ if [[ -z $down_since || $down_since == "-" ]]; then down_since=$(date -u +%Y-%m-
 log "check failed (HTTP $code), $fails in a row"
 
 if ((fails >= 2 && alerted == 0)); then
-  subject="Designtotap is down ($host)"
+  subject="Desintotap is down ($host)"
   text="The uptime check on this server failed $fails times in a row (last answer: HTTP $code).
 First failure: $down_since UTC. Checked: https://$host$path
 

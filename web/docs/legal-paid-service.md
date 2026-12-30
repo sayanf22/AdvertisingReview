@@ -1,6 +1,6 @@
-# Designtotap – legal pages for a paid service
+# Desintotap – legal pages for a paid service
 
-Written 30 December 2026. Designtotap will charge for its cards and the page service. This document lists the
+Written 30 December 2026. Desintotap will charge for its cards and the page service. This document lists the
 sources read, what each legal page covers, and the facts the client still has to give. It is an engineering
 summary, not legal advice. **A lawyer must review every legal page before launch.**
 
@@ -104,7 +104,7 @@ What could not be read:
 | `/contact` (Contact us) | Legal name, type, address, GSTIN, website; customer care; grievance officer with designation; complaint handling; National Consumer Helpline, e-Jagriti, the Data Protection Board | `entityName`, `entityType`, `postalAddress`, `tax.gstin`, `support.*`, `grievanceOfficer.*` | Acknowledge in 48 hours, a copy of the complaint with a reference number, resolved within one month (r. 4(5), r. 7(1)(f)); personal-data answers within 90 days (DPDP Rules r. 14(3)); the helpline numbers and portals; the website |
 | `/shipping` (Shipping and delivery), only when `delivery.offered` is `true` | Delivery areas, charge, dispatch and delivery times, courier; late or damaged cards | `delivery.*` | Money back for a late (unless force majeure) or damaged card |
 | `/terms` (Terms of Use), new sections | What you buy (a printed QR and NFC card and the page service); price and payment; how long the service runs (one-time) or renewal and non-payment (recurring); cancellation and refunds; delivery; liability; disputes and law | `pricing.*`, `payment.*`, `cancellation.subscription`, `delivery.offered`, `liability`, `governingCity` | Prices include all taxes; the refund rule; "Nothing in these terms takes away the rights you have under the Consumer Protection Act, 2019"; laws of India; contact us first; the helpline and the Consumer Commission where you live or work (s. 34(2)(d)) |
-| `/privacy` (Privacy Notice), new parts | "When you buy a card": invoices and payment records; the gateway handles card, UPI and net-banking details, which Designtotap never receives or stores; delivery details. The gateway and the courier as processors; retention of invoices and payment records | `payment.where`, `payment.gateway`, `payment.recordsKept`, `delivery.offered`, `delivery.carrier` | Shown only once `payment.where` is set. Retention says "As long as tax and accounting laws require" until `payment.recordsKept` is set |
+| `/privacy` (Privacy Notice), new parts | "When you buy a card": invoices and payment records; the gateway handles card, UPI and net-banking details, which Desintotap never receives or stores; delivery details. The gateway and the courier as processors; retention of invoices and payment records | `payment.where`, `payment.gateway`, `payment.recordsKept`, `delivery.offered`, `delivery.carrier` | Shown only once `payment.where` is set. Retention says "As long as tax and accounting laws require" until `payment.recordsKept` is set |
 
 The footer of the public site lists Terms of Use, Privacy Notice, Cookies, Pricing, Cancellation and refunds,
 Shipping and delivery (only with delivery) and Contact us. The sign-in and set-up screens list Terms, Privacy,
@@ -195,7 +195,7 @@ Optional
    Razorpay also asks for an About us page and a sample invoice; the home page (`/home`) may serve as About us.
 8. **Privacy and payments.** Whether the gateway is a Data Processor or a separate Data Fiduciary for the payer's
    data; what payment data the business receives once a gateway is used; what an invoice holds; how long delivery
-   details are kept. Today the Privacy Notice names the gateway as a processor and lists what Designtotap never
+   details are kept. Today the Privacy Notice names the gateway as a processor and lists what Desintotap never
    stores.
 9. **GST.** Whether registration is needed (turnover, s. 24 cases, inter-State supplies), and whether to show the
    GSTIN. Ask the accountant.

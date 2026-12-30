@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { FlowShell } from "@/components/flow/flow-shell";
 import { ScanCheck } from "@/components/flow/scan-check";
 import { PageNoLongerActive, PublicProfile } from "@/components/templates/public-profile";
+import { brand } from "@/lib/brand";
 import { visitorPage } from "@/server/next/public-page";
 
 /**
@@ -23,10 +24,10 @@ const NOINDEX = { index: false, follow: false } as const;
 export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
   await connection();
   const page = await visitorPage((await params).slug);
-  if (page.state !== "live") return { title: "Designtotap", robots: NOINDEX };
+  if (page.state !== "live") return { title: brand.name, robots: NOINDEX };
   // Gaadi Hatao pages show the car owner's name and number: kept out of search results.
   const robots = page.profile.kind === "vehicle" ? NOINDEX : undefined;
-  return { title: page.profile.name || "Designtotap", description: page.profile.tagline || undefined, robots };
+  return { title: page.profile.name || brand.name, description: page.profile.tagline || undefined, robots };
 }
 
 export default async function ProfilePage({ params }: PageProps<"/p/[slug]">) {

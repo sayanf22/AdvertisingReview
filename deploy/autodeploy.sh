@@ -96,7 +96,7 @@ if [[ ${REQUIRE_CI:-1} == 1 ]]; then
     failure)
       remember ci-failed
       status "${sha:0:12} not deployed: CI failed"
-      alert "Designtotap: CI failed, ${sha:0:12} not deployed" "ci-$sha" \
+      alert "Desintotap: CI failed, ${sha:0:12} not deployed" "ci-$sha" \
         "GitHub Actions reported the ci check as failed for commit $sha on $branch, so it was not deployed. The site keeps running the previous release. Details: https://github.com/$slug/commit/$sha"
       exit 0
       ;;
@@ -108,7 +108,7 @@ if [[ ${REQUIRE_CI:-1} == 1 ]]; then
       if [[ $fallback != server ]]; then
         remember ci-missing
         status "${sha:0:12} not deployed: no CI result after $ci_wait minutes"
-        alert "Designtotap: no CI result for ${sha:0:12}" "cimissing-$sha" \
+        alert "Desintotap: no CI result for ${sha:0:12}" "cimissing-$sha" \
           "No successful ci check appeared for commit $sha within $ci_wait minutes, so it was not deployed. Check https://github.com/$slug/actions"
         exit 0
       fi
@@ -132,13 +132,13 @@ if ALLOW_MISSING_LEGAL=${ALLOW_MISSING_LEGAL:-0} RUN_CHECKS=$run_checks "$DTT_LI
   status "deployed ${sha:0:12}$( ((run_checks)) && echo " (server checks, no CI)")"
   log "auto-deploy ${sha:0:12} is live"
   if ((run_checks)); then
-    alert "Designtotap: ${sha:0:12} deployed without GitHub CI" "nocideploy-$sha" \
+    alert "Desintotap: ${sha:0:12} deployed without GitHub CI" "nocideploy-$sha" \
       "GitHub Actions did not report a result for commit $sha within $ci_wait minutes. It was released after lint, unit tests and the production build passed on the server. Check why CI is not running: https://github.com/$slug/actions"
   fi
 else
   remember failed
   status "${sha:0:12} release failed; previous release kept"
-  alert "Designtotap: release ${sha:0:12} failed" "release-$sha" \
+  alert "Desintotap: release ${sha:0:12} failed" "release-$sha" \
     "The automatic release of commit $sha failed and the previous release is still running (it rolls back on its own). Last lines of $release_log:
 
 $(tail -n 25 "$release_log")"

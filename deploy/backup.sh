@@ -24,7 +24,7 @@ finish() {
   if [[ -n $work && -d $work ]]; then rm -rf -- "$work"; fi
   rm -f -- "$target.partial"
   if ((rc != 0)); then
-    send_alert "Designtotap backup FAILED (${APP_HOSTNAME:-server})" \
+    send_alert "Desintotap backup FAILED (${APP_HOSTNAME:-server})" \
       "The daily backup failed (exit $rc) on $(hostname) at $(date -u +%Y-%m-%dT%H:%M:%SZ) UTC.
 Check: sudo journalctl -u designtotap-backup -n 100" || true
   fi

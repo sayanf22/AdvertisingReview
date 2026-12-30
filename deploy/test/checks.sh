@@ -206,7 +206,7 @@ kill-restart)
   sent=$((after - before))
   [[ $sent == 1 ]] && pass "exactly one uptime alert sent (3 failed checks, then recovery)" || fail "$sent uptime alerts sent"
   last=$(tail -n 1 "$STUB_OUT")
-  [[ $last == *'"subject":"Designtotap is down (designtotap.test)"'* && $last == *'"auth":"present"'* && $last == *'owner@example.test'* ]] && pass "alert went to ALERT_EMAIL with the API key" || fail "alert content: $last"
+  [[ $last == *'"subject":"Desintotap is down (designtotap.test)"'* && $last == *'"auth":"present"'* && $last == *'owner@example.test'* ]] && pass "alert went to ALERT_EMAIL with the API key" || fail "alert content: $last"
   [[ $(cat /var/lib/designtotap-uptime/state) == "0 0 -" ]] && pass "uptime state reset after recovery" || fail "uptime state not reset"
   systemctl start designtotap-uptime.timer
   done_step

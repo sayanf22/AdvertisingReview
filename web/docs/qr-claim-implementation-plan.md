@@ -1,4 +1,4 @@
-# Designtotap – QR claim, approval and permanent binding
+# Desintotap – QR claim, approval and permanent binding
 
 **Implementation plan · written 11 December 2026 · backend built 22 December 2026 (see section 0)**
 

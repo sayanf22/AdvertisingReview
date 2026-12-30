@@ -1,4 +1,4 @@
-# Designtotap – security and backend flow
+# Desintotap – security and backend flow
 
 The backend is built (22 December 2026): Next.js 16.5 route handlers and server components, PostgreSQL 19 with
 Row-Level Security, a pg-boss worker, Better Auth sessions, all on the client's VPS behind Nginx

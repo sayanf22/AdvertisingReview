@@ -1,4 +1,4 @@
-# Designtotap
+# Desintotap
 
 NFC & QR page platform (QR Menu, Personal, Business, Gaadi Hatao), built by WhyCreatives.
 

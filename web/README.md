@@ -1,4 +1,4 @@
-# Designtotap – web app
+# Desintotap – web app
 
 NFC & QR page platform, built by WhyCreatives. Next.js 16.5 (App Router) with the backend in the same app:
 route handlers and server components on PostgreSQL 19 (Drizzle, Row-Level Security), Better Auth sessions, and a

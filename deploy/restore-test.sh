@@ -29,7 +29,7 @@ finish() {
   if ((created)); then psql_admin -d postgres -c "drop database if exists \"$scratch\" with (force)" >/dev/null || true; fi
   if [[ -n $work && -d $work ]]; then rm -rf -- "$work"; fi
   if ((rc != 0)); then
-    send_alert "Designtotap restore test FAILED (${APP_HOSTNAME:-server})" \
+    send_alert "Desintotap restore test FAILED (${APP_HOSTNAME:-server})" \
       "The monthly restore test failed (exit $rc) on $(hostname) at $(date -u +%Y-%m-%dT%H:%M:%SZ) UTC.
 Backup file: ${file:-none found}
 Check: sudo journalctl -u designtotap-restore-test -n 100" || true

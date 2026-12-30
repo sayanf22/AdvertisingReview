@@ -80,6 +80,8 @@ const schema = z
     // Production: no test seams, no placeholders, no dummy keys (D4).
     if (app.protocol !== "https:") fail("APP_URL", "must use https in production");
     if (c.EMAIL_TRANSPORT !== "resend") fail("EMAIL_TRANSPORT", "must be resend in production");
+    // Off, every visitor would share one rate-limit key (Nginx's address) and the limits would block everyone.
+    if (!c.TRUST_PROXY) fail("TRUST_PROXY", "must be 1 in production (behind Nginx, which sets X-Real-IP)");
     if (!c.RESEND_WEBHOOK_SECRET) fail("RESEND_WEBHOOK_SECRET", "is required in production (bounces and complaints, RUNBOOK step 6)");
     if (DUMMY_TURNSTILE.test(c.TURNSTILE_SECRET)) fail("TURNSTILE_SECRET", "Cloudflare test secrets are refused in production");
     if (DUMMY_TURNSTILE.test(c.NEXT_PUBLIC_TURNSTILE_SITE_KEY)) {

@@ -110,6 +110,11 @@ describe("config", () => {
     expect(problems(productionEnv({ HIBP_API_URL: "http://127.0.0.1:3199/range/" }))).toContain("HIBP_API_URL");
   });
 
+  it("production refuses TRUST_PROXY off or missing (every visitor would share Nginx's address)", () => {
+    expect(problems(productionEnv({ TRUST_PROXY: "0" }))).toContain("TRUST_PROXY: must be 1 in production");
+    expect(problems(productionEnv({ TRUST_PROXY: undefined }))).toContain("TRUST_PROXY: must be 1 in production");
+  });
+
   it("production refuses the .env.example placeholder secrets", () => {
     const example = testEnv();
     const msg = problems(

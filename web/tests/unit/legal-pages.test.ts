@@ -6,6 +6,7 @@ import {
   paymentProcessorRows,
   paymentRetentionRows,
   PricingContent,
+  pricingIntro,
   PrivacyPayments,
   RefundsContent,
   ShippingContent,
@@ -14,7 +15,7 @@ import {
   TermsPurchase,
 } from "@/components/site/legal-paid";
 import type { LegalFacts } from "@/lib/legal";
-import { EMPTY_LEGAL, FILLED_LEGAL } from "./legal-fixtures";
+import { EMPTY_LEGAL, FILLED_LEGAL, QUOTE_LEGAL } from "./legal-fixtures";
 
 /**
  * The paid-service parts of the legal pages, rendered with no facts (as shipped) and with every fact:
@@ -164,5 +165,52 @@ describe("legal pages with every fact", () => {
     const shopOnly: LegalFacts = { ...FILLED_LEGAL, payment: { ...FILLED_LEGAL.payment, where: "shop" } };
     expect(render(PrivacyPayments, shopOnly).text).not.toContain("Example Payments");
     expect(paymentProcessorRows(shopOnly).map((r) => r.label)).toEqual(["Example Couriers"]);
+  });
+});
+
+describe("legal pages with a quoted price", () => {
+  const quoteOnly: LegalFacts = { ...EMPTY_LEGAL, pricing: { ...EMPTY_LEGAL.pricing, mode: "quote" } };
+
+  it.each(PARTS)("%s renders no empty label, number or placeholder with only the quote mode set", (_, part) => {
+    const { text } = render(part, quoteOnly);
+    expect(text).not.toMatch(/\bnull\b|undefined|NaN|TBD|TODO|placeholder|lorem|₹|INR|GSTIN|\[|\{|:\s*\.|:\s*$/i);
+  });
+
+  it("Pricing says the price is quoted for the customer's requirements before the order, and isn't paid in the app", () => {
+    const { html, text } = render(PricingContent, quoteOnly);
+    expect(headings(html)).toEqual(["Prices", "Before you buy"]);
+    for (const fact of [
+      "The price depends on what you need. There is no fixed price list.",
+      "Before you order, we give you a quote with what you get and the total price, with all taxes included. You order only if you agree to it.",
+      "You don't pay in the app or on",
+      "Asking for a quote, questions and complaints: Contact us",
+    ]) {
+      expect(text, fact).toContain(fact);
+    }
+    expect(pricingIntro(quoteOnly)).toMatch(/^How the price of a .+ card and page is set, and where you pay\.$/);
+    expect(pricingIntro(FILLED_LEGAL)).toMatch(/card and page cost, what the price includes and how to pay\.$/);
+  });
+
+  it("Pricing with every fact shows no plan or price, only the facts that still apply", () => {
+    const { text } = render(PricingContent, QUOTE_LEGAL);
+    for (const fact of ["Quoted prices include GST.", "GSTIN: 27ABCDE1234F1Z5", "Delivery costs ₹50 per order", "In the shop, by Cash, UPI.", "Online, through Example Payments Private Limited."]) {
+      expect(text, fact).toContain(fact);
+    }
+    for (const plan of ["Card and page", "₹1,499", "One-time payment", "Each price is the total you pay"]) expect(text, plan).not.toContain(plan);
+    // Plans left in the config are not shown while quoting.
+    expect(render(PricingContent, { ...QUOTE_LEGAL, pricing: { ...QUOTE_LEGAL.pricing, plans: FILLED_LEGAL.pricing.plans } }).text).not.toContain("₹1,499");
+  });
+
+  it("Terms, Refunds and the Privacy Notice speak of the quote, not of plans", () => {
+    const purchase = render(TermsPurchase, quoteOnly).text;
+    expect(purchase).toContain("What you get is set in the quote you agree to before you order.");
+    expect(purchase).toContain("Before you order, we give you a quote with the total price, with all taxes included");
+    expect(purchase).toContain("You don't pay in the app or on");
+    expect(purchase).toContain("isn't what was described or agreed in your quote");
+    expect(purchase).not.toMatch(/each plan|prices on the Pricing page/);
+    expect(headings(render(TermsPurchase, quoteOnly).html)).toEqual(["What you buy", "Price and payment", "Cancellation and refunds"]);
+    expect(render(TermsPurchase, QUOTE_LEGAL).text).not.toContain("₹1,499");
+    expect(render(RefundsContent, quoteOnly).text).toContain("isn't what was described or agreed in your quote");
+    expect(render(PrivacyPayments, QUOTE_LEGAL).text).toContain("for the cards and services you buy");
   });
 });

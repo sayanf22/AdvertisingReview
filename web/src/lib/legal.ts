@@ -7,7 +7,9 @@
  * items: docs/legal-dpdp.md and docs/legal-paid-service.md.
  *
  * Fields that hold text are shown as written, so write them as full sentences or list lines in plain
- * English. Amounts are in `pricing.currency`; day counts are calendar days.
+ * English. Amounts are in `pricing.currency`; day counts are calendar days. With `pricing.mode: "quote"`
+ * no price is shown: the pages say the price is quoted for each customer's requirements before they
+ * order, and that payment isn't made in the app or on the website.
  */
 export type Plan = {
   /** Heading on the Pricing page, for example "Card and page". */
@@ -37,11 +39,18 @@ export type LegalFacts = {
   /** City whose courts hear disputes under the Terms. */
   governingCity: string | null;
   pricing: {
+    /**
+     * How prices are set. "plans": fixed plans with their prices on the Pricing page (needs `currency`,
+     * `plans` and `billing`). "quote": the price depends on each customer's requirements and is quoted
+     * before they order; no price is shown and `currency`, `plans` and `billing` aren't needed (`currency`
+     * only for a cancellation or delivery charge). Payment is never made in the app or on the website.
+     */
+    mode: "plans" | "quote" | null;
     /** ISO 4217 currency code, for example "INR". */
     currency: string | null;
-    /** The plans on sale. Empty until the client sets the price. */
+    /** The plans on sale ("plans" mode only). Empty until the client sets the price. */
     plans: Plan[];
-    /** One payment, or a payment that repeats every `period`. */
+    /** One payment, or a payment that repeats every `period`. Needed in "plans" mode; optional with a quote. */
     billing: "one_time" | "recurring" | null;
     /** Recurring billing only. */
     period: "month" | "year" | null;
@@ -112,7 +121,8 @@ export const LEGAL: LegalFacts = {
   grievanceOfficer: { name: null, designation: null, email: null, phone: null },
   support: { email: null, phone: null, hours: null },
   governingCity: null,
-  pricing: { currency: null, plans: [], billing: null, period: null, serviceTerm: null, onNonPayment: null },
+  // The client, 31 December 2026: the cost "can be as per the requirements and not from the app".
+  pricing: { mode: "quote", currency: null, plans: [], billing: null, period: null, serviceTerm: null, onNonPayment: null },
   tax: { gstRegistered: null, gstin: null },
   payment: { where: null, shopMethods: [], gateway: null, recordsKept: null },
   refunds: { windowDays: null, conditions: [], processingDays: null, method: null },
@@ -125,7 +135,7 @@ export const LEGAL: LegalFacts = {
  * Version of the legal pages (the date they were last changed). Stored on the account with the consent
  * at card sign-up (users.consent_version). Change it whenever the text changes.
  */
-export const NOTICE_VERSION = "2026-12-30";
+export const NOTICE_VERSION = "2026-12-31";
 
 /**
  * Government contacts for consumers, shown on the Contact page and in the Terms. Not client facts.
@@ -171,9 +181,14 @@ export function formatMoney(amount: number, currency: string) {
   }
 }
 
-/** Plans that can be shown: a name, a price and at least one line of what it includes. */
+/** Prices are quoted per customer requirement: no plans or prices on the pages. */
+export const quotedPrice = (legal: LegalFacts = LEGAL) => legal.pricing.mode === "quote";
+
+/** Plans that can be shown ("plans" mode only): a name, a price and at least one line of what it includes. */
 export const shownPlans = (legal: LegalFacts = LEGAL) =>
-  validCurrency(legal.pricing.currency) ? legal.pricing.plans.filter((p) => filled(p.name) && count(p.price) && lines(p.includes)) : [];
+  legal.pricing.mode === "plans" && validCurrency(legal.pricing.currency)
+    ? legal.pricing.plans.filter((p) => filled(p.name) && count(p.price) && lines(p.includes))
+    : [];
 
 export const takesOnline = (legal: LegalFacts = LEGAL) => legal.payment.where === "online" || legal.payment.where === "both";
 export const takesInShop = (legal: LegalFacts = LEGAL) => legal.payment.where === "shop" || legal.payment.where === "both";
@@ -198,9 +213,9 @@ export function legalLinks(legal: LegalFacts = LEGAL): LegalLink[] {
 export type MissingField = { field: string; need: string };
 
 /**
- * The fields the enabled pages still need, with what each is for. Depends on the config itself: a
- * recurring price needs the renewal rules, online payment needs the gateway, delivery needs the
- * delivery terms. Optional fields (customer care hours, GSTIN, courier, liability text) are not listed.
+ * The fields the enabled pages still need, with what each is for. Depends on the config itself: fixed
+ * plans need the currency, the plans and the billing, a quoted price needs none of them, a recurring
+ * price needs the renewal rules, online payment needs the gateway, delivery needs the delivery terms. Optional fields (customer care hours, GSTIN, courier, liability text) are not listed.
  */
 export function missingLegalFields(legal: LegalFacts = LEGAL): MissingField[] {
   const missing: MissingField[] = [];
@@ -220,14 +235,22 @@ export function missingLegalFields(legal: LegalFacts = LEGAL): MissingField[] {
   need(filled(support.phone), "support.phone", "customer care phone (Contact)");
   need(filled(legal.governingCity), "governingCity", "city whose courts hear disputes (Terms)");
 
-  need(validCurrency(pricing.currency), "pricing.currency", "currency code, for example INR (Pricing)");
-  if (pricing.plans.length === 0) need(false, "pricing.plans", "at least one plan with its name, total price and what it includes (Pricing, Terms)");
-  pricing.plans.forEach((p, i) => {
-    need(filled(p.name), `pricing.plans[${i}].name`, "plan name (Pricing)");
-    need(count(p.price), `pricing.plans[${i}].price`, "total price, taxes included (Pricing)");
-    need(lines(p.includes), `pricing.plans[${i}].includes`, "what the price includes, one line each (Pricing)");
-  });
-  need(pricing.billing !== null, "pricing.billing", "one-time or recurring payment (Pricing, Terms)");
+  need(pricing.mode !== null, "pricing.mode", "fixed plans with prices, or a price quoted for each customer's requirements (Pricing, Terms)");
+  if (pricing.mode === "plans") {
+    need(validCurrency(pricing.currency), "pricing.currency", "currency code, for example INR (Pricing)");
+    if (pricing.plans.length === 0) need(false, "pricing.plans", "at least one plan with its name, total price and what it includes (Pricing, Terms)");
+    pricing.plans.forEach((p, i) => {
+      need(filled(p.name), `pricing.plans[${i}].name`, "plan name (Pricing)");
+      need(count(p.price), `pricing.plans[${i}].price`, "total price, taxes included (Pricing)");
+      need(lines(p.includes), `pricing.plans[${i}].includes`, "what the price includes, one line each (Pricing)");
+    });
+    need(pricing.billing !== null, "pricing.billing", "one-time or recurring payment (Pricing, Terms)");
+  }
+  // A quote shows no amount, but a cancellation or delivery charge is an amount and needs its currency.
+  const charged = (n: number | null) => count(n) && n! > 0;
+  if (quotedPrice(legal) && (charged(cancellation.charge) || (deliveryOffered(legal) && charged(delivery.charge)))) {
+    need(validCurrency(pricing.currency), "pricing.currency", "currency code for the cancellation or delivery charge, for example INR (Refunds, Shipping)");
+  }
   if (pricing.billing === "one_time") need(filled(pricing.serviceTerm), "pricing.serviceTerm", "how long one payment keeps the page running (Pricing, Terms)");
   if (pricing.billing === "recurring") {
     need(pricing.period !== null, "pricing.period", "how often the payment repeats, month or year (Pricing, Terms)");

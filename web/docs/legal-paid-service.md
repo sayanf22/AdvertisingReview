@@ -9,8 +9,8 @@ adds the consumer-protection, payment and tax side.
 
 ## 1. How it works
 
-- Every client fact lives in [`src/lib/legal.ts`](../src/lib/legal.ts) (`LEGAL`). Today every field is empty:
-  `null`, or an empty list.
+- Every client fact lives in [`src/lib/legal.ts`](../src/lib/legal.ts) (`LEGAL`). Today every field is empty
+  (`null`, or an empty list) except `pricing.mode`, which is `"quote"` (section 1.1).
 - The pages render a fact only when it is set. An empty fact renders nothing (no label, no placeholder, no number),
   or only the rule the law sets whatever the facts are (for example "we acknowledge a complaint within 48 hours",
   E-Commerce Rules r. 4(5)). No price, day count or charge is ever made up.
@@ -24,7 +24,49 @@ adds the consumer-protection, payment and tax side.
 - The app takes no payments. There is no payment gateway integration; the pages only describe how the client
   takes payment.
 - Changing any legal text means changing `NOTICE_VERSION` in `src/lib/legal.ts` (stored with the consent at card
-  sign-up). It is `2026-12-30` for this change.
+  sign-up). It is `2026-12-31` since the quote mode (section 1.1).
+
+### 1.1 Pricing mode: fixed plans or a quote
+
+`pricing.mode` says how prices are set:
+
+- `"plans"`: fixed plans with their total prices on the Pricing page. Needs `pricing.currency`, `pricing.plans` and
+  `pricing.billing` (and the billing follow-ups in section 4).
+- `"quote"`: the price depends on each customer's requirements and is quoted before they order. No plan or price
+  is shown, even if `pricing.plans` has entries.
+- `null`: not decided. The release check asks for `pricing.mode` only, since the other price fields depend on it.
+
+`LEGAL` is in **quote mode**. The client's answer on 31 December 2026: the cost "is not yet informed us it can be as
+per the requirements and not from the app". So the price is set per customer requirement, and nobody pays in the
+app.
+
+What the pages say in quote mode (no amount, method or day count is added):
+
+| Page | Quote-mode text |
+|---|---|
+| `/pricing` | Intro "How the price of a {brand.name} card and page is set, and where you pay." A *Prices* section: "The price depends on what you need. There is no fixed price list." / "Before you order, we give you a quote with what you get and the total price, with all taxes included. You order only if you agree to it." / "You don't pay in the app or on {brand.domain}." The delivery charge when set. *Tax* says "Quoted prices include GST." when registered. *Before you buy* links Contact us for "Asking for a quote, questions and complaints". |
+| `/terms` | *What you buy* ends "What you get is set in the quote you agree to before you order." instead of pointing at the plans. *Price and payment* says the same as the Pricing page (quote before the order, total with taxes, no payment in the app or on the website), then the ways to pay when set. The refund rule reads "isn't what was described or agreed in your quote". |
+| `/refunds` | The refund rule reads "agreed in your quote". Everything else already speaks of orders and payments, not plans. |
+| `/privacy` | "invoices and payment records for the cards and services you buy" (instead of "plans"), once `payment.where` is set. |
+
+"The total price, with all taxes included" is the rule of E-Commerce Rules r. 7(1)(e) applied to the quote, not a
+client fact. "You don't pay in the app or on the website" is the client's answer, and true of the code: the app has
+no payment integration.
+
+What the release check needs in quote mode, and why:
+
+| Field | In quote mode | Why |
+|---|---|---|
+| `pricing.currency` | Not needed, except when `cancellation.charge` or (with delivery) `delivery.charge` is above 0 | A quote shows no amount. A cancellation or delivery charge is still an amount on the Refunds or Shipping page and can't be written without its currency. A charge of 0 needs no currency. |
+| `pricing.plans` | Not needed, and not shown | There is no price list. |
+| `pricing.billing` | Not needed | One-time or recurring can be part of each quote. If the client sets it anyway, its follow-ups (`serviceTerm`, or `period`, `onNonPayment` and `cancellation.subscription`) are asked and shown as in plans mode. |
+| `pricing.period`, `serviceTerm`, `onNonPayment`, `cancellation.subscription` | Not needed | They only follow from `billing`. |
+| `entityName`, `entityType`, `postalAddress`, `grievanceOfficer.*`, `support.email`, `support.phone`, `governingCity` | Needed | They don't depend on the price: E-Commerce Rules r. 4(2) and r. 4(4), DPDP Rules r. 9, and the Terms' disputes clause. |
+| `tax.gstRegistered` | Needed | The customer must know whether a quoted price includes GST, and the Contact page shows the GSTIN only for a registered business. |
+| `payment.where` (and `shopMethods` or `gateway`) | Needed | "Not from the app" says where payment doesn't happen, not where it does: the shop, a payment link or gateway page outside the website, or both. Payment information is required by r. 7(1)(c), and the Privacy Notice's payment part depends on it. Left `null`: the answer doesn't name the shop. With a quote, `online` means a gateway's own payment page or link, never this website. |
+| `payment.recordsKept` | Needed | Invoices are kept for quoted orders too (Privacy Notice retention). |
+| `refunds.*`, `cancellation.rules`, `cancellation.charge` | Needed | A quoted order can still be cancelled and refunded; r. 7(1)(b) and r. 4(8) and (10) apply whatever the price. |
+| `delivery.offered` (and the delivery terms when `true`) | Needed | Whether cards are delivered doesn't depend on the price. |
 
 Code: [`src/components/site/legal-paid.tsx`](../src/components/site/legal-paid.tsx) (page bodies and the paid
 sections of the Terms and the Privacy Notice), [`src/components/site/legal.tsx`](../src/components/site/legal.tsx)
@@ -57,7 +99,7 @@ What could not be read:
 
 | Page | Covers | Facts it uses (`LEGAL.…`) | Always shown (rule from the law or the product) |
 |---|---|---|---|
-| `/pricing` (Pricing) | Each plan with its total price and what it includes; one-time or recurring; GST; delivery charge; ways to pay; links to Refunds, Shipping, Terms, Contact | `pricing.*`, `tax.*`, `payment.where`, `payment.shopMethods`, `payment.gateway`, `delivery.charge` | "Each price is the total you pay, with all taxes included" (with the prices, r. 7(1)(e)); the links |
+| `/pricing` (Pricing) | Plans mode: each plan with its total price and what it includes; one-time or recurring. Quote mode: the price is quoted for the customer's requirements before the order, and isn't paid in the app or on the website (section 1.1). Both: GST; delivery charge; ways to pay; links to Refunds, Shipping, Terms, Contact | `pricing.*`, `tax.*`, `payment.where`, `payment.shopMethods`, `payment.gateway`, `delivery.charge` | "Each price is the total you pay, with all taxes included" (with the prices, r. 7(1)(e)), or with a quote "the total price, with all taxes included"; the links |
 | `/refunds` (Cancellation and refunds) | How and until when an order can be cancelled and the charge; stopping a renewal; refund window, conditions, how and when refunds are paid; how to ask | `cancellation.*`, `refunds.*`, `pricing.billing` | A cancellation charge only if the business pays the same when it cancels (r. 4(8)); money back for a defective, deficient, not-as-described or late card or service (r. 7(4)); refunds within a reasonable time when no day count is set (r. 4(10)); how to ask, with the card ID |
 | `/contact` (Contact us) | Legal name, type, address, GSTIN, website; customer care; grievance officer with designation; complaint handling; National Consumer Helpline, e-Jagriti, the Data Protection Board | `entityName`, `entityType`, `postalAddress`, `tax.gstin`, `support.*`, `grievanceOfficer.*` | Acknowledge in 48 hours, a copy of the complaint with a reference number, resolved within one month (r. 4(5), r. 7(1)(f)); personal-data answers within 90 days (DPDP Rules r. 14(3)); the helpline numbers and portals; the website |
 | `/shipping` (Shipping and delivery), only when `delivery.offered` is `true` | Delivery areas, charge, dispatch and delivery times, courier; late or damaged cards | `delivery.*` | Money back for a late (unless force majeure) or damaged card |
@@ -68,8 +110,8 @@ The footer of the public site lists Terms of Use, Privacy Notice, Cookies, Prici
 Shipping and delivery (only with delivery) and Contact us. The sign-in and set-up screens list Terms, Privacy,
 Pricing, Refunds, Shipping (only with delivery) and Contact next to the WhyCreatives credit.
 
-Tests: `tests/unit/legal.test.ts` (the release check and its output, links), `tests/unit/legal-pages.test.ts` (every
-page part with no facts and with every fact), `tests/api/legal.test.ts` (the built pages, `/shipping` 404),
+Tests: `tests/unit/legal.test.ts` (the release check and its output in both pricing modes, links),
+`tests/unit/legal-pages.test.ts` (every page part with no facts, with every fact and fixed plans, and with a quote), `tests/api/legal.test.ts` (the built pages, `/shipping` 404),
 `tests/e2e/legal.spec.ts` (footer and sign-in links, no sideways scroll at 390 px with a 20 px root font).
 
 ## 4. Client facts still needed
@@ -88,41 +130,45 @@ Business and contacts
 
 Price and billing
 
-7. `pricing.currency`: for example `INR`.
-8. `pricing.plans`: each plan's name, total price (all taxes included) and what it includes, one line each.
-9. `pricing.billing`: `one_time` or `recurring`.
-10. One-time: `pricing.serviceTerm`, one sentence on how long one payment keeps the page running.
-11. Recurring: `pricing.period` (`month` or `year`), `pricing.onNonPayment` (what happens to the page and the card
+7. `pricing.mode`: `plans` or `quote`. **Set to `quote`** (section 1.1), so items 8 to 12 aren't needed unless the
+   client moves to fixed plans.
+8. Plans mode: `pricing.currency`, for example `INR`. Quote mode: only with a cancellation or delivery charge
+   above 0.
+9. Plans mode: `pricing.plans`, each plan's name, total price (all taxes included) and what it includes, one line
+   each.
+10. Plans mode: `pricing.billing`, `one_time` or `recurring` (optional in quote mode).
+11. One-time: `pricing.serviceTerm`, one sentence on how long one payment keeps the page running.
+12. Recurring: `pricing.period` (`month` or `year`), `pricing.onNonPayment` (what happens to the page and the card
     when a renewal isn't paid) and `cancellation.subscription` (how to stop the renewal).
 
 Tax and payment
 
-12. `tax.gstRegistered`: whether the business is registered for GST. `tax.gstin` is optional and shown when set.
-13. `payment.where`: `shop`, `online` or `both`.
-14. Shop: `payment.shopMethods`, for example Cash and UPI.
-15. Online: `payment.gateway`, the gateway company's name (it becomes a processor in the Privacy Notice).
-16. `payment.recordsKept`: how long invoices and payment records are kept (for a GST-registered business, CGST
+13. `tax.gstRegistered`: whether the business is registered for GST. `tax.gstin` is optional and shown when set.
+14. `payment.where`: `shop`, `online` or `both`.
+15. Shop: `payment.shopMethods`, for example Cash and UPI.
+16. Online: `payment.gateway`, the gateway company's name (it becomes a processor in the Privacy Notice).
+17. `payment.recordsKept`: how long invoices and payment records are kept (for a GST-registered business, CGST
     Act s. 36 sets at least 72 months from the due date of the annual return; ask the accountant).
 
 Cancellation and refunds
 
-17. `refunds.windowDays`: days after payment to ask for a refund.
-18. `refunds.conditions`: when a refund is given, one line each.
-19. `refunds.processingDays`: days to pay an accepted refund.
-20. `refunds.method`: where a refund is paid.
-21. `cancellation.rules`: how and until when an order can be cancelled.
-22. `cancellation.charge`: the cancellation charge, `0` for none (r. 4(8): only if the business pays the same when
+18. `refunds.windowDays`: days after payment to ask for a refund.
+19. `refunds.conditions`: when a refund is given, one line each.
+20. `refunds.processingDays`: days to pay an accepted refund.
+21. `refunds.method`: where a refund is paid.
+22. `cancellation.rules`: how and until when an order can be cancelled.
+23. `cancellation.charge`: the cancellation charge, `0` for none (r. 4(8): only if the business pays the same when
     it cancels).
 
 Delivery
 
-23. `delivery.offered`: whether cards are delivered or only sold in the shop.
-24. With delivery: `delivery.areas`, `delivery.charge` (`0` for free), `delivery.dispatchDays`,
+24. `delivery.offered`: whether cards are delivered or only sold in the shop.
+25. With delivery: `delivery.areas`, `delivery.charge` (`0` for free), `delivery.dispatchDays`,
     `delivery.deliveryDays`. `delivery.carrier` is optional; when set it is named in the Privacy Notice.
 
 Optional
 
-25. `liability`: a limitation of liability written by the lawyer. Without it the Terms only say that nothing in them
+26. `liability`: a limitation of liability written by the lawyer. Without it the Terms only say that nothing in them
     takes away the rights under the Consumer Protection Act, 2019.
 
 ## 5. Open items for the client and the lawyer
@@ -154,3 +200,8 @@ Optional
 9. **GST.** Whether registration is needed (turnover, s. 24 cases, inter-State supplies), and whether to show the
    GSTIN. Ask the accountant.
 10. The open data-protection items in [legal-dpdp.md](legal-dpdp.md) section 4 still apply.
+11. **Quotes.** The pages promise a quote with what the customer gets and the total price, all taxes included,
+    before the order. The client needs a way to give it (for example in writing, so the refund rule "isn't what was
+    agreed in your quote" can be checked later), and must say where customers pay (`payment.where`): the answer
+    "not from the app" rules out the app only. The lawyer should check the quote wording and whether custom orders
+    change the cancellation and refund terms.

@@ -5,6 +5,7 @@ import {
   formatMoney,
   GRIEVANCE,
   LEGAL,
+  quotedPrice,
   shownPlans,
   takesInShop,
   takesOnline,
@@ -51,7 +52,7 @@ function deliveryCharge(legal: LegalFacts) {
 
 /** The refund rule the law sets for a defective, deficient or late card or service (E-Commerce Rules r. 7(4)). */
 function refundRule(legal: LegalFacts) {
-  return `you get your money back if the card or the page service is defective or deficient, or isn't what was described or agreed${
+  return `you get your money back if the card or the page service is defective or deficient, or isn't what was described or agreed${quotedPrice(legal) ? " in your quote" : ""}${
     deliveryOffered(legal) ? ", or if the card is delivered later than the delivery time we gave you (unless the delay was caused by force majeure)" : ""
   }.`;
 }
@@ -69,14 +70,40 @@ function PaymentPoints({ legal }: { legal: LegalFacts }) {
 /* Pricing                                                                                          */
 /* ----------------------------------------------------------------------------------------------- */
 
+/** The Pricing page intro, by pricing mode. */
+export function pricingIntro(legal: LegalFacts = LEGAL) {
+  return quotedPrice(legal)
+    ? `How the price of a ${brand.name} card and page is set, and where you pay.`
+    : `What a ${brand.name} card and page cost, what the price includes and how to pay.`;
+}
+
+/** Quote mode: the price depends on the customer's requirements and is agreed before the order; no payment in the app. */
+function QuoteText() {
+  return (
+    <>
+      <p>The price depends on what you need. There is no fixed price list.</p>
+      <p>Before you order, we give you a quote with what you get and the total price, with all taxes included. You order only if you agree to it.</p>
+      <p>You don&apos;t pay in the app or on {brand.domain}.</p>
+    </>
+  );
+}
+
 export function PricingContent({ legal = LEGAL }: Props) {
   const plans = shownPlans(legal);
   const label = billingLabel(legal);
   const delivery = deliveryCharge(legal);
   const { pricing, tax } = legal;
+  const quote = quotedPrice(legal);
 
   return (
     <>
+      {quote && (
+        <LegalSection id="prices" title="Prices">
+          <QuoteText />
+          {delivery && <p>{delivery}</p>}
+        </LegalSection>
+      )}
+
       {plans.length > 0 && (
         <LegalSection id="prices" title="Prices">
           <ul className="grid gap-4 sm:grid-cols-2">
@@ -100,7 +127,7 @@ export function PricingContent({ legal = LEGAL }: Props) {
 
       {tax.gstRegistered !== null && (
         <LegalSection title="Tax">
-          <p>{tax.gstRegistered ? "The prices include GST." : "We aren't registered for GST, so we don't charge GST."}</p>
+          <p>{tax.gstRegistered ? (quote ? "Quoted prices include GST." : "The prices include GST.") : "We aren't registered for GST, so we don't charge GST."}</p>
           {tax.gstRegistered && tax.gstin && <p>GSTIN: {tax.gstin}</p>}
         </LegalSection>
       )}
@@ -150,7 +177,7 @@ export function PricingContent({ legal = LEGAL }: Props) {
               The rules for using {brand.name}: <TextLink href="/terms">Terms of Use</TextLink>.
             </>,
             <>
-              Questions and complaints: <TextLink href="/contact">Contact us</TextLink>.
+              {quote ? "Asking for a quote, questions and complaints" : "Questions and complaints"}: <TextLink href="/contact">Contact us</TextLink>.
             </>,
           ]}
         />
@@ -350,20 +377,37 @@ export function ContactContent({ legal = LEGAL }: Props) {
 export function TermsPurchase({ legal = LEGAL }: Props) {
   const plans = shownPlans(legal);
   const label = billingLabel(legal);
+  const quote = quotedPrice(legal);
   const { pricing, cancellation } = legal;
   return (
     <>
       <LegalSection id="purchase" title="What you buy">
         <p>
           You buy a printed {brand.name} card with a QR code and an NFC chip, and the page service the card opens: a page on {brand.domain} that you build and change
-          yourself, and that every scan or tap of the card opens while your account is active. What each plan includes is on the{" "}
-          <TextLink href="/pricing">Pricing</TextLink> page.
+          yourself, and that every scan or tap of the card opens while your account is active.{" "}
+          {quote ? (
+            <>What you get is set in the quote you agree to before you order.</>
+          ) : (
+            <>
+              What each plan includes is on the <TextLink href="/pricing">Pricing</TextLink> page.
+            </>
+          )}
         </p>
       </LegalSection>
 
       <LegalSection id="price" title="Price and payment">
         {plans.length > 0 && <Points items={plans.map((p) => `${p.name}: ${formatMoney(p.price, pricing.currency!)}${label ? ` (${label.toLowerCase()})` : ""}.`)} />}
-        <p>The prices on the Pricing page are the total you pay, with all taxes included.</p>
+        {quote ? (
+          <>
+            <p>
+              The price depends on what you need. Before you order, we give you a quote with the total price, with all taxes included, and you order only if you agree
+              to it (see <TextLink href="/pricing">Pricing</TextLink>).
+            </p>
+            <p>You don&apos;t pay in the app or on {brand.domain}.</p>
+          </>
+        ) : (
+          <p>The prices on the Pricing page are the total you pay, with all taxes included.</p>
+        )}
         {legal.payment.where && (
           <>
             <p>You can pay:</p>
@@ -441,7 +485,7 @@ export function PrivacyPayments({ legal = LEGAL }: Props) {
   const { carrier } = legal.delivery;
   return (
     <LegalSection id="payments" title="When you buy a card">
-      <p>We keep invoices and payment records for the cards and plans you buy, as tax and accounting laws require.</p>
+      <p>We keep invoices and payment records for the cards and {quotedPrice(legal) ? "services" : "plans"} you buy, as tax and accounting laws require.</p>
       {takesOnline(legal) && (
         <p>
           Online payments are handled by {gateway ? <strong>{gateway}</strong> : "the payment gateway"} on its own payment page. Your card number, its expiry date and CVV,

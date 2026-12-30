@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatMoney, LEGAL, legalLinks, missingLegalFields, NOTICE_VERSION, validCurrency, type LegalFacts } from "@/lib/legal";
-import { EMPTY_LEGAL, FILLED_LEGAL } from "./legal-fixtures";
+import { EMPTY_LEGAL, FILLED_LEGAL, QUOTE_LEGAL } from "./legal-fixtures";
 
 /** The release check (npm run check:release) lists the client's legal facts that the enabled pages still need. */
 describe("legal facts", () => {
@@ -21,9 +21,7 @@ describe("legal facts", () => {
       "support.email",
       "support.phone",
       "governingCity",
-      "pricing.currency",
-      "pricing.plans",
-      "pricing.billing",
+      "pricing.mode",
       "tax.gstRegistered",
       "payment.where",
       "payment.recordsKept",
@@ -52,6 +50,30 @@ describe("legal facts", () => {
       }),
     ).toEqual([]);
     expect(fields({ ...FILLED_LEGAL, grievanceOfficer: { ...FILLED_LEGAL.grievanceOfficer, email: null } })).toEqual(["grievanceOfficer.email"]);
+  });
+
+  it("asks for the currency, plans and billing with fixed plans, and for none of them with a quoted price", () => {
+    const plansMode: LegalFacts = { ...EMPTY_LEGAL, pricing: { ...EMPTY_LEGAL.pricing, mode: "plans" } };
+    const pricingFields = (legal: LegalFacts) => fields(legal).filter((f) => f.startsWith("pricing."));
+    expect(pricingFields(plansMode)).toEqual(["pricing.currency", "pricing.plans", "pricing.billing"]);
+    const quoteMode: LegalFacts = { ...EMPTY_LEGAL, pricing: { ...EMPTY_LEGAL.pricing, mode: "quote" } };
+    expect(pricingFields(quoteMode)).toEqual([]);
+    // Every other field is still needed with a quote.
+    expect(fields(quoteMode)).toEqual(fields(EMPTY_LEGAL).filter((f) => f !== "pricing.mode"));
+    expect(missingLegalFields(QUOTE_LEGAL)).toEqual([]);
+    // A quote shows no amount, but a cancellation or delivery charge needs its currency; a free one doesn't.
+    const noCurrency: LegalFacts = { ...QUOTE_LEGAL, pricing: { ...QUOTE_LEGAL.pricing, currency: null } };
+    expect(fields(noCurrency)).toEqual(["pricing.currency"]);
+    expect(fields({ ...noCurrency, delivery: { ...noCurrency.delivery, charge: 0 } })).toEqual([]);
+    expect(fields({ ...noCurrency, delivery: { ...noCurrency.delivery, charge: 0 }, cancellation: { ...noCurrency.cancellation, charge: 100 } })).toEqual(["pricing.currency"]);
+    // Plans set while quoting are ignored; billing, if the client sets it, still brings its own facts.
+    expect(fields({ ...QUOTE_LEGAL, pricing: { ...QUOTE_LEGAL.pricing, plans: [{ name: "", price: -1, includes: [] }] } })).toEqual([]);
+    expect(fields({ ...QUOTE_LEGAL, pricing: { ...QUOTE_LEGAL.pricing, billing: "one_time" } })).toEqual(["pricing.serviceTerm"]);
+  });
+
+  it("ships in quote mode: the release check asks for no price, plan or billing", () => {
+    expect(LEGAL.pricing.mode).toBe("quote");
+    expect(missingLegalFields().map((m) => m.field).filter((f) => f.startsWith("pricing."))).toEqual([]);
   });
 
   it("asks for the facts each choice brings with it", () => {

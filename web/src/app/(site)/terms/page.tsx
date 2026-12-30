@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Contact, hasContact, LegalPage, LegalSection, Operator, Points, TextLink } from "@/components/site/legal";
+import { TermsDisputes, TermsLiability, TermsPurchase } from "@/components/site/legal-paid";
 import { brand } from "@/lib/brand";
 import { LEGAL } from "@/lib/legal";
 
@@ -7,8 +8,9 @@ export const metadata: Metadata = { title: "Terms of Use" };
 
 /**
  * Terms of Use. Describes how the product works today (card set-up, owner approval, permanent binding,
- * switching cards off, deletion). Business facts come from src/lib/legal.ts: the fees section and the
- * courts line render only when set. Sources and open items: docs/legal-dpdp.md.
+ * switching cards off, deletion) and the paid service (what is bought, price, payment, renewal,
+ * refunds, delivery, liability, disputes). Business facts come from src/lib/legal.ts and render only
+ * when set. Sources and open items: docs/legal-dpdp.md and docs/legal-paid-service.md.
  */
 export default function TermsPage() {
   return (
@@ -35,6 +37,8 @@ export default function TermsPage() {
           ]}
         />
       </LegalSection>
+
+      <TermsPurchase legal={LEGAL} />
 
       <LegalSection title="Your card">
         <Points
@@ -71,6 +75,7 @@ export default function TermsPage() {
         <p>
           The owner may switch off a card, or deactivate an account, if these terms are broken, if the account or card is a security risk, or when the law requires it.
           While an account is deactivated, its page doesn&apos;t open and you can&apos;t sign in.
+          {LEGAL.pricing.billing === "recurring" && " What happens when a renewal isn't paid is under Renewal and non-payment above."}
         </p>
       </LegalSection>
 
@@ -81,12 +86,6 @@ export default function TermsPage() {
         </p>
       </LegalSection>
 
-      {LEGAL.fees && (
-        <LegalSection title="Fees">
-          <p>{LEGAL.fees}</p>
-        </LegalSection>
-      )}
-
       <LegalSection title="The service">
         <p>
           We work to keep cards and pages opening at all times, but we can&apos;t promise the service will never be interrupted. We may change or improve features. When
@@ -94,12 +93,9 @@ export default function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="Law">
-        <p>
-          These terms are governed by the laws of India.
-          {LEGAL.governingCity && ` The courts at ${LEGAL.governingCity} have jurisdiction.`}
-        </p>
-      </LegalSection>
+      <TermsLiability legal={LEGAL} />
+
+      <TermsDisputes legal={LEGAL} />
 
       {hasContact() && (
         <LegalSection title="Contact">

@@ -1,17 +1,20 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/ui/logo";
+import { legalLinks } from "@/lib/legal";
 
-/** "Terms · Privacy" for the credit lines of the sign-in and set-up screens. */
+/** "Terms · Privacy · Pricing · Refunds · Contact" for the credit lines of the sign-in and set-up screens. */
 export function LegalLinks() {
   return (
     <>
-      <Link href="/terms" className="font-semibold text-ink hover:underline">
-        Terms
-      </Link>
-      {" · "}
-      <Link href="/privacy" className="font-semibold text-ink hover:underline">
-        Privacy
-      </Link>
+      {legalLinks().map(({ href, short }, i) => (
+        <Fragment key={href}>
+          {i > 0 && " · "}
+          <Link href={href} className="font-semibold text-ink hover:underline">
+            {short}
+          </Link>
+        </Fragment>
+      ))}
     </>
   );
 }

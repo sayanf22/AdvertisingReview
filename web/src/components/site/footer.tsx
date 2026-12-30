@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/ui/logo";
 import { brand } from "@/lib/brand";
+import { legalLinks } from "@/lib/legal";
 
 const groups = [
   {
@@ -20,11 +21,8 @@ const groups = [
   },
   {
     title: "Legal",
-    links: [
-      { href: "/terms", label: "Terms of Use" },
-      { href: "/privacy", label: "Privacy Notice" },
-      { href: "/privacy#cookies", label: "Cookies" },
-    ],
+    // Terms, Privacy (and its cookie list), then the paid-service pages; Shipping only when cards are delivered.
+    links: legalLinks().flatMap(({ href, label }) => (href === "/privacy" ? [{ href, label }, { href: "/privacy#cookies", label: "Cookies" }] : [{ href, label }])),
   },
 ];
 

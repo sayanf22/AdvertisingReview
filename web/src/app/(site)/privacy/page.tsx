@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Contact, hasContact, LegalPage, LegalSection, Operator, Points, Rows, TextLink } from "@/components/site/legal";
+import { paymentProcessorRows, paymentRetentionRows, PrivacyPayments } from "@/components/site/legal-paid";
 import { brand } from "@/lib/brand";
+import { LEGAL } from "@/lib/legal";
 import { RAW_EVENT_DAYS, SALT_KEEP_DAYS } from "@/server/analytics/jobs";
 import { LIMITS } from "@/server/limits";
 
@@ -14,7 +16,8 @@ const days = (seconds: number) => `${Math.round(seconds / DAY)} days`;
  * statement describes what the code does today: the numbers come from src/server/limits.ts and
  * src/server/analytics/jobs.ts, the backup times from deploy/backup.sh and deploy/RUNBOOK.md step 13,
  * the cookies from src/server/auth/*, src/server/scan/* and Better Auth's own cookies. Business facts
- * (who runs the service, the grievance contact) come from src/lib/legal.ts and render only when set.
+ * (who runs the service, the grievance contact, payments, the gateway and the courier) come from
+ * src/lib/legal.ts and render only when set. The app takes no payments itself.
  */
 export default function PrivacyPage() {
   const contact = hasContact();
@@ -64,6 +67,8 @@ export default function PrivacyPage() {
           only a keyed hash of it. When you enter it, the card is linked to your account for good.
         </p>
       </LegalSection>
+
+      <PrivacyPayments legal={LEGAL} />
 
       <LegalSection title="Your page">
         <p>
@@ -125,6 +130,7 @@ export default function PrivacyPage() {
             },
             { label: "Cloudflare R2", text: "Stores an encrypted copy of our nightly backups, away from our server." },
             { label: "DeepSeek", text: "Writes suggested page texts, only when a shop uses AI pre-fill (see Your page)." },
+            ...paymentProcessorRows(LEGAL),
           ]}
         />
         <p>Some of these companies may store or process data outside India.</p>
@@ -140,6 +146,7 @@ export default function PrivacyPage() {
             { label: "Visitor-hash keys", text: `${SALT_KEEP_DAYS} days.` },
             { label: "Unused uploaded photos", text: "24 hours." },
             { label: "Emails waiting to be sent", text: "Encrypted in our queue; removed an hour after sending." },
+            ...paymentRetentionRows(LEGAL),
             { label: "Security log", text: "Kept, also after an account is erased." },
             { label: "Address of an erased page", text: "Only a scrambled fingerprint of it, kept so the address never opens another shop's page." },
             {

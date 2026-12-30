@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { LEGAL, NOTICE_VERSION } from "@/lib/legal";
+import { LEGAL, NOTICE_VERSION, type LegalFacts } from "@/lib/legal";
 
 /**
- * Shared parts of the Terms of Use and the Privacy Notice (server components). Business facts come from
- * src/lib/legal.ts; a field that is null renders nothing at all (no label, no placeholder).
+ * Shared parts of the legal pages (server components). Business facts come from src/lib/legal.ts; a
+ * field that is empty renders nothing at all (no label, no placeholder). Every part takes the facts as a
+ * prop (the shipped LEGAL by default), so tests can render it with other facts.
  */
 
 /** "27 December 2026" for the notice version. */
@@ -60,9 +61,9 @@ export function Rows({ rows }: { rows: { label: React.ReactNode; text: React.Rea
   );
 }
 
-/** Who runs the service, from LEGAL. Nothing when no fact is set. */
-export function Operator() {
-  const { entityName, entityType, postalAddress } = LEGAL;
+/** Who runs the service. Nothing when no fact is set. */
+export function Operator({ legal = LEGAL }: { legal?: LegalFacts }) {
+  const { entityName, entityType, postalAddress } = legal;
   if (!entityName && !postalAddress) return null;
   return (
     <p>
@@ -77,40 +78,54 @@ export function Operator() {
   );
 }
 
-/** The grievance contact from LEGAL: only the fields that are set. True when at least one is. */
-export const hasContact = () => !!(LEGAL.grievanceOfficer.name || LEGAL.grievanceOfficer.email || LEGAL.grievanceOfficer.phone);
+/** The grievance officer: true when at least one way to reach them is set. */
+export const hasContact = (legal: LegalFacts = LEGAL) => !!(legal.grievanceOfficer.name || legal.grievanceOfficer.email || legal.grievanceOfficer.phone);
 
-export function Contact() {
-  const g = LEGAL.grievanceOfficer;
-  type Row = { label: string; text: React.ReactNode };
-  const rows = ([
+const linkClass = "font-semibold text-ink underline underline-offset-2";
+
+export const MailLink = ({ email }: { email: string }) => (
+  <a href={`mailto:${email}`} className={linkClass}>
+    {email}
+  </a>
+);
+
+export const PhoneLink = ({ phone }: { phone: string }) => (
+  <a href={`tel:${phone.replace(/[^+\d]/g, "")}`} className={linkClass}>
+    {phone}
+  </a>
+);
+
+type Row = { label: string; text: React.ReactNode };
+/** Rows with an empty value dropped. */
+export const presentRows = (rows: (Row | null | false | "" | undefined)[]) => rows.filter((r): r is Row => !!r);
+
+/** The grievance officer from the facts: only the fields that are set. */
+export function Contact({ legal = LEGAL }: { legal?: LegalFacts }) {
+  const g = legal.grievanceOfficer;
+  const rows = presentRows([
     g.name && { label: "Name", text: g.name },
-    g.email && {
-      label: "Email",
-      text: (
-        <a href={`mailto:${g.email}`} className="font-semibold text-ink underline underline-offset-2">
-          {g.email}
-        </a>
-      ),
-    },
-    g.phone && {
-      label: "Phone",
-      text: (
-        <a href={`tel:${g.phone.replace(/[^+\d]/g, "")}`} className="font-semibold text-ink underline underline-offset-2">
-          {g.phone}
-        </a>
-      ),
-    },
-    LEGAL.postalAddress && { label: "Post", text: LEGAL.postalAddress },
-  ] as (Row | null | "")[]).filter((r): r is Row => !!r);
+    g.designation && { label: "Designation", text: g.designation },
+    g.email && { label: "Email", text: <MailLink email={g.email} /> },
+    g.phone && { label: "Phone", text: <PhoneLink phone={g.phone} /> },
+    legal.postalAddress && { label: "Post", text: legal.postalAddress },
+  ]);
   if (rows.length === 0) return null;
   return <Rows rows={rows} />;
 }
 
 export function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="font-semibold text-ink underline underline-offset-2">
+    <Link href={href} className={linkClass}>
       {children}
     </Link>
+  );
+}
+
+/** A link to another site (government pages), in a new tab. */
+export function OutLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
+      {children}
+    </a>
   );
 }

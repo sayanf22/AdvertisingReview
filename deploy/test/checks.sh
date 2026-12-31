@@ -115,6 +115,11 @@ listen)
   [[ -n $next ]] && ! grep -vqE '127\.0\.0\.1:3000 ' <<<"$next" && pass "Next.js listens on 127.0.0.1:3000 only" || fail "Next.js listener: $next"
   [[ -n $pg ]] && ! grep -vqE '(127\.0\.0\.1|\[::1\]):5432 ' <<<"$pg" && pass "PostgreSQL listens on localhost only" || fail "PostgreSQL listener: $pg"
   grep -qE '0\.0\.0\.0:443 ' <<<"$sockets" && pass "Nginx listens on 443" || fail "Nginx is not on 443"
+  # deploy/postgres/designtotap-tuning.conf is in effect.
+  for kv in shared_buffers=1GB jit=off max_connections=50 random_page_cost=1.1 max_parallel_workers_per_gather=0; do
+    v=$(runuser -u postgres -- psql -XAtq -c "show ${kv%%=*}" 2>/dev/null || true)
+    [[ $v == "${kv#*=}" ]] && pass "PostgreSQL ${kv%%=*} = $v" || fail "PostgreSQL ${kv%%=*} is '$v', expected ${kv#*=}"
+  done
   for f in "$DTT_ENV_FILE" "$DTT_MIGRATE_ENV_FILE" "$DTT_BACKUP_KEY"; do
     mode=$(stat -c '%a %U' "$f")
     [[ $mode == "600 root" ]] && pass "$f is $mode" || fail "$f is $mode"

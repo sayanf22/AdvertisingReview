@@ -106,6 +106,8 @@ password_encryption = 'scram-sha-256'
 log_min_error_statement = panic
 log_connections = off
 EOF
+# Memory, planner and WAL settings for the 1 vCPU / 4 GB server (RUNBOOK "PostgreSQL settings").
+install -m 644 -o postgres -g postgres "$SRC/postgres/designtotap-tuning.conf" "$pgconf/designtotap-tuning.conf"
 systemctl enable --quiet postgresql
 systemctl restart postgresql
 for _ in $(seq 1 30); do runuser -u postgres -- pg_isready -q && break; sleep 1; done

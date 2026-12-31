@@ -534,6 +534,37 @@ details are filled in (section 18 row 24).
 | **60 days before the domain expires** | make sure auto-renew is on and the card on file is valid (a lapsed domain breaks every printed QR). Put a calendar reminder now. |
 | when Resend warns about limits | upgrade the plan (section 6) |
 
+### PostgreSQL settings
+
+`deploy/postgres/designtotap-tuning.conf` sizes PostgreSQL for this VPS (1 vCPU, 4 GB RAM, 2 GB swap, NVMe);
+the reason for each value is in the file. `setup-server.sh` installs it in `/etc/postgresql/19/main/conf.d/`.
+
+| Setting | Value | Stock |
+|---|---|---|
+| `shared_buffers` | 1GB (a quarter of the RAM) | 128MB |
+| `effective_cache_size` | 2560MB | 4GB |
+| `work_mem` / `maintenance_work_mem` | 16MB / 256MB | 4MB / 64MB |
+| `random_page_cost` / `effective_io_concurrency` | 1.1 / 200 (NVMe) | 4 / 16 |
+| `max_connections` | 50 (the app's pools need under 40) | 100 |
+| `max_parallel_workers_per_gather` / `jit` | 0 / off (one vCPU, short queries) | 2 / on |
+| `wal_compression`, `checkpoint_timeout`, `max_wal_size` | lz4, 15min, 2GB | off, 5min, 1GB |
+| `idle_in_transaction_session_timeout` | 60s | off |
+
+On a server set up before this file existed, install it at a quiet hour (PostgreSQL restarts for a few
+seconds, so the site answers errors for that time), as your sudo user:
+
+```bash
+sudo install -m 644 -o postgres -g postgres /srv/designtotap/current/deploy/postgres/designtotap-tuning.conf /etc/postgresql/19/main/conf.d/
+sudo -u postgres /usr/lib/postgresql/19/bin/postgres -C shared_buffers -D /var/lib/postgresql/19/main -c config_file=/etc/postgresql/19/main/postgresql.conf   # prints 1GB, or the error
+sudo systemctl restart postgresql && sudo systemctl restart designtotap-worker designtotap-web
+sudo -u postgres psql -XAtc 'show shared_buffers'
+```
+
+If the second line prints an error, delete the file again before restarting. To go back to the stock values:
+`sudo rm /etc/postgresql/19/main/conf.d/designtotap-tuning.conf`, then the restart line. If the server is
+moved to a plan with more RAM, raise `shared_buffers` (a quarter of the RAM) and `effective_cache_size`
+(about two thirds).
+
 ## 17. Incidents
 
 **Suspicious account or card** (plan section 14):

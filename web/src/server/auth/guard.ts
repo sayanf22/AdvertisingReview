@@ -3,29 +3,33 @@ import { clientIp } from "../http/ip";
 import { assertSameOrigin } from "../http/origin";
 import { readJson } from "../http/request";
 import { fail, route } from "../http/response";
-import { requireOwner, requireUser, type AppSession } from "./session";
+import { consoleRoleOf, type ConsoleRole } from "./console-roles";
+import { requireConsole, requireSuperadmin, requireUser, type AppSession } from "./session";
 import { requireStepUp } from "./step-up";
 
 /**
- * Wrapper for owner-console route handlers (plan section 7, D21):
+ * Wrapper for owner-console route handlers (plan section 7, D21, console accounts D4):
  *
- * 1. the session must be an owner's: everyone else gets 404, so the console can't even be confirmed
- *    to exist;
+ * 1. the session must be a console account's (superadmin or admin): everyone else gets 404, so the
+ *    console can't even be confirmed to exist;
  * 2. state-changing methods must come from our own origin (403);
- * 3. sensitive actions need a fresh authenticator code (403 {code: "step_up_required"}).
+ * 3. superadmin-only actions refuse an admin (403 {code: "superadmin_required"});
+ * 4. sensitive actions need a fresh password check (403 {code: "step_up_required"}).
  *
- * Every check runs on the server for every request; the proxy only redirects.
+ * Every check runs on the server for every request; the proxy only redirects. The role comes from
+ * the session, never from the request.
  */
 
-export type OwnerContext = { session: AppSession; ip: string };
-type Options = { stepUp?: boolean };
+export type OwnerContext = { session: AppSession; ip: string; role: ConsoleRole };
+type Options = { stepUp?: boolean; superadmin?: boolean };
 
 export function ownerRoute<C = unknown>(options: Options, handler: (req: Request, ctx: C, owner: OwnerContext) => Promise<Response>) {
   return route<C>(async (req, ctx) => {
-    const session = await requireOwner(req.headers);
+    const session = await requireConsole(req.headers);
     assertSameOrigin(req);
+    if (options.superadmin) requireSuperadmin(session);
     if (options.stepUp) await requireStepUp(session);
-    return handler(req, ctx, { session, ip: clientIp(req) });
+    return handler(req, ctx, { session, ip: clientIp(req), role: consoleRoleOf(session.user.role)! });
   });
 }
 

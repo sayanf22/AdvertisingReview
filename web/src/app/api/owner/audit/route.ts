@@ -5,7 +5,7 @@ import { auditEntries } from "@/server/owner/overview";
 import { readQuery } from "@/server/owner/respond";
 
 /**
- * GET /api/owner/audit?limit=&before= (read-only, newest first; `before` = an entry id for the next page)
+ * GET /api/owner/audit?limit=&before= (superadmin only, read-only, newest first; `before` = an entry id for the next page)
  * → {entries: [{id, at, action, target, meta, actor: {id, email, role} | null}]}
  */
 
@@ -14,4 +14,4 @@ const query = z.strictObject({
   before: z.coerce.number().int().min(1).optional(),
 });
 
-export const GET = ownerRoute({}, async (req) => json(await auditEntries(readQuery(req, query))));
+export const GET = ownerRoute({ superadmin: true }, async (req) => json(await auditEntries(readQuery(req, query))));

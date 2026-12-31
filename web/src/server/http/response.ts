@@ -31,7 +31,7 @@ export function badRequest(message: string = GENERIC_BAD_REQUEST, extra: Record<
 }
 
 /**
- * Thrown by helpers (readJson, assertSameOrigin, requireOwner...) and turned into a response by
+ * Thrown by helpers (readJson, assertSameOrigin, requireConsole...) and turned into a response by
  * `route()`. Carries the full response so the caller decides nothing more.
  */
 export class HttpError extends Error {

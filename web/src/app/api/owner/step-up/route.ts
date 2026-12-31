@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { audit } from "@/server/audit";
-import { requireOwner } from "@/server/auth/session";
+import { requireConsole } from "@/server/auth/session";
 import { countSecondFactorFailure, recordStepUp, SECOND_FACTOR_LOCKED, secondFactorLock, verifyOwnerTotp } from "@/server/auth/step-up";
 import { withOwner } from "@/server/db/context";
 import { clientIp } from "@/server/http/ip";
@@ -21,7 +21,7 @@ const body = z.strictObject({ code: z.string().min(6).max(12) });
 
 export const POST = route(async (req) => {
   assertSameOrigin(req);
-  const owner = await requireOwner(req.headers);
+  const owner = await requireConsole(req.headers);
   const ip = clientIp(req);
   const { code } = await readJson(req, body);
   const perIp = limiter("owner_2fa_ip", LIMITS.ownerLogin.twoFactorPerIp);

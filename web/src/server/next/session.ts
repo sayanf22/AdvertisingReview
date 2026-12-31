@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { consoleRoleOf, isConsoleRole, type ConsoleRole } from "../auth/console-roles";
 import { getSession, type AppSession } from "../auth/session";
 import { accountOf, type MeAccount } from "../profiles/account";
 
@@ -20,8 +21,9 @@ export async function currentUser(): Promise<{ session: AppSession; account: MeA
   return account ? { session, account } : null;
 }
 
-/** The owner's session, or null (the console then answers 404). */
-export async function currentOwner(): Promise<AppSession | null> {
+/** A console session (approved superadmin or admin) and its role, or null (the console then answers 404). */
+export async function currentConsole(): Promise<(AppSession & { consoleRole: ConsoleRole }) | null> {
   const session = await currentSession();
-  return session && session.user.role === "owner" ? session : null;
+  if (!session || !isConsoleRole(session.user.role) || session.user.status !== "approved") return null;
+  return { ...session, consoleRole: consoleRoleOf(session.user.role)! };
 }

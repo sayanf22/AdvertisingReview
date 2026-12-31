@@ -1,5 +1,6 @@
 import { fail } from "../http/response";
 import { getAuth } from "./auth";
+import { consoleRoleOf, isConsoleRole } from "./console-roles";
 import { deleteSessionById, loadSessionFacts, revokeAllSessions, sessionVerdict, touchSession, type SessionFacts } from "./session-policy";
 
 /**
@@ -53,11 +54,21 @@ export async function requireUser(headers: Headers): Promise<AppSession> {
   return s;
 }
 
-/** The owner console answers 404 to everyone else, so it can't even be confirmed to exist. */
-export async function requireOwner(headers: Headers): Promise<AppSession> {
+/**
+ * A console session: an approved superadmin (role `owner`) or admin (role `staff`). The owner console
+ * answers 404 to everyone else, so it can't even be confirmed to exist.
+ */
+export async function requireConsole(headers: Headers): Promise<AppSession> {
   const s = await getSession(headers);
-  if (!s || s.user.role !== "owner") throw fail.notFound();
+  if (!s || !isConsoleRole(s.user.role) || s.user.status !== "approved") throw fail.notFound();
   return s;
+}
+
+export const SUPERADMIN_REQUIRED = { code: "superadmin_required", error: "Only a superadmin can do this." } as const;
+
+/** After requireConsole: a superadmin only. An admin gets 403 {code: "superadmin_required"}. */
+export function requireSuperadmin(session: AppSession): void {
+  if (consoleRoleOf(session.user.role) !== "superadmin") throw fail.forbidden({ ...SUPERADMIN_REQUIRED });
 }
 
 export { revokeAllSessions };

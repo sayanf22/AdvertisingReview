@@ -158,7 +158,7 @@ export type UserDetail = {
   timeline: { at: string; action: string; by: "owner" | "shop" | "system" }[];
 };
 
-export type OwnerMe = { user: { id: string; email: string; name: string; role: string }; session: { expiresAt: string }; stepUp: { fresh: boolean; until: string | null } };
+export type OwnerMe = { user: { id: string; email: string; name: string; role: string; consoleRole: "superadmin" | "admin" }; session: { expiresAt: string }; stepUp: { fresh: boolean; until: string | null } };
 
 /**
  * Owner endpoints answer 404 both for "no such thing" and "no owner session". When a call gets 404,

@@ -35,7 +35,7 @@ export function withUser<T>(id: string, fn: (tx: Tx) => Promise<T>): Promise<T> 
   return run("user", id, fn);
 }
 
-/** An owner-console request (after requireOwner). Sees every row; owner actions also write audit_log. */
+/** An owner-console request (after requireConsole). Sees every row; owner actions also write audit_log. */
 export function withOwner<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   return run("owner", null, fn);
 }

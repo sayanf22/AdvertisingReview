@@ -8,13 +8,13 @@ import { loginGuide } from "@/lib/guide/customer";
 import { Logo } from "@/components/ui/logo";
 import { Qr } from "@/components/ui/qr";
 import { OWNER_BASE } from "@/lib/brand";
-import { currentOwner } from "@/server/next/session";
+import { currentConsole } from "@/server/next/session";
 
 export const metadata: Metadata = { title: "Restricted", robots: { index: false, follow: false } };
 
 export default async function OwnerLoginPage() {
-  // Already signed in as the owner (checked on the server, not from the cookie's presence).
-  if (await currentOwner()) redirect(OWNER_BASE);
+  // Already signed in to the console (checked on the server, not from the cookie's presence).
+  if (await currentConsole()) redirect(OWNER_BASE);
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
       <div className="flex flex-col px-5 py-6 sm:px-10 lg:px-16">

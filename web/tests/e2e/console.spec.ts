@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { Authenticator, fixture, newContext, ownerSignIn, userSignIn, type OwnerFixture, type UserFixture } from "./support/helpers";
+import { fixture, newContext, ownerSignIn, userSignIn, type OwnerFixture, type UserFixture } from "./support/helpers";
 
 /**
  * The owner console exists only for an owner session (plan section 7, section 15 "owner console
- * without session / with user session"), and sensitive actions ask for a fresh authenticator code.
+ * without session / with user session"), and sensitive actions ask for the password again.
  */
 
 const CONSOLE_PAGES = [
@@ -48,7 +48,7 @@ test("the console answers 404 to a signed-in user", async ({ browser }) => {
 test("the owner can watch the guides step by step", async ({ browser }) => {
   const owner = fixture<OwnerFixture>("owner");
   const { page, context, cspErrors } = await newContext(browser);
-  await ownerSignIn(page, owner, new Authenticator(owner.totpSecret));
+  await ownerSignIn(page, owner);
   await page.getByRole("link", { name: "Watch the demo" }).click();
   await expect(page).toHaveURL(/\/ar-hq\/help$/);
   const demo = page.getByRole("group", { name: "Step by step demo" });
@@ -98,18 +98,17 @@ test("the owner can watch the guides step by step", async ({ browser }) => {
   await context.close();
 });
 
-test("sensitive actions ask for the authenticator code, and cancelling does nothing", async ({ browser }) => {
+test("sensitive actions ask for the password, and cancelling does nothing", async ({ browser }) => {
   test.setTimeout(180_000);
   const owner = fixture<OwnerFixture>("owner");
-  const auth = new Authenticator(owner.totpSecret);
   const { page, context } = await newContext(browser);
-  await ownerSignIn(page, owner, auth);
+  await ownerSignIn(page, owner);
 
   await page.getByRole("button", { name: "Generate batch" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Batch name").fill("Step-up check");
   await dialog.getByLabel("How many codes").fill("2");
-  // Generating a batch asks for the code. Cancel the prompt: no batch.
+  // Generating a batch asks for the password. Cancel the prompt: no batch.
   await dialog.getByRole("button", { name: "Generate 2 codes" }).click();
   const prompt = page.getByRole("dialog", { name: "Confirm it's you" });
   await expect(prompt).toBeVisible();
@@ -117,28 +116,37 @@ test("sensitive actions ask for the authenticator code, and cancelling does noth
   await expect(prompt).toBeHidden();
   await expect(dialog.getByRole("heading", { name: "Generate batch" })).toBeVisible();
 
-  // A wrong code is refused; the right one runs the action.
+  // A wrong password is refused; the right one runs the action.
   await dialog.getByRole("button", { name: "Generate 2 codes" }).click();
   await expect(prompt).toBeVisible();
-  await page.getByLabel("Authenticator code digit 1").fill("000000");
+  await prompt.getByLabel("Password", { exact: true }).fill("not the right password");
   await prompt.getByRole("button", { name: "Confirm" }).click();
   await expect(prompt.getByRole("alert")).not.toBeEmpty();
-  await page.getByLabel("Authenticator code digit 1").fill(await auth.next());
+  await prompt.getByLabel("Password", { exact: true }).fill(owner.password);
   await prompt.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByRole("dialog", { name: "Batch ready" })).toBeVisible({ timeout: 60_000 });
   await page.getByRole("dialog", { name: "Batch ready" }).getByRole("link", { name: "Open batch" }).click();
 
-  // The code just entered also covers the export (10 minutes): no second prompt.
+  // The password just entered also covers the export (10 minutes): no second prompt.
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export list" }).click();
   const csv = readFileSync(await (await download).path(), "utf8");
   expect(csv.split("\n")[0]).toBe('"Printed ID","QR link","NFC link","Status"');
   await expect(prompt).toBeHidden();
 
-  // Security page: passkeys list, and "Sign out everywhere" ends this owner session too.
+  // Security page: change the password (this device stays signed in), passkeys list, and
+  // "Sign out everywhere" ends this session too.
   await page.goto("/ar-hq/security");
   await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
   await expect(page.getByText("No passkeys yet.")).toBeVisible();
+  const changed = "copper willow lantern meadow 58";
+  await page.getByLabel("Current password", { exact: true }).fill(owner.password);
+  await page.getByLabel("New password", { exact: true }).fill(changed);
+  await page.getByLabel("Repeat new password", { exact: true }).fill(changed);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByText("Password changed. Other devices are signed out.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
   await page.getByRole("button", { name: "Sign out everywhere" }).click();
   await expect(page).toHaveURL(/\/ar-hq\/login$/);
   expect((await page.goto("/ar-hq"))?.status()).toBe(404);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { Authenticator, fixture, newContext, ownerSignIn, readPrintFile, stepUpIfAsked, type OwnerFixture, type UserFixture } from "./support/helpers";
+import { fixture, newContext, ownerSignIn, readPrintFile, stepUpIfAsked, type OwnerFixture, type UserFixture } from "./support/helpers";
 
 /**
  * The owner's card screens (FEAT-002): download a card's QR, replace a card by picking one from stock
@@ -25,9 +25,8 @@ test("cards: download the QR, replace from stock, switch off and on, more cards,
   test.setTimeout(240_000);
   const owner = fixture<OwnerFixture>("owner");
   const shop = fixture<ShopFixture>("shop", "2");
-  const auth = new Authenticator(owner.totpSecret);
   const { page, context, cspErrors } = await newContext(browser);
-  await ownerSignIn(page, owner, auth);
+  await ownerSignIn(page, owner);
   const pagePath = `/p/${shop.slug}`;
 
   await page.goto("/ar-hq/codes");
@@ -66,7 +65,7 @@ test("cards: download the QR, replace from stock, switch off and on, more cards,
   await expect(replace.getByRole("switch", { name: "Keep the old card working" })).toHaveAttribute("aria-checked", "true");
   await expect(replace.getByText(`Both cards open ${shop.businessName}.`)).toBeVisible();
   await replace.getByRole("button", { name: "Replace card" }).click();
-  await stepUpIfAsked(page, auth);
+  await stepUpIfAsked(page, owner.password);
   await expect(replace).toBeHidden();
   expect(await scanTarget(page, shop.publicId)).toBe(pagePath);
   expect(await scanTarget(page, fresh.publicId)).toBe(pagePath);
@@ -93,7 +92,7 @@ test("cards: download the QR, replace from stock, switch off and on, more cards,
   await more.getByLabel("How many new cards").fill("2");
   const zip = page.waitForEvent("download");
   await more.getByRole("button", { name: "Make 2 cards" }).click();
-  await stepUpIfAsked(page, auth);
+  await stepUpIfAsked(page, owner.password);
   const file = await zip;
   expect(file.suggestedFilename()).toMatch(/^B-\d+-cards\.zip$/);
   const printed = readPrintFile(await file.path());

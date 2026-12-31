@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import sharp from "sharp";
-import { Authenticator, fillCode, fixture, newContext, readPrintFile, userSignIn, waitForMail, WEB_DIR, type OwnerFixture } from "../e2e/support/helpers";
+import { fixture, newContext, readPrintFile, userSignIn, waitForMail, WEB_DIR, type OwnerFixture } from "../e2e/support/helpers";
 
 /**
  * Records the screens for the in-app guides (`npm run guide:capture`). It drives the real app through
@@ -97,7 +97,6 @@ test("record the guide screens", async ({ browser }) => {
   }
 
   const owner = fixture<OwnerFixture>("owner");
-  const auth = new Authenticator(owner.totpSecret);
   const admin = await newContext(browser, undefined, { viewport: DESKTOP, deviceScaleFactor: 2 });
   const o = admin.page;
   // The first-visit banner is not part of the guide.
@@ -109,20 +108,13 @@ test("record the guide screens", async ({ browser }) => {
   await both(o, "l-passkey", (p) => p.getByRole("button", { name: "Use a passkey" }));
   await o.getByLabel("Email", { exact: true }).fill(owner.email);
   await o.getByLabel("Password", { exact: true }).fill(owner.password);
-  await expect(o.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await both(o, "l-details", (p) => p.getByRole("button", { name: "Continue" }));
-  await o.getByRole("button", { name: "Continue" }).click();
-  await expect(o.getByLabel("Authenticator code digit 1")).toBeVisible();
-  await both(o, "l-code", (p) => p.getByLabel("Authenticator code digit 1"));
-  await o.getByRole("button", { name: "Use a backup code" }).click();
-  await both(o, "l-backup", (p) => p.getByLabel("Backup code"));
-  await o.getByRole("button", { name: "Use the app code" }).click();
-  await fillCode(o, "Authenticator code", await auth.next());
+  await expect(o.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+  await both(o, "l-details", (p) => p.getByRole("button", { name: "Sign in", exact: true }));
   await o.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(o.getByRole("heading", { name: "Overview" })).toBeVisible();
   await both(o, "o-overview");
 
-  /** Answers the authenticator prompt, recording it the first time. */
+  /** Answers the password prompt, recording it the first time. */
   const stepUp = async () => {
     const dialog = o.getByRole("dialog", { name: "Confirm it's you" });
     try {
@@ -130,8 +122,8 @@ test("record the guide screens", async ({ browser }) => {
     } catch {
       return;
     }
-    if (!screens.has("o-code")) await both(o, "o-code", (p) => p.getByRole("dialog", { name: "Confirm it's you" }).getByLabel("Authenticator code digit 1"));
-    await fillCode(o, "Authenticator code", await auth.next());
+    if (!screens.has("o-code")) await both(o, "o-code", (p) => p.getByRole("dialog", { name: "Confirm it's you" }).getByLabel("Password", { exact: true }));
+    await dialog.getByLabel("Password", { exact: true }).fill(owner.password);
     await dialog.getByRole("button", { name: "Confirm" }).click();
     await expect(dialog).toBeHidden();
   };
@@ -332,9 +324,7 @@ function writeManifests() {
 
   const login = [
     step("l-open", "Open the owner sign-in page.", "Go to desintotap.in/ar-hq/login on your phone or computer. Keep this address to yourself: it isn't linked anywhere on the site."),
-    step("l-details", "Type your email and password, then tap Continue.", "A quick robot check runs by itself. After 5 wrong tries, sign-in pauses for 15 minutes to stop guessing."),
-    step("l-code", "Open your authenticator app and type the 6-digit code.", "Google or Microsoft Authenticator shows a new code every 30 seconds. Type the one on screen now, then tap Sign in."),
-    step("l-backup", "Lost your phone? Tap Use a backup code.", "Type one of the 10 backup codes you saved when the account was made. Each one works once, so cross it off after using it."),
+    step("l-details", "Type your email and password, then tap Sign in.", "A quick robot check runs by itself. After 5 wrong tries, sign-in pauses for 15 minutes to stop guessing."),
     step("l-passkey", "Faster next time: use a passkey.", "After you add a passkey on the Security page, tap Use a passkey here and unlock with your fingerprint or face. No password or code needed."),
   ];
   const signedIn = step("o-overview", "You're in. You stay signed in on this device for 7 days.", "Important actions still ask for your authenticator code. Sign out from the button at the bottom of the menu when you're done on a shared computer.");

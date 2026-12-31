@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { Authenticator, fixture, newContext, ownerSignIn, stepUpIfAsked, userSignIn, type OwnerFixture, type UserFixture } from "./support/helpers";
+import { fixture, newContext, ownerSignIn, stepUpIfAsked, userSignIn, type OwnerFixture, type UserFixture } from "./support/helpers";
 
 /**
  * Legal pages and data rights (FEAT-004, paid service): the footer of the public site and the sign-in
@@ -117,9 +117,8 @@ test("a shop asks for deletion, the owner erases it, and its card stops opening 
   await user.page.reload();
   await expect(user.page.getByRole("region", { name: "Delete my account" }).getByText("Deletion requested on", { exact: false })).toBeVisible();
 
-  const auth = new Authenticator(owner.totpSecret);
   const { page } = await newContext(browser);
-  await ownerSignIn(page, owner, auth);
+  await ownerSignIn(page, owner);
   await page.goto(`/ar-hq/users/${shop.id}`);
   await expect(page.getByText("Deletion requested on", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Erase account and data" }).click();
@@ -128,7 +127,7 @@ test("a shop asks for deletion, the owner erases it, and its card stops opening 
   await expect(erase).toBeDisabled();
   await dialog.getByLabel("Type ERASE to confirm").fill("ERASE");
   await erase.click();
-  await stepUpIfAsked(page, auth);
+  await stepUpIfAsked(page, owner.password);
   await expect(page.getByText("Erased on", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Erased account" })).toBeVisible();
 

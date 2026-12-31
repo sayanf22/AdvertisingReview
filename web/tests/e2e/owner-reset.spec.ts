@@ -1,22 +1,21 @@
 import { expect, test } from "@playwright/test";
-import { Authenticator, fixture, newContext, ownerSignIn, waitForMail, type OwnerFixture } from "./support/helpers";
+import { fixture, newContext, ownerSignIn, waitForMail, type OwnerFixture } from "./support/helpers";
 
 /**
  * Owner "Forgot password?" through the screens: the console sign-in links to the forgot form, the
  * emailed link opens the console's reset page (token removed from the address bar, no referrer, not
- * cached), the reset signs out every device and doesn't sign in, and signing in again still asks for
- * the authenticator code.
+ * cached), the reset signs out every device and doesn't sign in, and signing in again is email + the new
+ * password.
  */
 
 const NEW_PASSWORD = "saffron canyon meteor ladder 38";
 
-test("the owner resets a forgotten password by email and still signs in with the authenticator code", async ({ browser }) => {
+test("the owner resets a forgotten password by email and signs in with email and password", async ({ browser }) => {
   const owner = fixture<OwnerFixture>("owner");
-  const auth = new Authenticator(owner.totpSecret);
 
   // A console signed in before the reset, on another device.
   const before = await newContext(browser);
-  await ownerSignIn(before.page, owner, auth);
+  await ownerSignIn(before.page, owner);
 
   const { page, context, cspErrors } = await newContext(browser);
   await page.goto("/ar-hq/login");
@@ -49,14 +48,14 @@ test("the owner resets a forgotten password by email and still signs in with the
   await page.goto(link!);
   await expect(page.getByRole("heading", { name: "Link not valid" })).toBeVisible();
 
-  // The old password is refused; the new one leads to the authenticator code, then the console.
+  // The old password is refused; the new one opens the console.
   await page.goto("/ar-hq/login");
   await page.getByLabel("Email", { exact: true }).fill(owner.email);
   await page.getByLabel("Password", { exact: true }).fill(owner.password);
-  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("Email or password is incorrect.")).toBeVisible();
-  await ownerSignIn(page, { ...owner, password: NEW_PASSWORD }, auth);
+  await ownerSignIn(page, { ...owner, password: NEW_PASSWORD });
 
   expect(cspErrors).toEqual([]);
   await context.close();

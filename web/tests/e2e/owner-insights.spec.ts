@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { Authenticator, fixture, newContext, ownerSignIn, userSignIn, type OwnerFixture, type UserFixture } from "./support/helpers";
+import { fixture, newContext, ownerSignIn, userSignIn, type OwnerFixture, type UserFixture } from "./support/helpers";
 
 /**
  * The owner's insight screens (FEAT-003): Users → Details opens one shop (account, cards, page,
@@ -18,7 +18,7 @@ test("shop details from Users and Live pages, and traffic on Overview", async ({
   const owner = fixture<OwnerFixture>("owner");
   const shop = fixture<ShopFixture>("shop", "1");
   const { page, context, cspErrors } = await newContext(browser);
-  await ownerSignIn(page, owner, new Authenticator(owner.totpSecret));
+  await ownerSignIn(page, owner);
 
   // Overview: platform traffic, with the two numbers that need a word labelled.
   const traffic = page.getByRole("region", { name: "Traffic" });

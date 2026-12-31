@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHmac, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -9,8 +9,7 @@ import type { StackInfo } from "../../support/stack";
 
 /**
  * Helpers for the browser tests. Nothing here imports server code: database fixtures run in a tsx child
- * process (fixture-cli.ts), emails are read from the capture directory, and TOTP codes are computed
- * here (RFC 6238, the secret's UTF-8 bytes as the key, like Better Auth's createOTP).
+ * process (fixture-cli.ts) and emails are read from the capture directory.
  */
 
 export const WEB_DIR = path.resolve(__dirname, "..", "..", "..");
@@ -23,7 +22,7 @@ export function stack(): StackInfo {
 
 /* ---------- fixtures ---------- */
 
-export type OwnerFixture = { id: string; email: string; password: string; totpSecret: string };
+export type OwnerFixture = { id: string; email: string; password: string };
 export type UserFixture = { id: string; email: string; password: string; name: string; businessName: string; publicId: string };
 
 export function fixture<T>(...args: string[]): T {
@@ -36,40 +35,6 @@ export function fixture<T>(...args: string[]): T {
   if (res.status !== 0) throw new Error(`fixture ${args.join(" ")} failed:\n${res.stderr}`);
   const line = res.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   return JSON.parse(line) as T;
-}
-
-/* ---------- TOTP ---------- */
-
-const STEP_MS = 30_000;
-
-function hotp(secret: string, step: number) {
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(step));
-  const h = createHmac("sha1", Buffer.from(secret, "utf8")).update(counter).digest();
-  const o = h[h.length - 1]! & 15;
-  const n = ((h[o]! & 0x7f) << 24) | (h[o + 1]! << 16) | (h[o + 2]! << 8) | h[o + 3]!;
-  return String(n % 1_000_000).padStart(6, "0");
-}
-
-/**
- * The server never accepts the same time-step twice for an owner, and accepts one step either side of
- * now. This hands out increasing steps and waits when it is ahead of the clock.
- */
-export class Authenticator {
-  private last = -1;
-  constructor(private readonly secret: string) {}
-
-  async next(): Promise<string> {
-    for (;;) {
-      const now = Math.floor(Date.now() / STEP_MS);
-      const step = Math.max(this.last + 1, now);
-      if (step <= now + 1) {
-        this.last = step;
-        return hotp(this.secret, step);
-      }
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }
 }
 
 /* ---------- mail ---------- */
@@ -149,31 +114,29 @@ export async function fillCode(page: Page, label: string, code: string) {
   await page.getByLabel(`${label} digit 1`).fill(code);
 }
 
-export async function ownerSignIn(page: Page, owner: OwnerFixture, auth: Authenticator) {
+/** Console sign-in with email + password (superadmin or admin); ends on the Overview. */
+export async function ownerSignIn(page: Page, owner: OwnerFixture) {
   await page.goto("/ar-hq/login");
   await page.getByLabel("Email", { exact: true }).fill(owner.email);
   await page.getByLabel("Password", { exact: true }).fill(owner.password);
-  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await fillCode(page, "Authenticator code", await auth.next());
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 }
 
-/** If the step-up prompt opens, enters a fresh authenticator code. */
-export async function stepUpIfAsked(page: Page, auth: Authenticator, waitMs = 3_000) {
+/** If the step-up prompt opens, enters the account's password. */
+export async function stepUpIfAsked(page: Page, password: string, waitMs = 3_000) {
   const dialog = page.getByRole("dialog", { name: "Confirm it's you" });
   try {
     await dialog.waitFor({ state: "visible", timeout: waitMs });
   } catch {
     return false;
   }
-  await fillCode(page, "Authenticator code", await auth.next());
+  await dialog.getByLabel("Password", { exact: true }).fill(password);
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(dialog).toBeHidden();
   return true;
 }
-
 export async function userSignIn(page: Page, email: string, password: string) {
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill(email);

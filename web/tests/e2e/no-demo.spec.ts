@@ -5,7 +5,7 @@ import { WEB_DIR } from "./support/helpers";
 
 /**
  * The production build has no demo-only behaviour (plan.md E7): no demo accounts or password, no demo
- * authenticator code, no "Demo:" hints with codes or links, in the browser bundles or the pages'
+ * codes, no "Demo:" hints with codes or links, in the browser bundles or the pages'
  * server HTML. And every page carries a nonce-based Content Security Policy (D11).
  */
 

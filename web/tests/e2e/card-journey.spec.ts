@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import {
-  Authenticator,
   fillCode,
   fixture,
   makePng,
@@ -17,7 +16,7 @@ import {
 
 /**
  * The full card journey in the browser (plan.md E7), against the production build, PostgreSQL 19 and
- * captured email: owner signs in with TOTP → batch → print file (no card codes) → in stock → buyer
+ * captured email: owner signs in with email + password → batch → print file (no card codes) → in stock → buyer
  * scans → sign-up with a required mobile number (no card code, no sale step) → sign-up limit → owner
  * checks the name, phone and email, then approve / reject / hold / release → emailed approval code →
  * first sign-in → onboarding → edit → publish → a second browser scans the QR and sees the page →
@@ -32,7 +31,6 @@ test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 test.describe("card journey", () => {
   let owner: OwnerFixture;
-  let auth: Authenticator;
   let ownerCtx: Ctx;
   const contexts: Ctx[] = [];
   let cards: { printedId: string; publicId: string }[] = [];
@@ -43,7 +41,6 @@ test.describe("card journey", () => {
 
   test.beforeAll(async ({ browser }) => {
     owner = fixture<OwnerFixture>("owner");
-    auth = new Authenticator(owner.totpSecret);
     ownerCtx = await newContext(browser);
     contexts.push(ownerCtx);
   });
@@ -60,19 +57,19 @@ test.describe("card journey", () => {
 
   test("owner signs in, creates a batch, downloads the print file and puts the cards in stock", async () => {
     const { page } = ownerCtx;
-    await ownerSignIn(page, owner, auth);
+    await ownerSignIn(page, owner);
 
     await page.getByRole("button", { name: "Generate batch" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Batch name").fill("E2E launch");
     await dialog.getByLabel("How many codes").fill("4");
     await dialog.getByRole("button", { name: "Generate 4 codes" }).click();
-    // Generating asks for the authenticator code once; the print file needs no code at all.
-    expect(await stepUpIfAsked(page, auth, 10_000)).toBe(true);
+    // Generating asks for the password once; the print file needs no password at all.
+    expect(await stepUpIfAsked(page, owner.password, 10_000)).toBe(true);
     await expect(dialog.getByRole("heading", { name: "Batch ready" })).toBeVisible({ timeout: 60_000 });
     const download = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "Download print file" }).click();
-    expect(await stepUpIfAsked(page, auth, 2_000)).toBe(false);
+    expect(await stepUpIfAsked(page, owner.password, 2_000)).toBe(false);
     const file = await download;
     await expect(dialog.getByText("Print file downloaded.")).toBeVisible();
     await dialog.getByRole("link", { name: "Open batch" }).click();
@@ -225,7 +222,7 @@ test.describe("card journey", () => {
     await expect(row.getByText(cards[1]!.printedId, { exact: false })).toBeVisible();
     await expect(row.getByText("1 of 3 on this card")).toBeVisible();
     await row.getByRole("button", { name: "Approve" }).click();
-    await stepUpIfAsked(page, auth);
+    await stepUpIfAsked(page, owner.password);
     const sent = page.getByRole("dialog", { name: "Approved" });
     await expect(sent).toBeVisible();
     await expect(sent).not.toContainText(/\b\d{6}\b/);

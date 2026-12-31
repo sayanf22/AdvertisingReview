@@ -17,7 +17,9 @@ import { makeOwnerAccount, makeUserAccount, type AccountState } from "../../supp
  * Database fixtures for the browser tests, run with `node --import tsx` in the stack's environment
  * (tests/e2e/support/helpers.ts `fixture()`): prints one JSON line.
  *
- *   owner                 an owner with password + TOTP (Better Auth storage format)
+ *   owner [--role admin] [--legacy-totp]
+ *                         a console account with email + password: a superadmin (default) or an admin;
+ *                         --legacy-totp also writes the two_factors row an account had before
  *   user <state>          a card user: pending | approved | active | suspended
  *   page-user <phone>     an active user with that phone on the account and the profile row the
  *                         owner's approval creates (slug, no page type yet), ready for onboarding
@@ -33,7 +35,11 @@ import { makeOwnerAccount, makeUserAccount, type AccountState } from "../../supp
 async function main() {
   const [command, arg] = process.argv.slice(2);
   let out: unknown;
-  if (command === "owner") out = await makeOwnerAccount();
+  if (command === "owner") {
+    const flags = process.argv.slice(3);
+    const role = flags.includes("admin") ? "admin" : "superadmin";
+    out = await makeOwnerAccount({ role, legacyTotp: flags.includes("--legacy-totp") });
+  }
   else if (command === "user") out = await makeUserAccount((arg ?? "active") as AccountState);
   else if (command === "page-user") {
     const user = await makeUserAccount("active", { phone: arg });

@@ -16,6 +16,7 @@ const CONSOLE_PAGES = [
   "/ar-hq/businesses",
   "/ar-hq/security",
   "/ar-hq/help",
+  "/ar-hq/accounts",
 ];
 
 test("the console answers 404 without a session", async ({ browser }) => {

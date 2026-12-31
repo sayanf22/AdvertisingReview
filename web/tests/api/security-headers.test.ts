@@ -37,6 +37,18 @@ describe("security headers and attack surface", () => {
     }
   });
 
+  it("pages whose address holds a token (reset and invite links) send no referrer and aren't stored or indexed", async () => {
+    for (const path of ["/reset-password", "/ar-hq/reset-password", "/ar-hq/accept-invite"]) {
+      const res = await new Client().get(`${path}?token=secret-looking-token`);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("referrer-policy"), path).toBe("no-referrer");
+      expect(res.headers.get("cache-control"), path).toContain("no-store");
+      expect(res.headers.get("x-robots-tag"), path).toContain("noindex");
+    }
+    // Other pages keep the default policy.
+    expect((await new Client().get("/ar-hq/login")).headers.get("referrer-policy")).not.toBe("no-referrer");
+  });
+
   it("the image optimizer is off: /_next/image answers 404", async () => {
     const base = inject("stack").baseUrl;
     for (const url of ["/favicon.ico", "/media/00000000-0000-4000-8000-000000000000.webp", "https://example.com/a.svg"]) {

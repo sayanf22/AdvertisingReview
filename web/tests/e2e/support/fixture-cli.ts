@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import sharp from "sharp";
 import { formatId, ID_LENGTH } from "@/lib/codes";
 import { parseProfile } from "@/lib/profile-schema";
@@ -12,6 +12,7 @@ import { withSystem } from "@/server/db/context";
 import { batches, profiles, qrCodes, users } from "@/server/db/schema";
 import { storeUpload } from "@/server/media/store";
 import { makeOwnerAccount, makeUserAccount, type AccountState } from "../../support/fixtures";
+import { setConsoleCaps } from "../../support/pg-admin";
 
 /**
  * Database fixtures for the browser tests, run with `node --import tsx` in the stack's environment
@@ -31,6 +32,9 @@ import { makeOwnerAccount, makeUserAccount, type AccountState } from "../../supp
  *   rated-page <presetId> [googleUrl]
  *                         an active shop with a published Business or QR Menu page in that premade
  *                         template, the star rating block on (with that Google review link, or none)
+ *   console-caps <admins> <superadmins>
+ *                         the console seat caps of the test database (the run uses 1000 and 1000)
+ *   free-seats <keepId>   every other console account gives up its seat (status rejected)
  */
 async function main() {
   const [command, arg] = process.argv.slice(2);
@@ -49,6 +53,19 @@ async function main() {
   } else if (command === "shop") out = await shop(Number(arg ?? 2));
   else if (command === "menu-page") out = await menuPage(Number(arg ?? 60));
   else if (command === "rated-page") out = await ratedPage(arg ?? "b-classic", process.argv[4] ?? "");
+  else if (command === "console-caps") {
+    const database = new URL(process.env.DATABASE_URL ?? "").pathname.slice(1);
+    await setConsoleCaps(database, Number(arg), Number(process.argv[4]));
+    out = { ok: true };
+  } else if (command === "free-seats") {
+    await withSystem((tx) =>
+      tx
+        .update(users)
+        .set({ status: "rejected" })
+        .where(and(inArray(users.role, ["owner", "staff"]), inArray(users.status, ["approved", "pending", "suspended"]), notInArray(users.id, [arg ?? ""]))),
+    );
+    out = { ok: true };
+  }
   else throw new Error(`unknown fixture: ${command}`);
   process.stdout.write(`\n${JSON.stringify(out)}\n`);
   await closeDb();

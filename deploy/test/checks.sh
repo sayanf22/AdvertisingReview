@@ -315,7 +315,8 @@ backup)
   since=$(date +%s)
   if systemctl start designtotap-backup.service 2>/dev/null; then fail "backup passed with MEDIA_STORAGE=r2 and no BACKUP_MEDIA_RCLONE_REMOTE"; else pass "backup fails with MEDIA_STORAGE=r2 and no BACKUP_MEDIA_RCLONE_REMOTE"; fi
   journalctl --sync 2>/dev/null || true
-  journalctl -u designtotap-backup --since "@$since" --no-pager -o cat | grep -q 'BACKUP_MEDIA_RCLONE_REMOTE is empty' &&
+  journal=$(journalctl -u designtotap-backup --since "@$since" --no-pager -o cat)
+  grep -q 'BACKUP_MEDIA_RCLONE_REMOTE is empty' <<<"$journal" &&
     pass "the failure names BACKUP_MEDIA_RCLONE_REMOTE" || fail "no BACKUP_MEDIA_RCLONE_REMOTE message in the journal"
   systemctl reset-failed designtotap-backup.service 2>/dev/null || true
   set_env BACKUP_MEDIA_RCLONE_REMOTE "$check/media-bucket"
@@ -323,7 +324,8 @@ backup)
   systemctl start designtotap-backup.service && pass "backup with MEDIA_STORAGE=r2 succeeded" || fail "backup with MEDIA_STORAGE=r2 failed"
   [[ -s $check/offsite/media/$image ]] && pass "image copied to the off-server media folder" || fail "image not copied to the off-server media folder"
   journalctl --sync 2>/dev/null || true
-  journalctl -u designtotap-backup --since "@$since" --no-pager -o cat | grep -q 'image copy done' && pass "journal: image copy done" || fail "no 'image copy done' in the journal"
+  journal=$(journalctl -u designtotap-backup --since "@$since" --no-pager -o cat)
+  grep -q 'image copy done' <<<"$journal" && pass "journal: image copy done" || fail "no 'image copy done' in the journal"
   set_env MEDIA_STORAGE local
   set_env BACKUP_RCLONE_REMOTE ""
   set_env BACKUP_MEDIA_RCLONE_REMOTE ""

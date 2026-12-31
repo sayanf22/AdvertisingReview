@@ -81,7 +81,7 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | | `/dashboard/editor` | Content, Design and AI pre-fill; autosaves the draft, Publish makes it live |
 | | `/dashboard/analytics` | Views, QR scans, NFC taps, clicks per button, sources, hours, devices |
 | | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account, page type, change password |
-| Owner (hidden) | `/ar-hq/login`, `/ar-hq/*` | Password + authenticator or passkey; sign-ups and approvals, batches (print file, in stock), codes (release, replace), businesses, Security (passkeys, sign out everywhere) |
+| Owner (hidden) | `/ar-hq/login`, `/ar-hq/forgot-password`, `/ar-hq/reset-password`, `/ar-hq/*` | Password + authenticator or passkey (a password reset by email keeps the second factor); sign-ups and approvals, batches (print file, in stock), codes (release, replace), businesses, Security (passkeys, sign out everywhere) |
 
 Signed-in users opening `/` go to their dashboard. The owner console answers 404 without an owner session.
 

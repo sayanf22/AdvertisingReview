@@ -304,7 +304,9 @@ It asks for a password twice (15+ characters; breached passwords are refused) an
 - 10 `backup:` codes: store them in your password manager.
 
 Then sign in at `https://desintotap.in/ar-hq/login` (password, then the 6-digit code), open **Security** (key icon)
-and **Add a passkey** on your phone or laptop: it is a second way in if the authenticator is lost.
+and **Add a passkey** on your phone or laptop: it is a second way in if the authenticator is lost. A forgotten
+password is reset from **Forgot password?** on the sign-in page (a link to this email); the second factor stays on
+(section 17).
 
 The console address is not secret protection, but do not publish it. Optional: limit it to the shop's and your IP
 addresses in Nginx (commented block in `/etc/nginx/sites-available/designtotap.conf`, then `sudo nginx -t && sudo
@@ -673,9 +675,17 @@ the limits and Turnstile are already holding them off. If one IP keeps going, bl
 invalidates every approval code not entered yet (only rotate if the database leaked too); `RESEND_API_KEY`, `TURNSTILE_SECRET`,
 `DEEPSEEK_API_KEY`: revoke the old key at the provider first.
 
-**Lost owner authenticator**: sign in with your passkey, or with the authenticator copy on your second device. If
-both are gone: `sudo designtotap-owner-create --email <another address>` creates a new owner; the old one stays
-unusable without its second factor.
+**Forgot the owner password**: on `https://desintotap.in/ar-hq/login` choose **Forgot password?**, enter the owner
+email and open the emailed link within 1 hour (it works once). Every device is signed out. Then sign in with the new
+password **and** the authenticator code, a backup code or your passkey: a reset never turns two-factor off. You also
+get an email "Your Desintotap owner password was changed" with the time, device and network. If you didn't ask for
+it, someone can read your email: secure the mailbox first, then reset the password again.
+
+**Lost owner authenticator**: sign in with your passkey, with the authenticator copy on your second device, or with
+one of the 10 backup codes from section 10 (each works once). Recovery without any of them stays on the server and
+never goes through the website: `sudo designtotap-owner-create --email <another address>` creates a new owner with a
+new password, authenticator and backup codes (it refuses an email that already has an account). The old owner stays
+unusable without its second factor, even after a password reset by email.
 
 **Server taken over**: assume every secret is known. New VPS, restore from the off-server backup (section 13) with
 **new** secrets except `CARD_PEPPER` (printed cards need it), new database passwords, new Resend and Turnstile keys,

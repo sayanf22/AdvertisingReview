@@ -6,7 +6,10 @@ import { profiles, starterProfile } from "@/lib/profiles";
 import { applyPreset, presetsFor } from "@/lib/templates";
 import type { Profile, ProfileKind } from "@/lib/types";
 
-/** The sample pages with every image field emptied (samples never carry uploaded images). */
+/**
+ * The sample pages with every image field emptied: samples show demo photos from /demo/, which the
+ * server schema refuses on purpose (a saved page may only hold the account's own /media/ uploads).
+ */
 function withoutMedia(p: Profile): Profile {
   const copy = structuredClone(p);
   delete copy.logoUrl;
@@ -17,7 +20,7 @@ function withoutMedia(p: Profile): Profile {
   return copy;
 }
 
-const base = () => structuredClone(profiles[0]!);
+const base = () => withoutMedia(profiles[0]!);
 const media = () => `/media/${randomUUID()}.webp`;
 
 describe("profile schema (D1)", () => {

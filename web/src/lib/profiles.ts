@@ -2,14 +2,26 @@ import { withDefaults } from "./style";
 import { getPreset } from "./templates";
 import type { GalleryItem, Profile, ProfileKind } from "./types";
 
+/**
+ * Demo photos for the sample pages (web/public/demo, Unsplash License; sources in public/demo/CREDITS.json).
+ * Menu pages are drawn for the sample restaurant. They appear only on the sample pages: newPage() starts
+ * every real account without them, and publishing accepts only the account's own uploads.
+ */
+const demo = (file: string) => `/demo/${file}.webp`;
+
 function make(
-  p: Omit<Profile, "style" | "template" | "sections" | "gallery"> & { preset: string; sections?: Profile["sections"]; gallery: string[] },
+  p: Omit<Profile, "style" | "template" | "sections" | "gallery"> & {
+    preset: string;
+    sections?: Profile["sections"];
+    /** Label, or [label, demo photo file]. */
+    gallery: Array<string | [string, string]>;
+  },
 ): Profile {
   const preset = getPreset(p.preset)!;
   return {
     sections: {},
     ...p,
-    gallery: p.gallery.map((label, i) => ({ id: `g${i}`, label })),
+    gallery: p.gallery.map((g, i) => (typeof g === "string" ? { id: `g${i}`, label: g } : { id: `g${i}`, label: g[0], src: demo(g[1]) })),
     template: preset.layout,
     style: { ...preset.style },
   };
@@ -28,26 +40,26 @@ const sampleMenu: Profile["menu"] = [
     id: "c1",
     title: "Starters",
     items: [
-      { id: "i1", name: "Paneer Tikka", price: "₹240", desc: "Char-grilled cottage cheese, mint chutney", veg: true },
-      { id: "i2", name: "Chicken Seekh", price: "₹290", desc: "Minced chicken skewers", veg: false },
-      { id: "i3", name: "Hara Bhara Kebab", price: "₹210", desc: "Spinach and pea patties", veg: true },
+      { id: "i1", name: "Paneer Tikka", price: "₹240", desc: "Char-grilled cottage cheese, mint chutney", veg: true, img: demo("dish-paneer-tikka") },
+      { id: "i2", name: "Chicken Seekh", price: "₹290", desc: "Minced chicken skewers", veg: false, img: demo("dish-seekh-kebab") },
+      { id: "i3", name: "Hara Bhara Kebab", price: "₹210", desc: "Spinach and pea patties", veg: true, img: demo("dish-hara-bhara-kebab") },
     ],
   },
   {
     id: "c2",
     title: "Mains",
     items: [
-      { id: "i4", name: "Dal Makhani", price: "₹260", desc: "Slow-cooked black lentils", veg: true },
-      { id: "i5", name: "Butter Chicken", price: "₹340", desc: "Tomato and butter gravy", veg: false },
-      { id: "i6", name: "Veg Biryani", price: "₹280", desc: "Basmati rice, whole spices", veg: true },
+      { id: "i4", name: "Dal Makhani", price: "₹260", desc: "Slow-cooked black lentils", veg: true, img: demo("dish-dal-makhani") },
+      { id: "i5", name: "Butter Chicken", price: "₹340", desc: "Tomato and butter gravy", veg: false, img: demo("dish-butter-chicken") },
+      { id: "i6", name: "Veg Biryani", price: "₹280", desc: "Basmati rice, whole spices", veg: true, img: demo("dish-veg-biryani") },
     ],
   },
   {
     id: "c3",
     title: "Drinks",
     items: [
-      { id: "i7", name: "Masala Chai", price: "₹60", veg: true },
-      { id: "i8", name: "Sweet Lassi", price: "₹90", veg: true },
+      { id: "i7", name: "Masala Chai", price: "₹60", veg: true, img: demo("dish-masala-chai") },
+      { id: "i8", name: "Sweet Lassi", price: "₹90", veg: true, img: demo("dish-lassi") },
     ],
   },
 ];
@@ -69,7 +81,7 @@ export const profiles: Profile[] = [
       { id: "l3", kind: "maps", label: "Find the shop", url: "#" },
       { id: "l4", kind: "phone", label: "Call us", url: "#" },
     ],
-    gallery: ["Counter", "Festive boxes", "Namkeen"],
+    gallery: [["Counter", "sweets-counter"], ["Fresh barfi", "sweets-barfi"], ["Namkeen", "sweets-namkeen"]],
   }),
   make({
     kind: "business",
@@ -87,7 +99,7 @@ export const profiles: Profile[] = [
       { id: "l4", kind: "maps", label: "Directions", url: "#" },
       { id: "l5", kind: "phone", label: "Call", url: "#" },
     ],
-    gallery: ["Studio", "Styling", "Colour bar"],
+    gallery: [["Studio", "salon-studio"], ["Styling", "salon-styling"], ["Colour bar", "salon-colour"]],
   }),
   make({
     kind: "business",
@@ -105,7 +117,7 @@ export const profiles: Profile[] = [
       { id: "l4", kind: "maps", label: "Directions", url: "#" },
       { id: "l5", kind: "reviews", label: "Review us on Google", url: "#" },
     ],
-    gallery: ["Coffee bar", "Fresh bakes", "Seating"],
+    gallery: [["Coffee bar", "cafe-coffee"], ["Fresh bakes", "cafe-bakes"], ["Seating", "cafe-seating"]],
   }),
   make({
     kind: "business",
@@ -122,7 +134,7 @@ export const profiles: Profile[] = [
       { id: "l3", kind: "maps", label: "Directions", url: "#" },
       { id: "l4", kind: "reviews", label: "Review us", url: "#" },
     ],
-    gallery: ["Strength floor", "Cardio", "Lockers"],
+    gallery: [["Strength floor", "gym-strength"], ["Cardio", "gym-cardio"], ["Lockers", "gym-lockers"]],
   }),
   make({
     kind: "menu",
@@ -138,12 +150,12 @@ export const profiles: Profile[] = [
       { id: "l2", kind: "maps", label: "Directions", url: "#" },
       { id: "l3", kind: "instagram", label: "Instagram", url: "#" },
     ],
-    gallery: ["Paneer Tikka", "Dal Makhani", "Masala Chai"],
+    gallery: [["Paneer Tikka", "dish-paneer-tikka"], ["Dal Makhani", "dish-dal-makhani"], ["Masala Chai", "dish-masala-chai"]],
     menuMode: "pages",
     menuPages: [
-      { id: "mp1", label: "Starters" },
-      { id: "mp2", label: "Mains" },
-      { id: "mp3", label: "Drinks" },
+      { id: "mp1", label: "Starters", src: demo("menu-starters") },
+      { id: "mp2", label: "Mains", src: demo("menu-mains") },
+      { id: "mp3", label: "Drinks", src: demo("menu-drinks") },
     ],
     menu: sampleMenu,
   }),
@@ -162,7 +174,7 @@ export const profiles: Profile[] = [
       { id: "l3", kind: "website", label: "Portfolio", url: "#" },
       { id: "l4", kind: "email", label: "Email", url: "#" },
     ],
-    gallery: ["Weddings", "Portraits", "Products"],
+    gallery: [["Weddings", "photo-weddings"], ["Portraits", "photo-portraits"], ["Products", "photo-products"]],
   }),
   make({
     kind: "vehicle",
@@ -199,6 +211,9 @@ export const sampleFor = (kind: ProfileKind) => profiles.find((p) => p.kind === 
  */
 export function starterProfile(kind: ProfileKind, name = "", menuMode: "pages" | "dishes" = "pages", owner: { name?: string; phone?: string | null } = {}): Profile {
   const base = structuredClone(sampleFor(kind));
+  // Demo photos belong to the sample pages only; a draft holds nothing but the account's own uploads.
+  base.gallery = base.gallery.map(({ id, label }) => ({ id, label }));
+  base.menu = base.menu?.map((c) => ({ ...c, items: c.items.map((item) => ({ ...item, img: undefined })) }));
   if (kind === "menu") {
     base.menuMode = menuMode;
     base.menuPages = [];

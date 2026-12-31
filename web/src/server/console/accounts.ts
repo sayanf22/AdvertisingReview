@@ -4,7 +4,7 @@ import { audit } from "../audit";
 import { hashPassword } from "../auth/argon2";
 import { consoleRoleOf, type ConsoleRole } from "../auth/console-roles";
 import { normalizeEmail } from "../auth/email";
-import { passwordRejection } from "../auth/password-policy";
+import { HIBP_UNAVAILABLE, passwordRejection } from "../auth/password-policy";
 import { config } from "../config";
 import { hmac, randomToken } from "../crypto";
 import { withOwner, withSystem, type Tx } from "../db/context";
@@ -247,7 +247,7 @@ export async function resendInvite(actor: Actor, userId: string): Promise<{ kind
   const day = await resendDay().consume(userId);
   if (!day.allowed) return { kind: "wait", error: CONSOLE_TEXT.resendDay, waitFor: day.retryAfter };
 
-  const done = await withOwner(async (tx): Promise<{ result: { kind: "ok" } | ConsoleFail; mail?: InviteMail }> => {
+  const done = await withOwner(async (tx): Promise<{ result: { kind: "ok" } | ConsoleFail; mail?: InviteMail; inviteId?: string }> => {
     const user = await lockConsoleUser(tx, userId);
     if (!user) return { result: { kind: "not_found" } };
     const [invite] = await tx.select().from(consoleInvites).where(eq(consoleInvites.userId, userId)).for("update");
@@ -258,9 +258,13 @@ export async function resendInvite(actor: Actor, userId: string): Promise<{ kind
     await tx.update(consoleInvites).set({ ...values, createdBy: actor.ownerId }).where(eq(consoleInvites.id, invite.id));
     const role = consoleRoleOf(user.role)!;
     await audit(tx, { actorId: actor.ownerId, action: "console.invite_resend", target: `user:${user.id}`, ip: actor.ip, meta: { role } });
-    return { result: { kind: "ok" }, mail: { to: user.email, url: inviteUrl(token), role } };
+    return { result: { kind: "ok" }, mail: { to: user.email, url: inviteUrl(token), role }, inviteId: invite.id };
   });
-  if (done.mail) sendInviteMail(done.mail);
+  if (done.mail) {
+    // The new link gets its own 5 tries (the invite row, and so the counter key, stays the same).
+    await inviteTries().delete(done.inviteId!);
+    sendInviteMail(done.mail);
+  }
   return done.result;
 }
 
@@ -443,19 +447,22 @@ export type AcceptResult = { kind: "ok" } | { kind: "invalid" } | { kind: "passw
 /**
  * Sets the password of an invited console account: the password policy (15-128 characters, breached
  * check), Argon2id, account approved and email verified, invite deleted. No session is created: the
- * person signs in with email and password next. 5 rejected passwords kill the link.
+ * person signs in with email and password next. 5 rejected passwords expire the link (Resend invite
+ * sends a new one); a breached-password check outage is not counted.
  */
 export async function acceptInvite(token: string, password: string, ip: string): Promise<AcceptResult> {
   const found = await withSystem((tx) => findInvite(tx, token, false));
   if (!found) return { kind: "invalid" };
   const problem = await passwordRejection(password, { email: found.email, name: found.name });
-  if (problem) {
+  // An outage of the breached-password check is not the person's fault and doesn't count as a try.
+  if (problem && problem !== HIBP_UNAVAILABLE) {
     const tries = await inviteTries().consume(found.inviteId);
     if (!tries.allowed || tries.remaining === 0) {
-      await withSystem((tx) => tx.delete(consoleInvites).where(eq(consoleInvites.id, found.inviteId)));
+      // Expired, not deleted: the account stays Invited and Resend invite sends a new link.
+      await withSystem((tx) => tx.update(consoleInvites).set({ expiresAt: new Date() }).where(eq(consoleInvites.id, found.inviteId)));
     }
-    return { kind: "password", error: problem };
   }
+  if (problem) return { kind: "password", error: problem };
   const passwordHash = await hashPassword(password);
   return withSystem(async (tx): Promise<AcceptResult> => {
     // Lock order users → console_invites, as in resend and cancel.

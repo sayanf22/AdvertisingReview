@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stopBoss } from "@/server/boss";
+import { HIBP_UNAVAILABLE } from "@/server/auth/password-policy";
 import { hmac } from "@/server/crypto";
 import { withSystem } from "@/server/db/context";
 import { accounts, auditLog, consoleInvites, consoleOtps, sessions, users } from "@/server/db/schema";
@@ -11,6 +12,7 @@ import { makeOwnerAccount, makeUserAccount, uniqueEmail } from "../support/fixtu
 import { Client, SESSION_COOKIE } from "../support/http";
 import { expectNoLeaks } from "../support/leaks";
 import { mailFor, waitForMail } from "../support/mailbox";
+import { HIBP_DOWN_PASSWORD } from "../support/stub-server";
 
 /**
  * Console accounts (console accounts D4-D7): only a superadmin manages console accounts; admins are
@@ -88,9 +90,12 @@ const ageOtp = (userId: string) =>
 const ageInvite = (userId: string) =>
   withSystem((tx) => tx.update(consoleInvites).set({ sentAt: sql`now() - interval '2 minutes'` }).where(eq(consoleInvites.userId, userId)));
 
+/** Promote takes its target from the URL; invite sends name and email. */
+const startPath = (intent: Body): [string, Body?] =>
+  intent.kind === "promote" ? [`/api/owner/admins/${String(intent.userId)}/promote/start`] : ["/api/owner/superadmins/start", intent];
 async function startOtp(session: OwnerSession, intent: Body) {
   const started = Date.now();
-  const res = await session.client.post<Body>("/api/owner/superadmins/start", intent);
+  const res = await session.client.post<Body>(...startPath(intent));
   return { res, started };
 }
 async function otpCode(session: OwnerSession, after: number) {
@@ -106,7 +111,8 @@ describe("console-accounts: role checks", () => {
     ["GET", "/api/owner/admins"],
     ["POST", "/api/owner/admins", { name: "X", email: "x@example.test" }],
     ...["resend-invite", "cancel-invite", "disable", "enable", "remove", "demote"].map((a): [string, string] => ["POST", `/api/owner/admins/${someId}/${a}`]),
-    ["POST", "/api/owner/superadmins/start", { kind: "promote", userId: someId }],
+    ["POST", "/api/owner/superadmins/start", { kind: "invite", name: "X", email: "x@example.test" }],
+    ["POST", `/api/owner/admins/${someId}/promote/start`],
     ["POST", "/api/owner/superadmins/confirm", { code: "123456" }],
     ["GET", "/api/owner/audit"],
   ];
@@ -148,6 +154,11 @@ describe("console-accounts: role checks", () => {
     }
     const start = await session.client.post<Body>("/api/owner/superadmins/start", { kind: "invite", name: "A", email: uniqueEmail("x"), role: "owner" });
     expect(start.status).toBe(400);
+    // Promote takes its target only from the URL: an id in a body is refused on both start routes.
+    const admin = await makeOwnerAccount({ role: "admin" });
+    expect((await session.client.post("/api/owner/superadmins/start", { kind: "promote", userId: admin.id })).status).toBe(400);
+    expect((await session.client.post(`/api/owner/admins/${admin.id}/promote/start`, { userId: randomUUID() })).status).toBe(400);
+    expect((await userRow(admin.id))!.role).toBe("staff");
   });
 
   it("actions on a shop account or an unknown id answer 404", async () => {
@@ -159,8 +170,9 @@ describe("console-accounts: role checks", () => {
       }
     }
     expect((await userRow(shop.id))!.status).toBe("approved");
-    const promote = await session.client.post("/api/owner/superadmins/start", { kind: "promote", userId: shop.id });
-    expect(promote.status).toBe(404);
+    for (const id of [shop.id, randomUUID(), "not-a-uuid"]) {
+      expect((await session.client.post(`/api/owner/admins/${id}/promote/start`)).status, `promote ${id}`).toBe(404);
+    }
   });
 });
 
@@ -216,7 +228,7 @@ describe("console-accounts: admin invites", () => {
     }
   });
 
-  it("an expired link is refused; 5 rejected passwords kill the link", async () => {
+  it("an expired link is refused; 5 rejected passwords kill the link, and Resend invite sends a working one", async () => {
     const session = await superadmin();
     const a = await invite(session);
     const expiredToken = await inviteToken(a.email, a.started);
@@ -224,9 +236,32 @@ describe("console-accounts: admin invites", () => {
     expect((await accept(expiredToken)).body).toMatchObject({ code: "invite_invalid" });
 
     const b = await invite(session);
+    const id = b.res.body.id as string;
     const token = await inviteToken(b.email, b.started);
     for (let i = 0; i < 5; i++) expect((await accept(token, "too short")).body, `try ${i + 1}`).toMatchObject({ code: "password_rejected" });
     expect((await accept(token)).body).toMatchObject({ code: "invite_invalid" });
+
+    // The account is still Invited and keeps its seat; a new link gets its own 5 tries.
+    expect(await userRow(id)).toMatchObject({ status: "pending" });
+    await ageInvite(id);
+    const resent = Date.now();
+    expect((await session.client.post(`/api/owner/admins/${id}/resend-invite`)).status).toBe(200);
+    const fresh = await inviteToken(b.email, resent);
+    expect((await accept(fresh, "too short")).body).toMatchObject({ code: "password_rejected" });
+    expect((await accept(fresh)).body).toEqual({ ok: true });
+    expect(await userRow(id)).toMatchObject({ status: "approved" });
+  });
+
+  it("a breached-password check outage doesn't use up the link's tries", async () => {
+    const session = await superadmin();
+    const { res, email, started } = await invite(session);
+    const token = await inviteToken(email, started);
+    for (let i = 0; i < 6; i++) {
+      const down = await accept(token, HIBP_DOWN_PASSWORD);
+      expect(down.body, `try ${i + 1}`).toMatchObject({ code: "password_rejected", error: HIBP_UNAVAILABLE });
+    }
+    expect((await accept(token)).body).toEqual({ ok: true });
+    expect(await userRow(res.body.id as string)).toMatchObject({ status: "approved" });
   });
 
   it("resend replaces the link (the old one stops working) and waits 60 seconds between links", async () => {
@@ -318,7 +353,7 @@ describe("console-accounts: seat caps (2 admins, 2 superadmins, one superadmin a
 
     await ageOtp(session.owner.id);
     for (const intent of [{ kind: "promote", userId: admin.id }, { kind: "invite", name: "Third", email: uniqueEmail("third") }]) {
-      const res = await session.client.post<Body>("/api/owner/superadmins/start", intent);
+      const res = await session.client.post<Body>(...startPath(intent));
       expect(res.status, intent.kind).toBe(409);
       expect(res.body, intent.kind).toMatchObject({ code: "superadmin_limit" });
     }

@@ -420,7 +420,8 @@ The Sell step and the shop-counter `staff` role are gone (FEAT-0); the `staff` v
   superadmin. The caps are checked by the database trigger `console_seat_guard` under an advisory lock, so parallel
   requests can't pass them. *Add admin* (step-up) emails a set-password link (24 h, single use, stored as a keyed hash,
   removed from the address bar, `no-referrer`, creates no session; resend once a minute and 5 a day; 20 checks per
-  hour per network; 5 rejected passwords kill the link). *Add superadmin* and *Make superadmin* email a 6-digit code to
+  hour per network; 5 rejected passwords expire the link, and *Resend invite* sends a new one; an outage of the
+  breached-password check doesn't count). *Add superadmin* and *Make superadmin* email a 6-digit code to
   the acting superadmin (10 min, 5 tries, single use, bound to that session and to the stored request; one new code a
   minute, 5 an hour; 10 confirms per 15 min per network); the right code sends the invite or promotes the admin.
   Resend, cancel, disable, enable, remove and *Make admin* need step-up. Disable and remove end the account's
@@ -512,7 +513,7 @@ config file.
 | console step-up password (as built) | IP | 5 / 15 min | 429 |
 | | account | 10 wrong / hour | step-up refused 1 hour, account emailed |
 | console invite link check + accept (as built) | IP | 20 / hour | 429 |
-| | link | 5 rejected passwords | link dead |
+| | link | 5 rejected passwords (a breach-check outage not counted) | link expired; *Resend invite* sends a new one |
 | console invite resend (as built) | invited account | 1 / min, 5 / day | wait message |
 | superadmin email code (as built) | acting superadmin | 1 / min, 5 / hour sent; 5 wrong tries per code, 10 min | wait message; code dead |
 | | IP | 10 confirms / 15 min | 429 |
@@ -679,7 +680,7 @@ admin); "superadmin" routes answer 403 `{code:"superadmin_required"}` to admins 
 | POST | `/api/owner/step-up` | owner | `{password}` → 10-minute step-up for this session |
 | GET, POST | `/api/owner/admins` | superadmin (+ step-up for POST) | list console accounts and seats; POST `{name, email}` invites an admin (409 `admin_limit`) |
 | POST | `/api/owner/admins/{id}/resend-invite`, `/cancel-invite`, `/disable`, `/enable`, `/remove`, `/demote` | superadmin + step-up | console account changes; disable and remove end its sessions; 409 `last_superadmin` / `admin_limit` / `superadmin_limit` |
-| POST | `/api/owner/superadmins/start` | superadmin | `{kind: "invite", name, email}` or `{kind: "promote", userId}` → 6-digit code emailed to the acting superadmin, `{ok, expiresIn: 600, resendIn: 60}` |
+| POST | `/api/owner/superadmins/start`, `/api/owner/admins/{id}/promote/start` | superadmin | `{kind: "invite", name, email}`, or no body to make the admin `{id}` a superadmin (the target comes only from the URL) → 6-digit code emailed to the acting superadmin, `{ok, expiresIn: 600, resendIn: 60}` |
 | POST | `/api/owner/superadmins/confirm` | superadmin, same session | `{code}` → runs the stored request (`{ok, action, id}`); 400 `otp_wrong` with `triesLeft`, `otp_dead`, `otp_invalid` |
 | POST | `/api/console/invite/check`, `/api/console/invite/accept` | invite token | `{token}` → `{ok, email, name, role}`; `{token, password}` sets the password (policy, Argon2id), account approved, no session; one 400 `invite_invalid` for unknown, used and expired links; 20 per hour per network |
 | GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit` (superadmin only), `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never approval codes. `/codes` active rows have owner, page type, `switchedOff` and 30-day scans and visitors; `/businesses` rows have 30-day traffic, cards and page problems |

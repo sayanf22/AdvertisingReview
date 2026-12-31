@@ -6,19 +6,14 @@ import { readJson } from "@/server/http/request";
 import { json } from "@/server/http/response";
 
 /**
- * POST /api/owner/superadmins/start (superadmin; console accounts D7)
- *   {kind: "invite", name, email}  add a new superadmin (by invite), or
- *   {kind: "promote", userId}      make an active admin a superadmin.
- * Stores the action on the server and emails a 6-digit code to the acting superadmin's own address
- * (10 minutes, 5 tries, this session only). → {ok, expiresIn, resendIn}
- *   404  promote: not an active admin
+ * POST /api/owner/superadmins/start {kind: "invite", name, email} (superadmin; console accounts D7):
+ * add a new superadmin by invite. (Making an admin a superadmin is POST /api/owner/admins/{id}/promote/start,
+ * so no account id is read from a body.) Stores the action on the server and emails a 6-digit code to
+ * the acting superadmin's own address (10 minutes, 5 tries, this session only). → {ok, expiresIn, resendIn}
  *   409  {code: "superadmin_limit" | "email_taken", error}
  *   429  {error, retryAfter} codes 60 s apart, 5 an hour
  */
-const body = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("invite"), name: z.string().trim().min(1).max(120), email: z.email().max(254) }),
-  z.strictObject({ kind: z.literal("promote"), userId: z.uuid() }),
-]);
+const body = z.strictObject({ kind: z.literal("invite"), name: z.string().trim().min(1).max(120), email: z.email().max(254) });
 
 export const POST = ownerRoute({ superadmin: true }, async (req, _ctx, owner) => {
   const intent = await readJson(req, body);

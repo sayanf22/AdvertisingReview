@@ -293,7 +293,10 @@ export const removeAccount = (userId: string) => post<{ ok: true }>(adminPath(us
 export const demoteAccount = (userId: string) => post<{ ok: true }>(adminPath(userId, "demote"));
 export type SuperadminIntent = { kind: "invite"; name: string; email: string } | { kind: "promote"; userId: string };
 /** Emails a 6-digit code to the signed-in superadmin for this action (no step-up: the code is the proof). */
-export const startSuperadmin = (intent: SuperadminIntent) => post<{ ok: true; expiresIn: number; resendIn: number }>("/api/owner/superadmins/start", intent);
+export const startSuperadmin = (intent: SuperadminIntent) =>
+  intent.kind === "promote"
+    ? post<{ ok: true; expiresIn: number; resendIn: number }>(adminPath(intent.userId, "promote/start"))
+    : post<{ ok: true; expiresIn: number; resendIn: number }>("/api/owner/superadmins/start", { kind: "invite", name: intent.name, email: intent.email });
 /** The emailed code; the server runs the action it stored at start. */
 export const confirmSuperadmin = (code: string) => post<{ ok: true; action: "invite" | "promote"; id: string }>("/api/owner/superadmins/confirm", { code });
 

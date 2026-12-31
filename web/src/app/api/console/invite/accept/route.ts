@@ -12,7 +12,8 @@ import { limiter } from "@/server/ratelimit";
  * of an invited console account (15-128 characters, breached-password check, Argon2id). The account
  * becomes active; no session is created, the person signs in next. → {ok}
  *   400  {code: "invite_invalid", error} unknown, used or expired link (same answer for all)
- *   400  {code: "password_rejected", error} the password policy refused it (5 of these kill the link)
+ *   400  {code: "password_rejected", error} the password policy refused it (5 of these expire the link;
+ *        a breached-password check outage doesn't count)
  */
 const body = z.strictObject({ token: z.string().min(1).max(200), password: z.string().min(1).max(128) });
 

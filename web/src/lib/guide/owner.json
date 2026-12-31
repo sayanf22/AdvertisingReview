@@ -94,7 +94,7 @@
         "h": 800,
         "target": {
           "x": 0.35,
-          "y": 0.72625,
+          "y": 0.71375,
           "w": 0.3,
           "h": 0.065
         }
@@ -103,7 +103,7 @@
     {
       "key": "o-code",
       "who": "owner",
-      "caption": "Type the 6-digit code from your authenticator app.",
+      "caption": "Type your password to confirm.",
       "detail": "Generating cards and other important actions ask for it, so nobody else can use your account. It then stays valid for 10 minutes.",
       "m": {
         "src": "/api/owner/guide/o-code-m.webp",
@@ -111,9 +111,9 @@
         "h": 760,
         "target": {
           "x": 0.06153846153846154,
-          "y": 0.7034333881578947,
-          "w": 0.12904647435897437,
-          "h": 0.08075657894736842
+          "y": 0.7210526315789474,
+          "w": 0.8769230769230769,
+          "h": 0.06315789473684211
         }
       },
       "d": {
@@ -122,9 +122,9 @@
         "h": 800,
         "target": {
           "x": 0.35,
-          "y": 0.5087890625,
-          "w": 0.04478759765625,
-          "h": 0.0873828125
+          "y": 0.54,
+          "w": 0.3,
+          "h": 0.06
         }
       }
     },
@@ -552,7 +552,7 @@
       "key": "o-more-cards",
       "who": "owner",
       "caption": "A shop wants more cards? Tap More cards.",
-      "detail": "Same card prints more copies of a card they have. New card makes new cards already linked to the shop. From stock links a printed card. Each one asks for your authenticator code.",
+      "detail": "Same card prints more copies of a card they have. New card makes new cards already linked to the shop. From stock links a printed card. Each one asks for your password.",
       "m": {
         "src": "/api/owner/guide/o-more-cards-m.webp",
         "w": 390,
@@ -719,7 +719,7 @@
     {
       "key": "o-security",
       "who": "owner",
-      "caption": "Security: add a passkey, or sign out on every device.",
+      "caption": "Security: change your password, add a passkey, or sign out on every device.",
       "detail": "Use Sign out everywhere if you think someone else knows your password, then change it.",
       "m": {
         "src": "/api/owner/guide/o-security-m.webp",
@@ -738,8 +738,36 @@
         "h": 800,
         "target": {
           "x": 0.696875,
-          "y": 0.556875,
+          "y": 0.849375,
           "w": 0.2375,
+          "h": 0.055
+        }
+      }
+    },
+    {
+      "key": "o-accounts",
+      "who": "owner",
+      "caption": "Accounts: add up to 2 admins, or another superadmin with an email code.",
+      "detail": "Admins get an email link to set their password. To add a superadmin, we email you a 6-digit code first. Disable or Remove signs an account out at once.",
+      "m": {
+        "src": "/api/owner/guide/o-accounts-m.webp",
+        "w": 390,
+        "h": 760,
+        "target": {
+          "x": 0.09230769230769231,
+          "y": 0.4710526315789474,
+          "w": 0.8153846153846154,
+          "h": 0.05789473684210526
+        }
+      },
+      "d": {
+        "src": "/api/owner/guide/o-accounts-d.webp",
+        "w": 1280,
+        "h": 800,
+        "target": {
+          "x": 0.290625,
+          "y": 0.77,
+          "w": 0.29375,
           "h": 0.055
         }
       }
@@ -766,7 +794,7 @@
         "h": 800,
         "target": {
           "x": 0.015625,
-          "y": 0.440625,
+          "y": 0.495625,
           "w": 0.19296875,
           "h": 0.0525
         }
@@ -951,7 +979,7 @@
     {
       "key": "o-code",
       "who": "owner",
-      "caption": "If asked, type the code from your authenticator app.",
+      "caption": "If asked, type your password.",
       "detail": "It's asked once and then stays valid for 10 minutes.",
       "m": {
         "src": "/api/owner/guide/o-code-m.webp",
@@ -959,9 +987,9 @@
         "h": 760,
         "target": {
           "x": 0.06153846153846154,
-          "y": 0.7034333881578947,
-          "w": 0.12904647435897437,
-          "h": 0.08075657894736842
+          "y": 0.7210526315789474,
+          "w": 0.8769230769230769,
+          "h": 0.06315789473684211
         }
       },
       "d": {
@@ -970,9 +998,9 @@
         "h": 800,
         "target": {
           "x": 0.35,
-          "y": 0.5087890625,
-          "w": 0.04478759765625,
-          "h": 0.0873828125
+          "y": 0.54,
+          "w": 0.3,
+          "h": 0.06
         }
       }
     },
@@ -1144,7 +1172,7 @@
     {
       "key": "l-details",
       "who": "owner",
-      "caption": "Type your email and password, then tap Continue.",
+      "caption": "Type your email and password, then tap Sign in.",
       "detail": "A quick robot check runs by itself. After 5 wrong tries, sign-in pauses for 15 minutes to stop guessing.",
       "m": {
         "src": "/guide/l-details-m.webp",
@@ -1166,62 +1194,6 @@
           "y": 0.59537109375,
           "w": 0.3,
           "h": 0.065
-        }
-      }
-    },
-    {
-      "key": "l-code",
-      "who": "owner",
-      "caption": "Open your authenticator app and type the 6-digit code.",
-      "detail": "Google or Microsoft Authenticator shows a new code every 30 seconds. Type the one on screen now, then tap Sign in.",
-      "m": {
-        "src": "/guide/l-code-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.05128205128205128,
-          "y": 0.47189555921052634,
-          "w": 0.13245192307692308,
-          "h": 0.08287417763157895
-        }
-      },
-      "d": {
-        "src": "/guide/l-code-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.05,
-          "y": 0.478984375,
-          "w": 0.04478759765625,
-          "h": 0.0873828125
-        }
-      }
-    },
-    {
-      "key": "l-backup",
-      "who": "owner",
-      "caption": "Lost your phone? Tap Use a backup code.",
-      "detail": "Type one of the 10 backup codes you saved when the account was made. Each one works once, so cross it off after using it.",
-      "m": {
-        "src": "/guide/l-backup-m.webp",
-        "w": 390,
-        "h": 760,
-        "target": {
-          "x": 0.05128205128205128,
-          "y": 0.500390625,
-          "w": 0.8974358974358975,
-          "h": 0.06315789473684211
-        }
-      },
-      "d": {
-        "src": "/guide/l-backup-d.webp",
-        "w": 1280,
-        "h": 800,
-        "target": {
-          "x": 0.05,
-          "y": 0.51017578125,
-          "w": 0.3,
-          "h": 0.06
         }
       }
     },
@@ -1257,7 +1229,7 @@
       "key": "o-overview",
       "who": "owner",
       "caption": "You're in. You stay signed in on this device for 7 days.",
-      "detail": "Important actions still ask for your authenticator code. Sign out from the button at the bottom of the menu when you're done on a shared computer.",
+      "detail": "Important actions still ask for your password. Sign out from the button at the bottom of the menu when you're done on a shared computer.",
       "m": {
         "src": "/api/owner/guide/o-overview-m.webp",
         "w": 390,

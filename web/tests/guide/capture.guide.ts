@@ -306,6 +306,12 @@ test("record the guide screens", async ({ browser }) => {
   await both(o, "o-pages", (p) => p.getByRole("link", { name: "Details" }).first());
   await o.goto("/ar-hq/security");
   await both(o, "o-security", (p) => p.getByRole("button", { name: "Sign out everywhere" }));
+  // The test setups raise the seat caps; show the real ones (2 admins, 2 superadmins).
+  fixture("console-caps", "2", "2");
+  await o.goto("/ar-hq/accounts");
+  await expect(o.getByText("Admins: 0 of 2", { exact: false })).toBeVisible();
+  await both(o, "o-accounts", (p) => p.getByRole("button", { name: "Send invite" }));
+  fixture("console-caps", "1000", "1000");
   await o.goto("/ar-hq/help");
   await both(o, "o-help", (p) => p.getByRole("link", { name: "How to use" }));
 
@@ -327,14 +333,14 @@ function writeManifests() {
     step("l-details", "Type your email and password, then tap Sign in.", "A quick robot check runs by itself. After 5 wrong tries, sign-in pauses for 15 minutes to stop guessing."),
     step("l-passkey", "Faster next time: use a passkey.", "After you add a passkey on the Security page, tap Use a passkey here and unlock with your fingerprint or face. No password or code needed."),
   ];
-  const signedIn = step("o-overview", "You're in. You stay signed in on this device for 7 days.", "Important actions still ask for your authenticator code. Sign out from the button at the bottom of the menu when you're done on a shared computer.");
+  const signedIn = step("o-overview", "You're in. You stay signed in on this device for 7 days.", "Important actions still ask for your password. Sign out from the button at the bottom of the menu when you're done on a shared computer.");
 
   const dashboard = [
     step("o-overview", "Overview is your home screen.", "It shows how many cards you have, how many are active or in stock, your latest batches, and anyone waiting for your approval."),
     step("o-traffic", "Traffic on Overview shows every shop's visits together.", "Views, QR scans, NFC taps, shared-link views, visitors and button clicks, for 7 or 30 days, and the 5 busiest shops. Visitors are counted once per day. Phone and email taps are approximate."),
     step("o-generate", "To make new cards, tap Generate batch.", "A batch is one print run, from 1 to 5,000 cards. Each card gets its own QR and ID."),
     step("o-generate-form", "Name the batch, choose how many cards, then tap Generate.", "Use a name you'll recognise later, such as the month or the market you're printing for."),
-    step("o-code", "Type the 6-digit code from your authenticator app.", "Generating cards and other important actions ask for it, so nobody else can use your account. It then stays valid for 10 minutes."),
+    step("o-code", "Type your password to confirm.", "Generating cards and other important actions ask for it, so nobody else can use your account. It then stays valid for 10 minutes."),
     step("o-batch-ready", "Tap Download print file and send it to your printer.", "It has the front of every card and a list of the card links. You can download it again from the batch page."),
     step("o-stock", "When the printed cards arrive, tap Mark as in stock.", "Until then the cards show as Not in stock yet. Only cards in stock can be set up, and you approve every sign-up."),
     step("o-export", "Export list downloads the batch's card IDs, links and statuses.", "Keep it for your records, or use the links to write NFC tags."),
@@ -350,13 +356,14 @@ function writeManifests() {
     step("o-status", "Not sure what a status means? Tap What do the statuses mean?", "Each status gets one plain sentence, for example In stock: ready, whoever has it can send a sign-up request."),
     step("o-preview", "The arrow button shows what a scan of that card opens.", "It opens in a new tab, so you stay in the console. Your preview isn't counted as a scan."),
     step("o-replace", "A shop's card is damaged or lost? Tap Replace.", "Pick the new card from the list or scan it. Choose whether the old card keeps working. Add a short reason. The shop keeps its page and numbers."),
-    step("o-more-cards", "A shop wants more cards? Tap More cards.", "Same card prints more copies of a card they have. New card makes new cards already linked to the shop. From stock links a printed card. Each one asks for your authenticator code."),
+    step("o-more-cards", "A shop wants more cards? Tap More cards.", "Same card prints more copies of a card they have. New card makes new cards already linked to the shop. From stock links a printed card. Each one asks for your password."),
     step("o-deactivate", "Lost or stolen cards? Tap Deactivate.", "Works on any card in stock, so nobody can set it up."),
     step("o-deactivate-ok", "Confirm with Deactivate.", "The card goes On hold. Nothing else changes."),
     step("o-activate", "Tap Activate to bring it back.", "The card goes back In stock and can be set up again."),
     step("o-batches", "Batches lists every print run.", "Open one to download its print file, mark it in stock, or see its cards."),
     step("o-pages", "Live pages shows every shop page that's online.", "Each page shows its owner, 30-day traffic, cards and any problem, such as no working buttons. Tap Details to open that shop."),
-    step("o-security", "Security: add a passkey, or sign out on every device.", "Use Sign out everywhere if you think someone else knows your password, then change it."),
+    step("o-security", "Security: change your password, add a passkey, or sign out on every device.", "Use Sign out everywhere if you think someone else knows your password, then change it."),
+    step("o-accounts", "Accounts: add up to 2 admins, or another superadmin with an email code.", "Admins get an email link to set their password. To add a superadmin, we email you a 6-digit code first. Disable or Remove signs an account out at once."),
     step("o-help", "Need a reminder? Open How to use at any time.", "Every page also has a Watch how this works link that jumps to the right step."),
   ];
 
@@ -369,7 +376,7 @@ function writeManifests() {
     step("o-waiting", "You see them under Waiting for approval.", "Tap Users, or the shop's name, to open the request."),
     step("o-review", "Check the name, mobile number and email.", "Anyone holding a card in stock can send a request. Call the number if you're not sure it's really them."),
     step("o-approve", "Then tap Approve.", "The card ID, the time of the request, the device and how many requests the card has had are shown to help you spot anything odd."),
-    step("o-code", "If asked, type the code from your authenticator app.", "It's asked once and then stays valid for 10 minutes."),
+    step("o-code", "If asked, type your password.", "It's asked once and then stays valid for 10 minutes."),
     step("o-approved", "Done on your side. The customer is emailed a 6-digit code.", "Only their inbox has the code, and it works only with their password."),
     step("c-email", "The customer opens the email with the code.", "The code works for 7 days."),
     step("c-signin", "They open Sign in and type their email and password.", "The same email and password they chose at set-up."),

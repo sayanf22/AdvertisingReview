@@ -4,6 +4,7 @@ import { m } from "motion/react";
 import { cn } from "@/lib/cn";
 import type { Profile } from "@/lib/types";
 import { About, Avatar, LinkStack, SaveContact, Section, TopGlow, sec, stagger } from "./parts";
+import { RatingSection } from "./rating-block";
 
 /** Logo first, buttons stacked. Business and personal pages. */
 export function CentredTemplate({ profile }: { profile: Profile }) {
@@ -33,6 +34,7 @@ export function CentredTemplate({ profile }: { profile: Profile }) {
       <Section id="links" profile={profile} className="relative mt-8">
         <LinkStack profile={profile} />
       </Section>
+      <RatingSection profile={profile} className="relative mt-8" />
     </m.div>
   );
 }

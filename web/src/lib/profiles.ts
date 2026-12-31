@@ -70,6 +70,7 @@ export const profiles: Profile[] = [
     kind: "business",
     preset: "b-classic",
     slug: "mehra-sweets",
+    reviews: { enabled: true, googleUrl: "" },
     name: "Mehra Sweets",
     category: "Sweet shop",
     tagline: "Fresh mithai, every morning.",
@@ -87,6 +88,7 @@ export const profiles: Profile[] = [
     kind: "business",
     preset: "b-grid",
     slug: "urban-cuts",
+    reviews: { enabled: true, googleUrl: "" },
     name: "Urban Cuts",
     category: "Salon",
     tagline: "Cuts, colour and grooming.",
@@ -105,6 +107,7 @@ export const profiles: Profile[] = [
     kind: "business",
     preset: "b-gallery",
     slug: "green-leaf-cafe",
+    reviews: { enabled: true, googleUrl: "" },
     name: "Green Leaf Café",
     category: "Café",
     tagline: "Coffee, bakes and a quiet corner.",
@@ -123,6 +126,7 @@ export const profiles: Profile[] = [
     kind: "business",
     preset: "b-glow",
     slug: "fitzone-gym",
+    reviews: { enabled: true, googleUrl: "" },
     name: "FitZone Gym",
     category: "Gym",
     tagline: "Train with us.",
@@ -140,6 +144,7 @@ export const profiles: Profile[] = [
     kind: "menu",
     preset: "m-classic",
     slug: "spice-route",
+    reviews: { enabled: true, googleUrl: "" },
     name: "Spice Route Kitchen",
     category: "North Indian",
     tagline: "Dine-in menu",
@@ -213,6 +218,8 @@ export function starterProfile(kind: ProfileKind, name = "", menuMode: "pages" |
   const base = structuredClone(sampleFor(kind));
   // Demo photos belong to the sample pages only; a draft holds nothing but the account's own uploads.
   base.gallery = base.gallery.map(({ id, label }) => ({ id, label }));
+  // The star rating block starts off on new pages; the shop switches it on in the editor.
+  delete base.reviews;
   base.menu = base.menu?.map((c) => ({ ...c, items: c.items.map((item) => ({ ...item, img: undefined })) }));
   if (kind === "menu") {
     base.menuMode = menuMode;

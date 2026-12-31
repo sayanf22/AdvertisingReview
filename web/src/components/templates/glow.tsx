@@ -6,6 +6,7 @@ import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
 import type { Profile } from "@/lib/types";
 import { About, Avatar, LinkA, SaveContact, Section, sec, stagger } from "./parts";
+import { RatingSection } from "./rating-block";
 
 /** Dark page with a soft colour glow, a large logo and roomy button rows. */
 export function GlowTemplate({ profile }: { profile: Profile }) {
@@ -63,6 +64,7 @@ export function GlowTemplate({ profile }: { profile: Profile }) {
       </Section>
 
       <About profile={profile} defaultAlign="left" defaultTone="card" className="relative mt-8" />
+      <RatingSection profile={profile} className="relative mt-8" />
     </m.div>
   );
 }

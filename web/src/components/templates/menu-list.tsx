@@ -5,6 +5,7 @@ import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
 import type { Profile } from "@/lib/types";
 import { About, Avatar, LinkA, Section, sec, stagger } from "./parts";
+import { RatingSection } from "./rating-block";
 import { CategoryChips, DishThumb, MenuPages, VegMark, useMenuNav } from "./menu-parts";
 
 /** View-only restaurant menu: uploaded menu pages, or a clean dish list. */
@@ -77,6 +78,7 @@ export function MenuListTemplate({ profile }: { profile: Profile }) {
           ))}
         </div>
       </Section>
+      <RatingSection profile={profile} className="mt-5" />
     </m.div>
   );
 }

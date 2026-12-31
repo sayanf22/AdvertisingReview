@@ -35,28 +35,34 @@ export const sectionLabels: Record<SectionId, string> = {
   gallery: "Photos",
   menu: "Menu",
   vehicle: "Alerts",
+  reviews: "Star rating",
 };
 
 export function sec(profile: Profile, id: SectionId): SectionSettings {
   return profile.sections?.[id] ?? {};
 }
 
-/** Wraps a template section: hides it when switched off and makes it selectable in the editor. */
+/**
+ * Wraps a template section: hides it when switched off and makes it selectable in the editor. `hidden`
+ * overrides the section setting (the star rating block is switched by `profile.reviews.enabled`).
+ */
 export function Section({
   id,
   profile,
   className,
   children,
   as = "section",
+  hidden: hiddenOverride,
 }: {
   id: SectionId;
   profile: Profile;
   className?: string;
   children: React.ReactNode;
   as?: "section" | "div" | "header";
+  hidden?: boolean;
 }) {
   const { editing, selected, select } = useContext(EditContext);
-  const hidden = sec(profile, id).hidden;
+  const hidden = hiddenOverride ?? sec(profile, id).hidden;
   if (hidden && !editing) return null;
   const Tag = m[as] as typeof m.div;
 

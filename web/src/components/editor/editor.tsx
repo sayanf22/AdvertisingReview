@@ -29,6 +29,7 @@ const blurbs: Record<SectionId, string> = {
   gallery: "Photo slides",
   menu: "Menu photos or dishes",
   vehicle: "One-tap messages to the owner",
+  reviews: "Customers rate your page",
 };
 
 export function Editor() {
@@ -48,7 +49,9 @@ export function Editor() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const sections = layoutSections[profile.template];
+  // The star rating block is for Business and QR Menu pages only.
+  const rated = profile.kind === "business" || profile.kind === "menu";
+  const sections = layoutSections[profile.template].filter((s) => rated || s.id !== "reviews");
   const tabs: Tab[] = account.kind === "vehicle" ? ["content", "design"] : ["content", "design", "ai"];
 
   useEffect(() => {
@@ -241,27 +244,32 @@ type UP = { profile: Profile; update: (p: Partial<Profile>) => void };
 function SectionRow({ id, label, profile, update, onOpen }: UP & { id: SectionId; label: string; onOpen: () => void }) {
   const { s, set } = useSection(profile, update, id);
   const canHide = id !== "header";
+  // The star rating row switches `reviews.enabled` (off until the shop turns it on), not a section setting.
+  const rating = id === "reviews";
+  const hidden = rating ? profile.reviews?.enabled !== true : s.hidden === true;
+  const toggle = () =>
+    rating ? update({ reviews: { enabled: hidden, googleUrl: profile.reviews?.googleUrl ?? "" } }) : set({ hidden: !s.hidden });
   return (
-    <li className={cn("flex items-center gap-2 rounded-2xl border border-line bg-paper p-2 pl-3 transition-colors hover:border-ink", s.hidden && "opacity-60")}>
+    <li className={cn("flex items-center gap-2 rounded-2xl border border-line bg-paper p-2 pl-3 transition-colors hover:border-ink", hidden && "opacity-60")}>
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 py-1.5 text-left">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-mist">
           <SectionIcon id={id} className="size-[1.1rem]" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[0.9375rem] font-bold">{label}</span>
-          <span className="block truncate text-sm text-slate">{s.hidden ? "Hidden" : blurbs[id]}</span>
+          <span className="block truncate text-sm text-slate">{hidden ? (rating ? "Off" : "Hidden") : blurbs[id]}</span>
         </span>
         <ChevronRight className="size-5 shrink-0 text-slate" />
       </button>
       {canHide && (
         <button
           type="button"
-          onClick={() => set({ hidden: !s.hidden })}
-          aria-label={s.hidden ? `Show ${label}` : `Hide ${label}`}
-          title={s.hidden ? "Show" : "Hide"}
+          onClick={toggle}
+          aria-label={hidden ? `Show ${label}` : `Hide ${label}`}
+          title={hidden ? "Show" : "Hide"}
           className="grid size-10 shrink-0 place-items-center rounded-full text-graphite hover:bg-mist hover:text-ink"
         >
-          {s.hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </button>
       )}
     </li>

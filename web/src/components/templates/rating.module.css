@@ -1,0 +1,96 @@
+/*
+ * Star rating block: the drawn emoji (src/components/templates/rating-block.tsx). Each line has
+ * pathLength="1", so a dash of 1 offset by 1 hides it and the draw animates stroke-dashoffset to 0,
+ * one path after another (--i). The face tint and the filled heart only fade and scale in. Static under
+ * prefers-reduced-motion and when the page's motion setting is off. Theme variables only.
+ */
+.emoji {
+  display: block;
+  width: 5.5rem;
+  height: 5.5rem;
+  margin-inline: auto;
+  overflow: visible;
+  color: var(--t-accent);
+}
+
+.face {
+  fill: color-mix(in oklab, var(--t-accent) 12%, transparent);
+  stroke: none;
+  opacity: 0;
+  animation: fade 0.5s ease-out 0.05s forwards;
+}
+
+.line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 0.6s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 140ms + 80ms);
+}
+
+.fill {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 140ms + 80ms);
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face,
+  .line,
+  .fill {
+    animation: none;
+  }
+  .line {
+    stroke-dashoffset: 0;
+  }
+  .face,
+  .fill {
+    opacity: 1;
+  }
+}
+
+:global(.tpl[data-animate="off"]) .face,
+:global(.tpl[data-animate="off"]) .line,
+:global(.tpl[data-animate="off"]) .fill {
+  animation: none;
+}
+
+:global(.tpl[data-animate="off"]) .line {
+  stroke-dashoffset: 0;
+}
+
+:global(.tpl[data-animate="off"]) .face,
+:global(.tpl[data-animate="off"]) .fill {
+  opacity: 1;
+}

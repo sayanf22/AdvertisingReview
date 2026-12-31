@@ -7,6 +7,7 @@ import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
 import type { Profile } from "@/lib/types";
 import { About, Avatar, LinkA, PhotoSlot, Section, ease, sec, stagger } from "./parts";
+import { RatingSection } from "./rating-block";
 
 const SLIDE_MS = 4500;
 
@@ -114,6 +115,7 @@ export function ShowcaseTemplate({ profile }: { profile: Profile }) {
       </Section>
 
       <About profile={profile} defaultAlign="center" defaultTone="plain" title="" className="mt-7" />
+      <RatingSection profile={profile} className="mt-7" />
     </m.div>
   );
 }

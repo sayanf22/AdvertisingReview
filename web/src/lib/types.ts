@@ -62,7 +62,7 @@ export type ProfileStyle = {
   animate: boolean;
 };
 
-export type SectionId = "header" | "about" | "links" | "gallery" | "menu" | "vehicle";
+export type SectionId = "header" | "about" | "links" | "gallery" | "menu" | "vehicle" | "reviews";
 
 /** Per-section settings, edited by tapping a section in the preview. */
 export type SectionSettings = {

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea, inputClass } from "@/components/ui/field";
 import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
+import { googleReviewUrlAllowed } from "@/lib/google-review";
 import { phoneAllowed } from "@/lib/link-href";
 import type { LinkKind, MenuCategory, MenuMode, Profile, ProfileLink, SectionId, SectionSettings } from "@/lib/types";
 
@@ -661,6 +662,62 @@ export function VehicleEditor({ profile, update }: P) {
   );
 }
 
+/**
+ * Star rating block (Business and QR Menu). The switch writes `reviews.enabled` and keeps the link. The
+ * server refuses a draft whose link is not a Google review address (src/lib/google-review.ts), so the
+ * field says so before that happens.
+ */
+export function ReviewsEditor({ profile, update }: P) {
+  const id = useId();
+  const reviews = profile.reviews ?? { enabled: false, googleUrl: "" };
+  const urlOk = !reviews.googleUrl || googleReviewUrlAllowed(reviews.googleUrl);
+  return (
+    <div className="space-y-6">
+      <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-mist px-4 py-3">
+        <span className="text-sm font-semibold">Show star rating on my page</span>
+        <span className="relative inline-flex">
+          <input
+            type="checkbox"
+            checked={reviews.enabled}
+            onChange={(e) => update({ reviews: { ...reviews, enabled: e.target.checked } })}
+            className="peer sr-only"
+          />
+          <span className="h-6 w-11 rounded-full bg-steel transition-colors peer-checked:bg-ink" />
+          <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-paper shadow transition-transform peer-checked:translate-x-5" />
+        </span>
+      </label>
+      <p className="text-sm text-slate">Visitors tap 1 to 5 stars. 1 to 3 stars can leave you a private note, which you read under Reviews in your dashboard.</p>
+      <Field label="Google review link" htmlFor={`${id}-g`}>
+        <Input
+          id={`${id}-g`}
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          value={reviews.googleUrl}
+          maxLength={300}
+          placeholder="https://g.page/r/…/review"
+          aria-invalid={!urlOk}
+          aria-describedby={`${id}-gh`}
+          onChange={(e) => update({ reviews: { ...reviews, googleUrl: e.target.value.trim() } })}
+        />
+      </Field>
+      {!urlOk && (
+        <p className="rounded-2xl bg-mist px-4 py-3 text-sm font-semibold" role="alert">
+          Use your Google review link (https://g.page/… or https://search.google.com/…).
+        </p>
+      )}
+      <div id={`${id}-gh`} className="space-y-2 text-sm text-slate">
+        <p>Paste your Google review link (it starts with https://g.page/ or https://search.google.com/). Without one, 4 and 5 stars show a thank-you.</p>
+        <p>
+          Google&apos;s review policy doesn&apos;t allow sending only happy customers to Google (review gating), and Google may remove your reviews if it
+          finds this.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function IconBtn({ label, children, ...rest }: { label: string; children: React.ReactNode } & React.ComponentProps<"button">) {
   return (
     <button
@@ -682,4 +739,5 @@ export const sectionEditors: Record<SectionId, React.ComponentType<P>> = {
   gallery: GalleryEditor,
   menu: MenuEditor,
   vehicle: VehicleEditor,
+  reviews: ReviewsEditor,
 };

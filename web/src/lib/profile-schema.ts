@@ -168,6 +168,7 @@ export const profileSchema = z.strictObject({
     gallery: section.optional(),
     menu: section.optional(),
     vehicle: section.optional(),
+    reviews: section.optional(),
   }),
   menuMode: menuModeSchema.optional(),
   menuPages: z.array(photo(CAPS.menuPageLabel)).max(CAPS.menuPages).optional(),

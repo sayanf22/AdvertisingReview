@@ -6,6 +6,7 @@ import { LinkIcon, linkKindLabel } from "@/components/ui/link-icon";
 import { cn } from "@/lib/cn";
 import type { Profile } from "@/lib/types";
 import { About, LinkA, SaveContact, Section, ease, sec, stagger } from "./parts";
+import { RatingSection } from "./rating-block";
 
 /** Bold hero card, tap-ready tiles, sticky main action. */
 export function HeroGridTemplate({ profile }: { profile: Profile }) {
@@ -77,6 +78,7 @@ export function HeroGridTemplate({ profile }: { profile: Profile }) {
       </Section>
 
       <About profile={profile} defaultAlign="left" defaultTone="card" className="mt-3" />
+      <RatingSection profile={profile} className="mt-3" />
 
       <div className="mt-auto pt-5">
         {primary && !sec(profile, "links").hidden && (

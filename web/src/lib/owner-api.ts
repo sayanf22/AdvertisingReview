@@ -263,6 +263,40 @@ export const reactivateUser = (userId: string) => post<{ ok: true }>(`/api/owner
 /** Step-up. Only for a shop with an open deletion request; `confirm` is what the owner typed (must be ERASE). */
 export const eraseUser = (userId: string, confirm: string) => post<{ ok: true; cards: string[] }>(`/api/owner/users/${encodeURIComponent(userId)}/erase`, { confirm });
 
+/* ---------- console accounts (superadmin only) ---------- */
+
+export type ConsoleAccountRow = {
+  id: string;
+  name: string;
+  email: string;
+  role: "superadmin" | "admin";
+  /** invited: the set-password link was sent and not used yet; disabled: can't sign in until enabled. */
+  state: "active" | "invited" | "disabled";
+  inviteExpiresAt: string | null;
+  createdAt: string;
+  /** The signed-in account. */
+  you: boolean;
+};
+export type ConsoleSeats = { used: number; max: number };
+export type ConsoleAccountList = { accounts: ConsoleAccountRow[]; seats: { admins: ConsoleSeats; superadmins: ConsoleSeats } };
+
+const adminPath = (userId: string, action: string) => `/api/owner/admins/${encodeURIComponent(userId)}/${action}`;
+export const listConsoleAccounts = () => owner<ConsoleAccountList>("/api/owner/admins");
+/** Emails a 24-hour set-password link to a new admin. Step-up. 409 admin_limit / email_taken. */
+export const inviteAdmin = (name: string, email: string) => post<{ ok: true; id: string }>("/api/owner/admins", { name, email });
+/** The following need step-up. */
+export const resendInvite = (userId: string) => post<{ ok: true }>(adminPath(userId, "resend-invite"));
+export const cancelInvite = (userId: string) => post<{ ok: true }>(adminPath(userId, "cancel-invite"));
+export const disableAccount = (userId: string) => post<{ ok: true; sessionsRevoked: number }>(adminPath(userId, "disable"));
+export const enableAccount = (userId: string) => post<{ ok: true }>(adminPath(userId, "enable"));
+export const removeAccount = (userId: string) => post<{ ok: true }>(adminPath(userId, "remove"));
+export const demoteAccount = (userId: string) => post<{ ok: true }>(adminPath(userId, "demote"));
+export type SuperadminIntent = { kind: "invite"; name: string; email: string } | { kind: "promote"; userId: string };
+/** Emails a 6-digit code to the signed-in superadmin for this action (no step-up: the code is the proof). */
+export const startSuperadmin = (intent: SuperadminIntent) => post<{ ok: true; expiresIn: number; resendIn: number }>("/api/owner/superadmins/start", intent);
+/** The emailed code; the server runs the action it stored at start. */
+export const confirmSuperadmin = (code: string) => post<{ ok: true; action: "invite" | "promote"; id: string }>("/api/owner/superadmins/confirm", { code });
+
 /* ---------- loading hook ---------- */
 
 /**

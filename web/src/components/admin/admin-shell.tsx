@@ -1,6 +1,6 @@
 "use client";
 
-import { Boxes, Building2, CirclePlay, KeyRound, LayoutDashboard, LogOut, QrCode, ShieldCheck, Users } from "lucide-react";
+import { Boxes, Building2, CirclePlay, KeyRound, LayoutDashboard, LogOut, QrCode, ShieldCheck, UserCog, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -9,6 +9,7 @@ import { signOut as endSession } from "@/lib/auth";
 import { OWNER_BASE } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { listUsers } from "@/lib/owner-api";
+import type { ConsoleRole } from "@/server/auth/console-roles";
 import { StepUpProvider } from "./step-up";
 
 const nav = [
@@ -27,15 +28,20 @@ const GUIDE_STEP: Record<string, string> = {
   [`${OWNER_BASE}/codes`]: "o-active",
   [`${OWNER_BASE}/businesses`]: "o-pages",
   [`${OWNER_BASE}/security`]: "o-security",
+  [`${OWNER_BASE}/accounts`]: "o-accounts",
 };
 /** A shop's details page (/users/{id}) has its own step. */
 const guideStep = (path: string) => GUIDE_STEP[path] ?? (path.startsWith(`${OWNER_BASE}/users/`) ? "o-user-detail" : undefined);
 
+/** Superadmins only (console accounts D4); the page and its endpoints check again on the server. */
+const ACCOUNTS = { href: `${OWNER_BASE}/accounts`, label: "Accounts", icon: UserCog };
+
 /**
- * The console frame. Rendered only for an owner session (src/app/ar-hq/(panel)/layout.tsx checks it on
- * the server and passes the owner's email); every console endpoint checks again.
+ * The console frame. Rendered only for a console session (src/app/ar-hq/(panel)/layout.tsx checks it on
+ * the server and passes the email and the role); every console endpoint checks again. `role` only
+ * decides what is shown: the Accounts link appears for superadmins.
  */
-export function AdminShell({ email, children }: { email: string; children: React.ReactNode }) {
+export function AdminShell({ email, role, children }: { email: string; role: ConsoleRole; children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [pending, setPending] = useState(0);
@@ -72,6 +78,8 @@ export function AdminShell({ email, children }: { email: string; children: React
     ) : null;
 
   const securityOn = isActive(`${OWNER_BASE}/security`);
+  const accountsOn = isActive(ACCOUNTS.href);
+  const sideNav = role === "superadmin" ? [...nav, ACCOUNTS] : nav;
   const helpOn = isActive(`${OWNER_BASE}/help`);
 
   return (
@@ -83,7 +91,7 @@ export function AdminShell({ email, children }: { email: string; children: React
             <ShieldCheck className="size-3.5" /> Owner console
           </p>
           <nav className="mt-8 space-y-1" aria-label="Owner">
-            {nav.map((n) => {
+            {sideNav.map((n) => {
               const on = isActive(n.href);
               return (
                 <Link
@@ -110,7 +118,7 @@ export function AdminShell({ email, children }: { email: string; children: React
           <div className="mt-auto flex items-center gap-3 rounded-2xl border border-line p-3">
             <span className="grid size-9 place-items-center rounded-full bg-ink text-xs font-bold text-paper">OW</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">Owner</span>
+              <span className="block truncate text-sm font-semibold">{role === "superadmin" ? "Superadmin" : "Admin"}</span>
               <span className="block truncate text-xs text-slate">{email}</span>
             </span>
             <Link
@@ -137,6 +145,15 @@ export function AdminShell({ email, children }: { email: string; children: React
           <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-paper/90 px-4 backdrop-blur lg:hidden">
             <Logo href={OWNER_BASE} />
             <div className="flex items-center gap-2">
+              {role === "superadmin" && (
+                <Link
+                  href={ACCOUNTS.href}
+                  aria-label="Accounts"
+                  className={cn("grid size-10 shrink-0 place-items-center rounded-full border", accountsOn ? "border-ink bg-ink text-paper" : "border-line")}
+                >
+                  <UserCog className="size-4" />
+                </Link>
+              )}
               <Link
                 href={`${OWNER_BASE}/help`}
                 aria-label="How to use"

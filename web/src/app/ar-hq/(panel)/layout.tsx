@@ -16,5 +16,9 @@ export const metadata: Metadata = {
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const owner = await currentConsole();
   if (!owner) notFound();
-  return <AdminShell email={owner.user.email}>{children}</AdminShell>;
+  return (
+    <AdminShell email={owner.user.email} role={owner.consoleRole}>
+      {children}
+    </AdminShell>
+  );
 }

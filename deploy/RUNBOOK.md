@@ -246,7 +246,7 @@ Fill in the values marked `FILL IN`:
 | `DEEPSEEK_API_KEY` | optional |
 | `UPTIME_QR_ID` | later, in step 11 |
 | `BACKUP_AGE_RECIPIENT`, `BACKUP_RCLONE_REMOTE` | step 13 (both required before go-live) |
-| `MEDIA_STORAGE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `BACKUP_MEDIA_RCLONE_REMOTE` | optional: leave `local` and empty until step 19 |
+| `MEDIA_STORAGE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `BACKUP_MEDIA_RCLONE_REMOTE` | optional: leave `local` and empty until step 20 |
 
 Leave everything else as generated. Check that `APP_URL`, `APP_HOSTNAME`, `NEXT_PUBLIC_APP_URL` and
 `BETTER_AUTH_URL` all say `https://desintotap.in` / `desintotap.in`.
@@ -363,9 +363,9 @@ Put the public key (`age1...`) into `BACKUP_AGE_RECIPIENT` in `/etc/designtotap/
 
 A backup that lives only on the VPS dies with it (disk failure, a cancelled plan, a take-over). Every night's file is
 also copied to a Cloudflare R2 bucket. Uploaded images stay on the VPS disk (`/var/lib/designtotap/media`); they are
-inside every backup file, so the R2 copy covers them too. After step 19 (images in R2) new images live in the R2
+inside every backup file, so the R2 copy covers them too. After step 20 (images in R2) new images live in the R2
 media bucket instead: the nightly backup then also copies every image it doesn't find under `media/` in this
-backups bucket, with a read-only token on the media bucket (step 19.3). Each copy is locked for 30 days, and the
+backups bucket, with a read-only token on the media bucket (step 20.3). Each copy is locked for 30 days, and the
 31-day rule of item 4 deletes it the day after, so the next nightly backup copies the image again with a fresh lock.
 These copies are plain WebP files (the backup files are encrypted, the image copies are not); the bucket is private.
 With `MEDIA_STORAGE=r2` and no `BACKUP_MEDIA_RCLONE_REMOTE`, the backup fails and emails `ALERT_EMAIL` every night
@@ -391,7 +391,7 @@ about 30 writes and a few MB to a few GB per month. Cloudflare's prices are on
 4. Bucket → **Settings → Object lifecycle rules → Add rule**: name `delete-after-90-days`, no prefix, **delete objects
    90 days** after upload. This keeps the bill and the bucket small; the lock above wins for the first 30 days.
    Add a second rule: name `media-after-31-days`, prefix `media/`, **delete objects 31 days** after upload. It
-   matters only after step 19 (images in R2): the nightly backup then copies each live image again about once a
+   matters only after step 20 (images in R2): the nightly backup then copies each live image again about once a
    month, so its copy is locked for all but a day or two of each month. Images deleted by clean-up or erasure
    leave the backups after 31 days instead of 90.
 5. R2 overview → **Manage API tokens → Create Account API token**: name `designtotap-backup-vps`, permission
@@ -468,7 +468,7 @@ systemctl list-timers 'designtotap-*' --no-pager
    them again):
    `sudo rclone copy offsite:designtotap-backups/media /var/lib/designtotap/media`, then
    `sudo chown -R designtotap:designtotap /var/lib/designtotap/media` and `sudo designtotap-media-to-r2` (with a new
-   media token, step 19.2).
+   media token, step 20.2).
 
 4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=desintotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh`
    again if the certificate was self-signed while DNS still pointed elsewhere.

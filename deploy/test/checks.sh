@@ -301,7 +301,7 @@ backup)
   [[ $(head -c 21 "$file") == "age-encryption.org/v1" ]] && pass "backup is age-encrypted" || fail "backup is not an age file"
   [[ $(stat -c '%a %U' "$file") == "600 root" ]] && pass "backup file is 600 root" || fail "backup file mode $(stat -c '%a %U' "$file")"
   if tar -tf "$file" >/dev/null 2>&1; then fail "backup readable as a plain tar"; else pass "backup is not readable without the key"; fi
-  # MEDIA_STORAGE=r2 (RUNBOOK step 19): without the read-only media remote the backup fails loudly; with
+  # MEDIA_STORAGE=r2 (RUNBOOK step 20): without the read-only media remote the backup fails loudly; with
   # it, new images are copied to <off-server>/media. Local folders stand in for both rclone remotes (the
   # app is not restarted, so it keeps running with MEDIA_STORAGE=local).
   check=/var/lib/dtt-check

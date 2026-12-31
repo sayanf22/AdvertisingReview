@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy uploaded images between the media folder and the R2 media bucket (RUNBOOK step 19), from the
+# Copy uploaded images between the media folder and the R2 media bucket (RUNBOOK step 20), from the
 # current release:
 #
 #   sudo designtotap-media-to-r2 [--dry-run] [--back]

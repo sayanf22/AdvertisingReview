@@ -217,7 +217,7 @@ export function mediaStorage(): MediaStorage {
 let other: MediaStorage | null | undefined;
 /**
  * The store MEDIA_STORAGE doesn't pick, when both exist (all four R2_ values set): MEDIA_DIR with
- * MEDIA_STORAGE=r2, the R2 bucket with MEDIA_STORAGE=local. After the switch to R2 (RUNBOOK step 19)
+ * MEDIA_STORAGE=r2, the R2 bucket with MEDIA_STORAGE=local. After the switch to R2 (RUNBOOK step 20)
  * or a rollback it still holds copies, so clean-up and erasure delete there too. Null without R2.
  */
 export function otherMediaStorage(): MediaStorage | null {

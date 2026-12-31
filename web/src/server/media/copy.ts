@@ -1,7 +1,7 @@
 import type { MediaStorage } from "./storage";
 
 /**
- * Copies every image from one media store to another (RUNBOOK step 19: local disk to R2, or back for a
+ * Copies every image from one media store to another (RUNBOOK step 20: local disk to R2, or back for a
  * rollback). A file already there with the same bytes is left alone, so a run can be repeated. Every
  * written file is read back and compared. One failing file is counted and reported; it never stops the
  * run. Error messages come from the storage drivers, which never put URLs, keys or bodies in them.

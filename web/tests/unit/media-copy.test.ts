@@ -9,7 +9,7 @@ import { diskStorage, r2Storage } from "@/server/media/storage";
 import { startS3Stub, type S3Stub } from "../support/s3-stub";
 import { testEnv } from "../support/test-env";
 
-/** Copy tool between local disk and R2 (RUNBOOK step 19), against the S3 stub. */
+/** Copy tool between local disk and R2 (RUNBOOK step 20), against the S3 stub. */
 
 const KEY_ID = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6";
 const SECRET = randomBytes(32).toString("hex");

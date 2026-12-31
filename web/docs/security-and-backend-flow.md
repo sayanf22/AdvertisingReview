@@ -132,7 +132,7 @@ by a database trigger.
   and with R2 keeps recently served images in memory (64 MB, checked against the row first, so erasure is still
   immediate). Clean-up and erasure delete from both stores when the R2 values are set (the disk copy after the
   switch, the bucket after a rollback). With R2, the nightly backup copies images to the locked backups bucket
-  with a read-only token (RUNBOOK step 19.3); a 31-day lifecycle rule on `media/` makes it copy each live image
+  with a read-only token (RUNBOOK step 20.3); a 31-day lifecycle rule on `media/` makes it copy each live image
   again monthly with a fresh 30-day lock. Root on the VPS holds read/write keys for both buckets, so a take-over
   can delete the images whose copy is between two locks (a day or two a month per image; RUNBOOK step 13).
   20 uploads an hour, 50 MB per user.

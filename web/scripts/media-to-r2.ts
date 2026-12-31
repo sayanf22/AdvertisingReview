@@ -4,7 +4,7 @@ import { copyMedia } from "../src/server/media/copy";
 import { diskStorage, r2Storage, r2Options } from "../src/server/media/storage";
 
 /**
- * Copies uploaded images between MEDIA_DIR and the R2 media bucket (deploy/RUNBOOK.md step 19):
+ * Copies uploaded images between MEDIA_DIR and the R2 media bucket (deploy/RUNBOOK.md step 20):
  *
  *   npm run media:to-r2 -- [--dry-run] [--back]
  *
@@ -28,7 +28,7 @@ async function main(): Promise<number> {
   const c = config();
   const opts = r2Options(c);
   if (!opts) {
-    process.stderr.write("Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET first (deploy/RUNBOOK.md step 19).\n");
+    process.stderr.write("Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET first (deploy/RUNBOOK.md step 20).\n");
     return 2;
   }
   const disk = diskStorage(path.resolve(c.MEDIA_DIR));

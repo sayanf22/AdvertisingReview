@@ -63,6 +63,11 @@ Unattended-Upgrade::Origins-Pattern {
         "origin=apt.postgresql.org,archive=noble-pgdg";
 };
 Unattended-Upgrade::Automatic-Reboot "false";
+// Keep the disk small (RUNBOOK section 16, Disk): remove kernels and dependencies that updates leave
+// unused. The running kernel is never removed; the newest kernel waits for the next reboot.
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
 EOF
 
 # --- 2. Node.js 26 LTS from NodeSource (signed repository, no curl | bash) ----------------------
@@ -91,6 +96,8 @@ deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https:/
 EOF
 apt-get update -q >/dev/null
 apt_install nodejs postgresql-19 postgresql-client-19
+# The downloaded .deb files are not needed once installed (unattended-upgrades cleans weekly after this).
+apt-get clean
 node_major=$(node -p 'process.versions.node.split(".")[0]')
 [[ $node_major == 26 ]] || die "Node.js 26 expected, found $(node -v)"
 require_patched_runtime
@@ -342,6 +349,11 @@ fi
 
 # --- 12. summary -------------------------------------------------------------------------------
 log "12/12 done"
+# Designtotap runs no containers. Docker (some VPS templates and Hostinger's Docker Manager install it)
+# takes disk space, runs as root and opens ports past UFW, so it should not be on this server.
+if command -v dockerd >/dev/null 2>&1 || command -v containerd >/dev/null 2>&1; then
+  note "Docker or containerd is installed but not used by Designtotap: remove it (RUNBOOK section 16, Disk)"
+fi
 load_env "$DTT_ENV_FILE" TURNSTILE_SECRET NEXT_PUBLIC_TURNSTILE_SITE_KEY RESEND_API_KEY RESEND_WEBHOOK_SECRET ALERT_EMAIL BACKUP_RCLONE_REMOTE
 empty=()
 for v in TURNSTILE_SECRET NEXT_PUBLIC_TURNSTILE_SITE_KEY RESEND_API_KEY RESEND_WEBHOOK_SECRET ALERT_EMAIL BACKUP_RCLONE_REMOTE; do [[ -n ${!v:-} ]] || empty+=("$v"); done

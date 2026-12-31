@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { googleReviewUrlAllowed } from "./google-review";
 import { phoneAllowed } from "./link-href";
 import type { Profile } from "./types";
 
@@ -45,6 +46,8 @@ export const CAPS = {
   /** Sign-up allows a 60-character name, and onboarding copies it here. */
   ownerName: 60,
   phone: 20,
+  /** Google review link of the star rating block (src/lib/google-review.ts). */
+  googleUrl: 300,
 } as const;
 
 const MEDIA = /^\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
@@ -176,6 +179,13 @@ export const profileSchema = z.strictObject({
       messages: z.array(line(CAPS.alertText)).max(CAPS.alerts),
       owner: line(CAPS.ownerName).optional(),
       phone: phone.optional(),
+    })
+    .optional(),
+  /** Star rating block (Business and QR Menu; accepted and ignored on other kinds). */
+  reviews: z
+    .strictObject({
+      enabled: z.boolean(),
+      googleUrl: z.union([z.literal(""), z.string().max(CAPS.googleUrl).refine(googleReviewUrlAllowed, "google review link")]),
     })
     .optional(),
 });

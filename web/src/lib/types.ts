@@ -89,6 +89,15 @@ export type VehicleInfo = {
   phone?: string;
 };
 
+/**
+ * Star rating block (Business and QR Menu pages). 4-5 stars send the visitor to `googleUrl` (only links
+ * that pass `googleReviewUrlAllowed` in src/lib/google-review.ts; empty = no link, a thank-you instead).
+ */
+export type ReviewSettings = {
+  enabled: boolean;
+  googleUrl: string;
+};
+
 export type Profile = {
   kind: ProfileKind;
   slug: string;
@@ -114,6 +123,8 @@ export type Profile = {
   menuPages?: GalleryItem[];
   menu?: MenuCategory[];
   vehicle?: VehicleInfo;
+  /** Star rating block; Business and QR Menu only (ignored on other kinds). Missing = off. */
+  reviews?: ReviewSettings;
 };
 
 /**

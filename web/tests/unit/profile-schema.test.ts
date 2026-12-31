@@ -140,6 +140,18 @@ describe("profile schema (D1)", () => {
     expect(starterProfile("vehicle", "", "pages", { name: "N".repeat(120) }).vehicle!.owner).toHaveLength(CAPS.ownerName);
   });
 
+  it("star rating: accepts the setting with a Google review link or none, refuses attacker links and unknown keys", () => {
+    expect(parseProfile({ ...base(), reviews: { enabled: true, googleUrl: "https://g.page/r/CabcXYZ/review" } })).not.toBeNull();
+    expect(parseProfile({ ...base(), reviews: { enabled: false, googleUrl: "" } })).not.toBeNull();
+    expect(parseProfile(base())).not.toBeNull();
+    for (const googleUrl of ["https://evil.example/r", "http://g.page/r/x", "https://g.page.evil.example/r/x", "https://www.google.com/url?q=https://evil.example", "https://evil.example@g.page/r/x", "javascript:alert(1)", `https://g.page/r/${"a".repeat(CAPS.googleUrl)}`]) {
+      expect(parseProfile({ ...base(), reviews: { enabled: true, googleUrl } }), googleUrl).toBeNull();
+    }
+    expect(parseProfile({ ...base(), reviews: { enabled: true, googleUrl: "", redirect: "https://evil.example" } })).toBeNull();
+    expect(parseProfile({ ...base(), reviews: { enabled: "yes", googleUrl: "" } })).toBeNull();
+    expect(parseProfile({ ...base(), reviews: { enabled: true } })).toBeNull();
+  });
+
   it("allows the full 15 × 60 dish menu and stays under the 512 KB cap", () => {
     const menu = Array.from({ length: CAPS.categories }, (_, c) => ({
       id: `c${c}`,

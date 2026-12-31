@@ -10,8 +10,14 @@ export function liveView(profile: Profile): Profile {
   const menuPages = profile.menuPages?.filter((p) => p.src);
   const menu = profile.menu?.filter((c) => c.items.length > 0);
   const emptyMenu = profile.kind === "menu" && !(profile.menuMode === "dishes" ? menu?.length : menuPages?.length);
+  // The star rating block shows only on Business and QR Menu pages that turned it on. The Google link
+  // never goes into the page HTML: the rating endpoint hands it out after a 4-5 star rating.
+  const rated = (profile.kind === "business" || profile.kind === "menu") && profile.reviews?.enabled === true;
+  const { reviews: _reviews, ...rest } = profile;
+  void _reviews;
   return {
-    ...profile,
+    ...rest,
+    ...(rated ? { reviews: { enabled: true, googleUrl: "" } } : {}),
     links: profile.links.filter((l) => linkHref(l) !== "#"),
     gallery,
     menuPages,

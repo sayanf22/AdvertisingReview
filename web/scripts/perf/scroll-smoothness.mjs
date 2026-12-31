@@ -618,6 +618,8 @@ const EXPERIMENTS = {
   "no-box-shadow": cssInit("* { box-shadow: none !important; }"),
   // Skip rendering of phone previews while they are off-screen.
   "previews-content-visibility": cssInit('[class*="aspect-[9/19.2]"] > div { content-visibility: auto; }'),
+  // After the fixes: the phone previews rendered all the time again (to weigh content-visibility on its own).
+  "previews-always-rendered": cssInit('[class*="aspect-[9/19.2]"] > div { content-visibility: visible !important; }'),
 };
 EXPERIMENTS.all = [EXPERIMENTS["passive-touch"], cssInit('[class*="animate-"] { animation: none !important; } .will-change-transform { will-change: auto !important; } * { backdrop-filter: none !important; } [class*="aspect-[9/19.2]"] > div { content-visibility: auto; }')].join("\n");
 // ---------- one timed run ----------

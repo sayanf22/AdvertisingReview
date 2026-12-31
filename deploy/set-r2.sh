@@ -163,13 +163,15 @@ section() { # NAME KEY_ID SECRET [extra line]
     "$1" "$2" "$3" "${V[R2_ACCOUNT_ID]}" "$extra"
 }
 # The two remotes that stay (RUNBOOK 13.6 and 20.3) and, for this check only, the app's media token.
+# acl = private on every remote: rclone 1.60 (Ubuntu 24.04) otherwise sends an x-amz-acl header R2 answers with
+# "NotImplemented"; R2 only accepts "private" (all R2 objects are private).
 remotes() {
   section offsite "${V[BACKUP_R2_ACCESS_KEY_ID]}" "${V[BACKUP_R2_SECRET_ACCESS_KEY]}" "acl = private"
-  section media-ro "${V[MEDIA_BACKUP_R2_ACCESS_KEY_ID]}" "${V[MEDIA_BACKUP_R2_SECRET_ACCESS_KEY]}"
+  section media-ro "${V[MEDIA_BACKUP_R2_ACCESS_KEY_ID]}" "${V[MEDIA_BACKUP_R2_SECRET_ACCESS_KEY]}" "acl = private"
 }
 {
   remotes
-  section media-rw "${V[R2_ACCESS_KEY_ID]}" "${V[R2_SECRET_ACCESS_KEY]}"
+  section media-rw "${V[R2_ACCESS_KEY_ID]}" "${V[R2_SECRET_ACCESS_KEY]}" "acl = private"
 } | sudo sh -c 'umask 077; cat >"$1"' _ "$tmp/check.conf"
 
 R=(sudo rclone --config "$tmp/check.conf" --retries 1 --low-level-retries 2 --contimeout 15s --timeout 60s)

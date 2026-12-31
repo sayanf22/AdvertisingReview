@@ -483,6 +483,7 @@ systemctl list-timers 'designtotap-*' --no-pager
 - The same check reads the certificate Nginx serves. With fewer than 14 days left (certbot renews at 30, so renewals
   have been failing for two weeks) it emails `ALERT_EMAIL` once for that certificate. Let's Encrypt itself stopped
   sending expiry emails in June 2025. When it comes: `sudo certbot renew`, then `sudo systemctl reload nginx`.
+- It also emails `ALERT_EMAIL` once when the disk is more than 80% full and once more above 90% (section 16, Disk).
 - The app emails the owner: new sign-ups, a card locked or put on hold, a global failure circuit tripping (many wrong
   codes or passwords at once), an owner sign-in from a new device. Backup and restore-test failures email
   `ALERT_EMAIL`.
@@ -509,7 +510,8 @@ sudo designtotap-rollback              # back to the previous working release
 sudo designtotap-rollback 20261222T101500Z-1a2b3c4d5e6f   # a specific one (ls /srv/designtotap/releases)
 ```
 
-- A release backs up the database first (from the second release on), then migrates. The last 5 releases are kept.
+- A release backs up the database first (from the second release on), then migrates. 3 releases are kept: the
+  current one, the previous one (the rollback target) and one more (section 16, Disk).
 - Rollback only switches the code and restarts; it does not undo database migrations. Migrations are written to work
   with the previous release, so this is safe. If a migration ever is not, restore the backup the release made
   (section 13) instead.
@@ -559,6 +561,50 @@ details are filled in (section 18 row 24).
 | every month | `cd web && npm audit --omit=dev` on your laptop |
 | **60 days before the domain expires** | make sure auto-renew is on and the card on file is valid (a lapsed domain breaks every printed QR). Put a calendar reminder now. |
 | when Resend warns about limits | upgrade the plan (section 6) |
+
+### Disk
+
+The VPS has a 48 GB disk. On 31 Dec 2026 it used 12 GB, about 8 GB of it in 5 full releases, the npm cache and
+an unused Docker install. `df -h /` shows the use.
+
+| What grows | Where | Kept small by |
+|---|---|---|
+| releases (each about 1.3 GB: `node_modules` 1.2 GB, the build 56 MB) | `/srv/designtotap/releases` | `release.sh` keeps 3: the current one, the previous one and one more, never deleting the current or previous one. It removes devDependencies (`npm prune --omit=dev`) and Next's build cache (`.next/cache`) from every new release, and clears `.next/cache` in the older ones |
+| npm cache (every package version ever downloaded) | `/srv/designtotap/.npm` | after each release `npm cache verify`; above 1024 MB (`NPM_CACHE_MAX_MB`) it is emptied and the next release downloads its packages again (about a minute) |
+| git copy of the repository | `/srv/designtotap/repo` | git packs it on fetch; grows only with the repository |
+| uploaded images | `/var/lib/designtotap/media` | erasure and clean-up jobs; with R2 (section 20) new images leave the disk |
+| local backups (database + images, every night) | `/var/lib/designtotap/backups` | the newest 14 are kept (`backup.sh`); with many images, 14 copies of them add up, so watch this one |
+| database and its WAL | `/var/lib/postgresql` | autovacuum; WAL up to `max_wal_size` (2 GB) |
+| logs | `/var/log/journal`, `/var/log/nginx` | journald capped at 1 GB and 90 days (setup-server.sh), logrotate for Nginx |
+| packages, old kernels, `.deb` downloads | `/usr`, `/boot`, `/var/cache/apt` | unattended-upgrades removes unused kernels and dependencies; `apt-get clean` after setup, autoclean weekly |
+
+What is never deleted by any script: `/etc/designtotap`, the images, the database, the backups, the swapfile,
+the current and the previous release.
+
+**Alert**: the uptime check (every minute) emails `ALERT_EMAIL` once when `/` is more than 80% full and once more
+above 90%. The level is forgotten when use drops 5 points below it, so the next rise alerts again.
+
+**When the alert comes** (or `df -h /` looks high):
+
+```bash
+sudo du -xh --max-depth=2 / 2>/dev/null | sort -h | tail -n 20     # what takes the space
+ls /srv/designtotap/releases                                         # more than 3? a release failed before its clean-up
+sudo apt-get autoremove --purge && sudo apt-get clean                # unused packages and old kernels
+sudo journalctl --vacuum-size=1G
+```
+
+Docker is not used. Some VPS templates and Hostinger's Docker Manager install it; it takes space, runs as root
+and can open ports past UFW. `setup-server.sh` warns when it finds it. Removing it (as on 31 Dec 2026, with
+`disk-cleanup.sh`, which also deleted the releases beyond 3 and ran the commands above):
+
+```bash
+sudo systemctl disable --now docker.socket docker.service containerd.service
+sudo apt-get purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
+sudo rm -rf /var/lib/docker /var/lib/containerd /etc/docker /docker
+sudo rm -f /etc/apt/sources.list.d/docker.list /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc
+sudo groupdel docker; sudo apt-get autoremove --purge
+sudo ss -tlnp                       # nothing from dockerd or docker-proxy; reboot to drop Docker's firewall chains
+```
 
 ### PostgreSQL settings
 

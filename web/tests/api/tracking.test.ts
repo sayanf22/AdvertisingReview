@@ -7,10 +7,11 @@ import { purgeEvents, rollupAnalytics, rotateSalts } from "@/server/analytics/jo
 import { addDays, shopDay } from "@/server/analytics/time";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
-import { alertEvents, dailySalts, dailyStats, emailSuppressions, linkEvents, scanEvents, users } from "@/server/db/schema";
+import { alertEvents, dailySalts, dailyStats, emailSuppressions, linkEvents, profiles, scanEvents, users } from "@/server/db/schema";
 import { LIMITS } from "@/server/limits";
 import { limiter } from "@/server/ratelimit";
 import { PAGE_COOKIE } from "@/server/scan/unknown-slugs";
+import { LIVE_PAGE_FIELDS } from "@/server/tracking/live-page";
 import { makeCard, scan, signedInOwner } from "../support/cards";
 import { makeOwnerAccount } from "../support/fixtures";
 import { Client, freshIp } from "../support/http";
@@ -178,6 +179,56 @@ describe("GET /go/{slug}/{linkId}", () => {
     expect(await views(page.user.id, "nfc")).toBe(0);
     await scan(`/q/${page.user.publicId}`);
     expect(await views(page.user.id, "qr")).toBe(1);
+  });
+
+  it("follows publish, card switch-off and account suspend at once, though live pages are cached (review #5)", async () => {
+    const page = await publishedPage("business", { links: LINKS });
+    const owner = await signedInOwner();
+    const go = async () => {
+      const res = await visitor().go(page.slug, "l1");
+      return { status: res.status, location: res.headers.get("location") };
+    };
+    expect(await go()).toEqual({ status: 302, location: "https://shop.example/menu" });
+
+    const moved = LINKS.map((l) => (l.id === "l1" ? { ...l, url: "shop.example/new-menu" } : l));
+    expect((await saveDraft(page, { ...page.draft, links: moved })).status).toBe(200);
+    expect(await go()).toEqual({ status: 302, location: "https://shop.example/menu" });
+    expect((await publish(page)).status).toBe(200);
+    expect(await go()).toEqual({ status: 302, location: "https://shop.example/new-menu" });
+
+    expect((await owner.client.post(`/api/owner/codes/${page.user.publicId}/switch-off`)).status).toBe(200);
+    expect((await go()).status).toBe(404);
+    expect((await owner.client.post(`/api/owner/codes/${page.user.publicId}/switch-on`)).status).toBe(200);
+    expect((await go()).status).toBe(302);
+
+    expect((await owner.client.post(`/api/owner/users/${page.user.id}/suspend`)).status).toBe(200);
+    expect((await go()).status).toBe(404);
+    expect((await visitor().beacon({ type: "view", slug: page.slug, source: "link" })).status).toBe(204);
+    expect(await views(page.user.id, "link")).toBe(0);
+    expect((await owner.client.post(`/api/owner/users/${page.user.id}/reactivate`)).status).toBe(200);
+    expect(await go()).toEqual({ status: 302, location: "https://shop.example/new-menu" });
+  });
+
+  it("reads only the links and vehicle fields of a live page (review #5 evidence)", async () => {
+    const menu = Array.from({ length: 2 }, (_, c) => ({
+      id: `c${c}`,
+      title: `Category ${c}`,
+      items: Array.from({ length: 40 }, (_, i) => ({ id: `d${c}-${i}`, name: `Dish ${c}-${i}`.padEnd(40, "x"), price: "90", desc: "Fresh".padEnd(80, "y") })),
+    }));
+    const page = await publishedPage("menu", { menuMode: "dishes", menu, links: LINKS });
+    const [row] = await withSystem((tx) =>
+      tx
+        .select({ full: sql<number>`pg_column_size(${profiles.published})`, text: sql<number>`octet_length(${profiles.published}::text)`, projection: sql<number>`octet_length((${LIVE_PAGE_FIELDS})::text)` })
+        .from(profiles)
+        .where(eq(profiles.id, page.profileId)),
+    );
+    console.log(`[evidence] live page ${page.slug}: pg_column_size(published) ${row!.full} B, published as text ${row!.text} B, projection as text ${row!.projection} B`);
+    expect(Number(row!.text)).toBeGreaterThan(12_000);
+    expect(Number(row!.projection)).toBeLessThan(1_000);
+    const v = visitor();
+    expect((await v.go(page.slug, "l1")).headers.get("location")).toBe("https://shop.example/menu");
+    expect((await v.beacon({ type: "click", slug: page.slug, linkId: "l2", kind: "phone" })).status).toBe(204);
+    expect(await clicks(page.user.id)).toHaveLength(2);
   });
 });
 

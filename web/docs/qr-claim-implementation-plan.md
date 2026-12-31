@@ -328,6 +328,9 @@ REVOKE DELETE ON qr_codes FROM app_user;
 - **Reliability** (works every scan):
   - `/q` and `/t` are small route handlers with one indexed lookup, an in-process cache (60 s, cleared on publish,
     suspend and replace card), and no page rendering.
+  - Shared-link beacons (`POST /api/events`), `/go/{slug}/{linkId}` and Gaadi Hatao alerts read only the live page's
+    kind, links and the car's messages and plate (not the whole published JSON), cached in-process 60 s per slug and
+    cleared together with the scan cache (publish, suspend, reactivate, replace, switch off/on, add cards, erase).
   - Nginx serves them before anything else; the Next.js process runs under `systemd` with auto-restart.
   - Uptime check every minute on a known QR; alert the owner by email if it fails twice.
   - Daily encrypted database backups, kept off the server; restore tested monthly.

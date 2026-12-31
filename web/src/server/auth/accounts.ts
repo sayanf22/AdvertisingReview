@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { withSystem } from "../db/context";
 import { accounts, users } from "../db/schema";
+import { isConsoleRole } from "./console-roles";
 
 /** Account lookups shared by the sign-in plugin and the Better Auth hooks. */
 
@@ -12,7 +13,6 @@ export type AccountRow = {
   status: "pending" | "approved" | "suspended" | "rejected";
   emailVerified: boolean;
   activatedAt: Date | null;
-  twoFactorEnabled: boolean;
   businessName: string | null;
 };
 
@@ -24,7 +24,6 @@ const columns = {
   status: users.status,
   emailVerified: users.emailVerified,
   activatedAt: users.activatedAt,
-  twoFactorEnabled: users.twoFactorEnabled,
   businessName: users.businessName,
 };
 
@@ -47,12 +46,12 @@ export async function findAccountById(userId: string): Promise<AccountRow | null
 }
 
 /**
- * Who gets a reset link: activated user accounts (plan section 4 step 5, threat 6a) and the owner with
- * two-factor on. A reset changes only the password: the owner still signs in with the authenticator
- * code, a backup code or a passkey afterwards. Staff accounts get no link.
+ * Who gets a reset link: activated user accounts (plan section 4 step 5, threat 6a) and approved,
+ * email-verified console accounts (superadmin and admin, D9). An invited admin who hasn't accepted yet
+ * (status pending) gets none.
  */
 export function canResetPassword(a: AccountRow | null): a is AccountRow {
   if (!a || a.status !== "approved" || !a.emailVerified) return false;
   if (a.role === "user") return a.activatedAt !== null;
-  return a.role === "owner" && a.twoFactorEnabled;
+  return isConsoleRole(a.role);
 }

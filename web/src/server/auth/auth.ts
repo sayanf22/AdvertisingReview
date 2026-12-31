@@ -2,7 +2,6 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { isAPIError } from "better-auth/api";
-import { twoFactor } from "better-auth/plugins/two-factor";
 import { brand } from "@/lib/brand";
 import { config } from "../config";
 import { getDb } from "../db";
@@ -12,6 +11,7 @@ import { LIMITS } from "../limits";
 import { log } from "../log";
 import { hashPassword, verifyPassword } from "./argon2";
 import { cardAuth } from "./card-auth-plugin";
+import { cookieOptions } from "./cookie-options";
 import { afterHook, beforeHook, passwordWasReset, sendResetLink, sessionCreateAfter, sessionCreateBefore } from "./hooks";
 
 /**
@@ -19,12 +19,13 @@ import { afterHook, beforeHook, passwordWasReset, sendResetLink, sessionCreateAf
  *
  * - Users are never created by Better Auth (`disableSignUp`, /sign-up/email disabled): only the card
  *   sign-up transaction inserts them. Users sign in through the `cardAuth` plugin
- *   (/api/auth/sign-in/account); the built-in /sign-in/email is for the owner console and always ends
- *   in a TOTP (or passkey) step.
+ *   (/api/auth/sign-in/account); the built-in /sign-in/email is for the owner console (superadmin and
+ *   admin accounts): email + password, or a passkey.
  * - Sessions live in PostgreSQL (no cookie cache), 30 days absolute for users (no refresh), 7 days for
- *   owners (session create hook); idle timeouts are enforced in src/server/auth/session.ts and the
+ *   console accounts (session create hook); idle timeouts are enforced in src/server/auth/session.ts and the
  *   before-hook.
- * - Cookies: prefix `dtt`, HttpOnly, SameSite=Strict, Secure (and `__Secure-`) when APP_URL is https.
+ * - Cookies: prefix `dtt`, HttpOnly, SameSite=Strict, Secure (and `__Secure-`) when APP_URL is https
+ *   (src/server/auth/cookie-options.ts).
  * - Rate limits: our own limits (src/server/limits.ts) in the hooks and plugin, plus Better Auth's
  *   limiter in the database as a coarse second layer. Client IP from X-Real-IP only behind Nginx.
  *
@@ -34,7 +35,6 @@ import { afterHook, beforeHook, passwordWasReset, sendResetLink, sessionCreateAf
 function createAuth() {
   const cfg = config();
   const origin = new URL(cfg.APP_URL).origin;
-  const secure = new URL(cfg.APP_URL).protocol === "https:";
 
   return betterAuth({
     appName: brand.name,
@@ -88,9 +88,9 @@ function createAuth() {
       },
       resetPasswordTokenExpiresIn: LIMITS.password.resetLinkSeconds,
       revokeSessionsOnPasswordReset: true,
-      // Only activated user accounts get a link; the check and the queueing run after the response
-      // is decided, so the timing is the same for every email.
-      // Users and the owner (with two-factor on) get a link; the owner's opens the console's reset page.
+      // Only activated user accounts and approved console accounts get a link; the check and the
+      // queueing run after the response is decided, so the timing is the same for every email. A
+      // console account's link opens the console's reset page.
       sendResetPassword: async ({ user, token }) => sendResetLink({ user, token }),
       onPasswordReset: async ({ user }, request) => passwordWasReset(user, request),
     },
@@ -104,9 +104,7 @@ function createAuth() {
     verification: { storeIdentifier: "hashed" },
 
     advanced: {
-      cookiePrefix: "dtt",
-      useSecureCookies: secure,
-      defaultCookieAttributes: { httpOnly: true, sameSite: "strict", secure, path: "/" },
+      ...cookieOptions(cfg.APP_URL),
       database: { generateId: "uuid" },
       ipAddress: { ipAddressHeaders: [cfg.TRUST_PROXY ? REAL_IP_HEADER : NO_IP_HEADER] },
     },
@@ -129,15 +127,8 @@ function createAuth() {
       "/send-verification-email",
       "/verify-email",
       "/link-social",
-      // Owner two-factor is set up once by the CLI and can't be switched off or read back over HTTP.
-      "/two-factor/enable",
-      "/two-factor/disable",
-      "/two-factor/get-totp-uri",
-      "/two-factor/send-otp",
-      "/two-factor/verify-otp",
-      // Never used by the console or the user screens: owner backup codes come only from `npm run owner:create`,
-      // and session lists, password checks and social-account endpoints are not offered.
-      "/two-factor/generate-backup-codes",
+      // Never used by the console or the user screens: session lists, password checks and
+      // social-account endpoints are not offered. (There is no two-factor plugin: /two-factor/* is 404.)
       "/verify-password",
       "/list-sessions",
       "/revoke-session",
@@ -162,14 +153,12 @@ function createAuth() {
     },
 
     plugins: [
-      twoFactor({ issuer: brand.name, backupCodeOptions: { storeBackupCodes: "encrypted" } }),
       passkey({
         rpID: cfg.APP_HOSTNAME,
         rpName: brand.name,
         origin,
         authenticatorSelection: { userVerification: "required", residentKey: "preferred" },
       }),
-      // After twoFactor: its after-hook on /sign-in/email must run first.
       cardAuth(),
     ],
   });

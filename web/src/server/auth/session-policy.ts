@@ -2,6 +2,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { withSystem } from "../db/context";
 import { sessions, users } from "../db/schema";
 import { LIMITS } from "../limits";
+import { isConsoleRole } from "./console-roles";
 
 /**
  * Which sessions are still good (D7, D10). Used by our session wrapper (src/server/auth/session.ts)
@@ -9,8 +10,8 @@ import { LIMITS } from "../limits";
  *
  * - user: status approved, email verified (the approval code proved the inbox), card activated;
  *   idle at most 30 days; absolute 30 days (expires_at).
- * - owner / staff: status approved, two-factor on; idle at most 7 days; absolute 7 days (expires_at is
- *   set to 7 days by the session create hook).
+ * - console accounts (owner = superadmin, staff = admin): status approved; idle at most 7 days;
+ *   absolute 7 days (expires_at is set to 7 days by the session create hook).
  * - a suspended, rejected or pending account has no valid session at all.
  */
 
@@ -23,21 +24,21 @@ export type SessionFacts = {
   status: "pending" | "approved" | "suspended" | "rejected";
   emailVerified: boolean;
   activatedAt: Date | null;
-  twoFactorEnabled: boolean;
 };
 
 export type Verdict = "ok" | "expired" | "idle" | "blocked";
 
-export const isStaffRole = (role: SessionFacts["role"]) => role === "owner" || role === "staff";
+/** Alias of isConsoleRole, kept so the call sites stay. */
+export const isStaffRole = isConsoleRole;
 
 export function idleLimitSeconds(role: SessionFacts["role"]) {
   return isStaffRole(role) ? LIMITS.sessions.ownerIdleSeconds : LIMITS.sessions.userIdleSeconds;
 }
 
 /** May this account hold a session at all (independent of time)? */
-export function accountMayHoldSession(f: Pick<SessionFacts, "role" | "status" | "emailVerified" | "activatedAt" | "twoFactorEnabled">) {
+export function accountMayHoldSession(f: Pick<SessionFacts, "role" | "status" | "emailVerified" | "activatedAt">) {
   if (f.status !== "approved") return false;
-  if (isStaffRole(f.role)) return f.twoFactorEnabled;
+  if (isStaffRole(f.role)) return true;
   return f.emailVerified && f.activatedAt !== null;
 }
 
@@ -60,7 +61,6 @@ export async function loadSessionFacts(sessionId: string): Promise<SessionFacts 
         status: users.status,
         emailVerified: users.emailVerified,
         activatedAt: users.activatedAt,
-        twoFactorEnabled: users.twoFactorEnabled,
       })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))

@@ -222,7 +222,7 @@ describe("owner-auth: CLI bootstrap, TOTP sign-in, step-up", () => {
     const ip = freshIp();
     const answers = await Promise.all(Array.from({ length: 10 }, () => client.post("/api/owner/step-up", { code: String(wrong) }, { ip })));
     const statuses = answers.map((a) => a.status);
-    expect(statuses.filter((s) => s === 400).length, statuses.join(",")).toBeLessThanOrEqual(LIMITS.ownerLogin.twoFactorPerIp.points);
+    expect(statuses.filter((s) => s === 400).length, statuses.join(",")).toBeLessThanOrEqual(LIMITS.ownerLogin.stepUpPerIp.points);
     expect(statuses.every((s) => s === 400 || s === 429), statuses.join(",")).toBe(true);
   });
 

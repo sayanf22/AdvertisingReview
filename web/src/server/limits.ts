@@ -82,25 +82,25 @@ export const LIMITS = {
     changeWrongPerUser: { points: 5, duration: 15 * MINUTE },
   },
 
-  /** Owner console login (POST /api/auth/sign-in/email + two-factor). */
+  /** Console login (POST /api/auth/sign-in/email, superadmin and admin) and the password step-up. */
   ownerLogin: {
     failuresPerIp: { points: 5, duration: 15 * MINUTE },
     failuresPerAccount: { points: 10, duration: HOUR },
     lockSeconds: HOUR,
-    /** TOTP and backup-code checks (sign-in second step and step-up) per IP. */
-    twoFactorPerIp: { points: 5, duration: 15 * MINUTE },
+    /** Step-up password checks (POST /api/owner/step-up) per IP. */
+    stepUpPerIp: { points: 5, duration: 15 * MINUTE },
     /**
-     * Wrong second-factor codes per account from any network (sign-in TOTP, backup codes and step-up
-     * together); then codes are refused for lockSeconds and the account is emailed.
+     * Wrong step-up passwords per account from any network; then step-up is refused for lockSeconds and
+     * the account is emailed.
      */
-    twoFactorPerAccount: { points: 10, duration: HOUR },
-    /** A step-up authenticator code is valid for sensitive actions for this long. */
+    stepUpPerAccount: { points: 10, duration: HOUR },
+    /** A step-up password check is valid for sensitive actions for this long. */
     stepUpSeconds: 10 * MINUTE,
   },
 
   /**
    * Session lifetimes (plan section 6 table): people stay signed in on their device.
-   * The owner's sensitive actions still need a fresh authenticator code (ownerLogin.stepUpSeconds).
+   * Sensitive console actions still need a fresh password check (ownerLogin.stepUpSeconds).
    */
   sessions: {
     userAbsoluteSeconds: 30 * DAY,
@@ -231,7 +231,6 @@ export const LIMITS = {
     rules: {
       "/sign-in/account": { window: MINUTE, max: 30 },
       "/sign-in/email": { window: MINUTE, max: 10 },
-      "/two-factor/*": { window: MINUTE, max: 10 },
       "/passkey/*": { window: MINUTE, max: 20 },
       "/request-password-reset": { window: MINUTE, max: 10 },
       "/reset-password": { window: MINUTE, max: 10 },

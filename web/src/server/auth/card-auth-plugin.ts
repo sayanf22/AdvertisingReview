@@ -1,7 +1,7 @@
 import type { BetterAuthPlugin } from "better-auth";
-import { APIError, BASE_ERROR_CODES } from "better-auth";
-import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
-import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
+import { APIError } from "better-auth";
+import { createAuthEndpoint } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { audit } from "../audit";
@@ -12,7 +12,6 @@ import { approvalCodes, claims, pendingVerifications, qrCodes, users } from "../
 import { sendEmailLater } from "../email/queue";
 import { clientIp } from "../http/ip";
 import { LIMITS } from "../limits";
-import { log } from "../log";
 import { limiter } from "../ratelimit";
 import { circuitForced, countCircuit } from "../security-state";
 import { TURNSTILE_REQUIRED, verifyTurnstile } from "../turnstile";
@@ -189,7 +188,7 @@ export const cardAuth = () =>
           if (account?.passwordHash) ok = await verifyPassword(account.passwordHash, password);
           else await hashPassword(password);
 
-          // Owner and staff accounts never sign in here (they need two-factor on the console).
+          // Console accounts (superadmin, admin) never sign in here; they use /sign-in/email.
           if (!ok || !account || account.role !== "user") {
             await recordSignInFailure(email, account, byEmail.consumed);
             throw unauthorized();
@@ -342,22 +341,4 @@ export const cardAuth = () =>
       ),
     },
 
-    hooks: {
-      after: [
-        {
-          // Runs after the twoFactor plugin's hook (plugin order). If a session still exists here,
-          // the second factor was skipped somehow: refuse it. Owners only sign in with TOTP or a passkey.
-          matcher: (c: { path?: string }) => c.path === "/sign-in/email",
-          handler: createAuthMiddleware(async (ctx) => {
-            const created = ctx.context.newSession;
-            if (!created) return;
-            await ctx.context.internalAdapter.deleteSession(created.session.token);
-            ctx.context.setNewSession(null);
-            deleteSessionCookie(ctx);
-            log.error("refused a password-only owner session", { userId: created.user.id });
-            throw APIError.from("UNAUTHORIZED", BASE_ERROR_CODES.INVALID_EMAIL_OR_PASSWORD);
-          }),
-        },
-      ],
-    },
   }) satisfies BetterAuthPlugin;

@@ -1,4 +1,3 @@
-import { createOTP } from "@better-auth/utils/otp";
 import { beforeAll, describe, expect, it } from "vitest";
 import { applyTestEnv } from "../support/test-env";
 
@@ -12,21 +11,6 @@ describe("argon2", () => {
     expect(await verifyPassword(hash, "a long enough password here")).toBe(true);
     expect(await verifyPassword(hash, "a long enough password her")).toBe(false);
     expect(await verifyPassword("not a hash", "x")).toBe(false);
-  });
-});
-
-describe("TOTP step matching", () => {
-  it("accepts the current step and one either side, nothing else", async () => {
-    const { matchTotpStep } = await import("@/server/auth/step-up");
-    const secret = "abcdefghijklmnopqrstuvwxyz012345";
-    const now = Date.now();
-    const step = Math.floor(now / 30_000);
-    const otp = createOTP(secret, { digits: 6, period: 30 });
-    expect(await matchTotpStep(secret, await otp.hotp(step), now)).toBe(step);
-    expect(await matchTotpStep(secret, await otp.hotp(step - 1), now)).toBe(step - 1);
-    expect(await matchTotpStep(secret, await otp.hotp(step + 1), now)).toBe(step + 1);
-    expect(await matchTotpStep(secret, await otp.hotp(step - 3), now)).toBeNull();
-    expect(await matchTotpStep(secret, "12345", now)).toBeNull();
   });
 });
 
@@ -66,7 +50,6 @@ describe("session policy", () => {
       status: "approved" as const,
       emailVerified: true,
       activatedAt: new Date(now - 86400_000),
-      twoFactorEnabled: false,
     };
     expect(sessionVerdict(base, now)).toBe("ok");
     // Shopkeepers stay signed in for 30 days.
@@ -75,9 +58,16 @@ describe("session policy", () => {
     expect(sessionVerdict({ ...base, status: "suspended" }, now)).toBe("blocked");
     expect(sessionVerdict({ ...base, activatedAt: null }, now)).toBe("blocked");
     expect(sessionVerdict({ ...base, expiresAt: new Date(now - 1) }, now)).toBe("expired");
-    const owner = { ...base, role: "owner" as const, twoFactorEnabled: true };
-    expect(sessionVerdict({ ...owner, lastSeenAt: new Date(now - 6 * 86400_000) }, now)).toBe("ok");
-    expect(sessionVerdict({ ...owner, lastSeenAt: new Date(now - 8 * 86400_000) }, now)).toBe("idle");
-    expect(sessionVerdict({ ...owner, twoFactorEnabled: false }, now)).toBe("blocked");
+    // Console accounts (superadmin = owner, admin = staff): 7 days idle, approved only. Email +
+    // password is enough; no second factor is needed (console accounts D2).
+    for (const role of ["owner", "staff"] as const) {
+      const account = { ...base, role, emailVerified: false, activatedAt: null };
+      expect(sessionVerdict(account, now)).toBe("ok");
+      expect(sessionVerdict({ ...account, lastSeenAt: new Date(now - 6 * 86400_000) }, now)).toBe("ok");
+      expect(sessionVerdict({ ...account, lastSeenAt: new Date(now - 8 * 86400_000) }, now)).toBe("idle");
+      expect(sessionVerdict({ ...account, status: "suspended" }, now)).toBe("blocked");
+      expect(sessionVerdict({ ...account, status: "pending" }, now)).toBe("blocked");
+      expect(sessionVerdict({ ...account, status: "rejected" }, now)).toBe("blocked");
+    }
   });
 });

@@ -89,7 +89,7 @@ export const SECOND_FACTOR_LOCKED = "Too many wrong codes. This account is locke
  * Wrong second-factor codes per account, from any network: sign-in TOTP, backup codes and step-up
  * share one counter (the per-IP limit alone is weak against address rotation).
  */
-const secondFactorAccount = () => limiter("owner_2fa_account", LIMITS.ownerLogin.twoFactorPerAccount);
+const secondFactorAccount = () => limiter("owner_2fa_account", LIMITS.ownerLogin.stepUpPerAccount);
 
 /** Is this account's second factor locked? (Does not count.) */
 export function secondFactorLock(userId: string) {
@@ -102,11 +102,11 @@ export function secondFactorLock(userId: string) {
  */
 export async function countSecondFactorFailure(userId: string) {
   const counted = await secondFactorAccount().consume(userId);
-  if (counted.consumed !== LIMITS.ownerLogin.twoFactorPerAccount.points) return;
+  if (counted.consumed !== LIMITS.ownerLogin.stepUpPerAccount.points) return;
   await secondFactorAccount().block(userId, LIMITS.ownerLogin.lockSeconds);
   const account = await findAccountById(userId);
   if (account && isStaffRole(account.role)) {
-    sendEmailLater("account_locked", account.email, { minutes: Math.round(LIMITS.ownerLogin.lockSeconds / 60), factor: "code" });
+    sendEmailLater("account_locked", account.email, { minutes: Math.round(LIMITS.ownerLogin.lockSeconds / 60), factor: "confirm" });
   }
 }
 

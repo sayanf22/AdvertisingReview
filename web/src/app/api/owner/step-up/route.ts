@@ -24,7 +24,7 @@ export const POST = route(async (req) => {
   const owner = await requireConsole(req.headers);
   const ip = clientIp(req);
   const { code } = await readJson(req, body);
-  const perIp = limiter("owner_2fa_ip", LIMITS.ownerLogin.twoFactorPerIp);
+  const perIp = limiter("owner_2fa_ip", LIMITS.ownerLogin.stepUpPerIp);
   // Counted before the check, so parallel requests can't all pass it; given back unless the code was wrong.
   const attempt = await perIp.consume(ip);
   if (!attempt.allowed) return tooMany(attempt.retryAfter);

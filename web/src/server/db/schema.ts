@@ -81,7 +81,7 @@ export const users = pgTable(
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
-    /** Better Auth twoFactor plugin field. Owners always have it on (D22). */
+    /** Former Better Auth twoFactor plugin field. Unused since console accounts; kept for rollback. */
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     role: userRole("role").notNull().default("user"),
     status: userStatus("status").notNull().default("pending"),
@@ -181,7 +181,7 @@ export const verifications = pgTable(
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );
 
-/** Better Auth twoFactor plugin (owner TOTP). Secret and backup codes are encrypted by Better Auth. */
+/** Former Better Auth twoFactor plugin (owner TOTP). Unused since console accounts; kept for rollback. */
 export const twoFactors = pgTable(
   "two_factors",
   {
@@ -677,7 +677,7 @@ export const ownerStepUps = pgTable("owner_step_ups", {
   verifiedAt: tz("verified_at").notNull(),
 });
 
-/** Last accepted TOTP time-step per owner, so a code is never accepted twice. */
+/** Last accepted TOTP time-step per owner. Unused since console accounts; kept for rollback. */
 export const totpLastStep = pgTable("totp_last_step", {
   userId: uuid("user_id")
     .primaryKey()

@@ -238,12 +238,8 @@ export default function PrivacyPage() {
               text: "Set for 1 hour when a card scan opens a page, so that page keeps opening on busy networks without an extra robot check.",
             },
             {
-              label: <code className="font-mono text-sm">__Secure-dtt.two_factor</code>,
-              text: "Owner sign-in only: between the password and the authenticator code. 10 minutes.",
-            },
-            {
               label: <code className="font-mono text-sm">__Secure-dtt.better-auth-passkey</code>,
-              text: "Owner sign-in only: while signing in with a passkey. 5 minutes.",
+              text: "Console sign-in only: while signing in with a passkey. 5 minutes.",
             },
           ]}
         />

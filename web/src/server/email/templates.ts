@@ -18,8 +18,8 @@ export type EmailData = {
   /** Card sign-up with an email that already has an account (plan section 4, step 3). */
   email_in_use: Record<string, never>;
   welcome: { name?: string };
-  /** 5 wrong passwords in 15 minutes; factor "code": 10 wrong owner authenticator codes in an hour. */
-  account_locked: { minutes: number; factor?: "code" };
+  /** 5 wrong passwords in 15 minutes; factor "confirm": 10 wrong step-up passwords in the console in an hour. */
+  account_locked: { minutes: number; factor?: "confirm" };
   owner_new_signup: { count?: number };
   owner_card_held: { cardId: string; reason: string };
   owner_circuit: { circuit: string };
@@ -116,12 +116,12 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
       ]);
     case "owner_password_changed": {
       const { time, device, ipHint } = d as EmailData["owner_password_changed"];
-      return compose(`Your ${brand.name} owner password was changed`, [
+      return compose(`Your ${brand.name} console password was changed`, [
         hello(),
-        "The password of your owner account was just reset from an emailed link, and every device was signed out.",
+        "The password of your owner console account was just changed.",
         `Time: ${time}\nDevice: ${device}\nNetwork: ${ipHint}`,
-        "Signing in still needs your authenticator code, a backup code or a passkey.",
-        "If this wasn't you, someone can read your email: secure your email account, then reset the password again from the owner console sign-in page.",
+        "Every other device was signed out. Sign in with your email and new password.",
+        "If this wasn't you, secure your email account, then reset the password from the owner console sign-in page (Forgot password?).",
       ]);
     }
     case "email_in_use":
@@ -140,11 +140,11 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
     }
     case "account_locked": {
       const { minutes, factor } = d as EmailData["account_locked"];
-      if (factor === "code") {
-        return compose(`Sign-in paused on your ${brand.name} account`, [
+      if (factor === "confirm") {
+        return compose(`Confirming actions paused on your ${brand.name} account`, [
           hello(),
-          `Your password was entered correctly, then several wrong authenticator codes, so codes are refused for ${minutes} minutes.`,
-          "If this wasn't you, someone knows your password. Sign out everywhere on the Security page of the owner console once you are back in.",
+          `There were several wrong passwords when confirming an action in the owner console, so confirming actions is paused for ${minutes} minutes.`,
+          "If this wasn't you, someone is signed in to your account: change your password and sign out everywhere on the Security page of the owner console.",
         ]);
       }
       return compose(`Sign-in paused on your ${brand.name} account`, [

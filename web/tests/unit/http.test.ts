@@ -188,7 +188,8 @@ describe("limits", () => {
     expect(LIMITS.ownerLogin.failuresPerIp).toEqual({ points: 5, duration: 900 });
     expect(LIMITS.ownerLogin.failuresPerAccount).toEqual({ points: 10, duration: 3600 });
     expect(LIMITS.ownerLogin.lockSeconds).toBe(3600);
-    expect(LIMITS.ownerLogin.twoFactorPerAccount).toEqual({ points: 10, duration: 3600 });
+    expect(LIMITS.ownerLogin.stepUpPerIp).toEqual({ points: 5, duration: 900 });
+    expect(LIMITS.ownerLogin.stepUpPerAccount).toEqual({ points: 10, duration: 3600 });
     expect(LIMITS.scan.unknownIdsSoft).toEqual({ points: 20, duration: 600 });
     expect(LIMITS.profileSavePerMinute.points).toBe(60);
     expect(LIMITS.imageUpload.perHour.points).toBe(20);

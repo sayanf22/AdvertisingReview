@@ -1,8 +1,9 @@
 "use client";
 import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PhoneFrame } from "@/components/ui/phone-frame";
+import { usePauseOffscreen } from "@/components/ui/use-pause-offscreen";
 
 /**
  * A phone preview the visitor can scroll inside (wheel, trackpad or finger) to see the whole sample page.
@@ -12,8 +13,11 @@ import { PhoneFrame } from "@/components/ui/phone-frame";
 export function ScrollablePreview({ children, href, label }: { children: React.ReactNode; href: string; label: string }) {
   const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  usePauseOffscreen(ref);
   return (
     <div
+      ref={ref}
       data-preview
       className="relative cursor-pointer"
       role="link"

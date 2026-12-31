@@ -249,6 +249,14 @@ em, i, cite, address, dfn, var { font-style: normal; }
   transform-origin: left;
   animation: fill var(--step-duration, 4.5s) linear forwards;
 }
+/* Looping animations stop while their phone preview or section is out of view (ui/use-pause-offscreen.ts).
+   Paused, not removed: they carry on from the same point when they come back. A paused progress bar also
+   holds the photo carousel it drives. */
+[data-offscreen] [class*="animate-"],
+[data-offscreen] [class*="animate-"]::before,
+[data-offscreen] .progress-fill {
+  animation-play-state: paused !important;
+}
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

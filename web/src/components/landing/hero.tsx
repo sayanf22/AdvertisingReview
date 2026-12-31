@@ -2,10 +2,12 @@
 
 import { ArrowRight, Check, Nfc } from "lucide-react";
 import { m } from "motion/react";
+import { useRef } from "react";
 import { ProfileView } from "@/components/templates/profile-view";
 import { ButtonLink } from "@/components/ui/button";
 import { PhoneFrame } from "@/components/ui/phone-frame";
 import { Qr } from "@/components/ui/qr";
+import { usePauseOffscreen } from "@/components/ui/use-pause-offscreen";
 import type { Profile } from "@/lib/types";
 
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -13,8 +15,10 @@ const ease = [0.22, 1, 0.36, 1] as const;
 const chips = ["Menu, personal, business, car", "Fully customisable", "QR + NFC"];
 
 export function Hero({ profile, qrValue }: { profile: Profile; qrValue: string }) {
+  const ref = useRef<HTMLElement>(null);
+  usePauseOffscreen(ref);
   return (
-    <section className="relative overflow-hidden">
+    <section ref={ref} className="relative overflow-hidden">
       <div className="wrap grid items-center gap-12 pt-8 pb-16 md:pt-14 lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:pb-24">
         <div>
           <m.p

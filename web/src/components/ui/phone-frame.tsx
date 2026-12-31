@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { usePauseOffscreen } from "./use-pause-offscreen";
 
 const DESIGN_WIDTH = 390;
 export const SMALL_DESIGN_WIDTH = 260;
@@ -21,7 +22,9 @@ export function PhoneFrame({
   /** Width the content is laid out at before scaling. */
   designWidth?: number;
 }) {
+  const root = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
+  usePauseOffscreen(root);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -39,7 +42,7 @@ export function PhoneFrame({
   const scale = shown ? shown.w / designWidth : 0.7;
 
   return (
-    <div className={cn("@container mx-auto w-full", !className?.includes("max-w-") && "max-w-[18rem]", className)}>
+    <div ref={root} className={cn("@container mx-auto w-full", !className?.includes("max-w-") && "max-w-[18rem]", className)}>
       <div className="relative aspect-[9/19.2] w-full rounded-[15cqw] bg-ink p-[2.8cqw] shadow-[0_40px_80px_-30px_rgb(0_0_0/0.45)]">
         <div ref={screen} className="relative h-full w-full overflow-hidden rounded-[12.5cqw] bg-paper">
           <span className="pointer-events-none absolute top-[3cqw] left-1/2 z-30 h-[7.5cqw] w-[30cqw] -translate-x-1/2 rounded-full bg-ink" />

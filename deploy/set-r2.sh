@@ -183,6 +183,8 @@ rcl() { # rclone with the check config; stdout kept, the error reduced to a code
     return 0
   fi
   why=$(grep -oE "$CODES" "$err" | head -n 1 || true)
+  # No known code: show rclone's last error line (it never contains keys), shortened.
+  [[ -n $why ]] || why=$(grep -iE 'error|failed|denied|forbidden' "$err" | tail -n 1 | sed -E 's/^[0-9/: .]+//' | cut -c1-220)
   why=${why:-unknown error}
   rm -f -- "$err"
   return 1
@@ -203,14 +205,14 @@ say "  each token lists its bucket: ok"
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 obj="set-r2-check/ro-$stamp.txt"
-if printf 'set-r2 check\n' | rcl rcat "media-ro:$MB/$obj"; then
+if rcl rcat "media-ro:$MB/$obj" <<<'set-r2 check'; then
   rcl deletefile "media-rw:$MB/$obj" || true
   stop "token 3 (MEDIA_BACKUP_R2_ACCESS_KEY_ID) could write to $MB. Delete it in the dashboard and create it again with permission Object Read only. Nothing was changed."
 fi
 say "  token 3 can't write to $MB: ok (read-only)"
 
 obj="set-r2-check/rw-$stamp.txt"
-printf 'set-r2 check\n' | rcl rcat "media-rw:$MB/$obj" ||
+rcl rcat "media-rw:$MB/$obj" <<<'set-r2 check' ||
   stop "token 1 (R2_ACCESS_KEY_ID) can't write to $MB ($why): it needs Object Read & Write. Nothing was changed."
 if ! rcl cat "media-ro:$MB/$obj" >/dev/null; then
   rcl deletefile "media-rw:$MB/$obj" || true
@@ -224,7 +226,7 @@ rcl deletefile "media-rw:$MB/$obj" ||
 say "  token 1 writes and deletes in $MB, token 3 reads it: ok"
 
 obj="set-r2-check/lock-$stamp.txt"
-printf 'set-r2 bucket lock check, kept by the lock rule\n' | rcl rcat "offsite:$BB/$obj" ||
+rcl rcat "offsite:$BB/$obj" <<<'set-r2 bucket lock check, kept by the lock rule' ||
   stop "token 2 (BACKUP_R2_ACCESS_KEY_ID) can't write to $BB ($why): it needs Object Read & Write. Nothing was changed."
 if rcl deletefile "offsite:$BB/$obj"; then
   say "  $BB has NO bucket lock: a stolen key could delete every backup." >&2

@@ -159,8 +159,27 @@ https)
   [[ $h2 == 2 ]] && pass "HTTP/2 negotiated" || fail "HTTP/2 not negotiated ($h2)"
   other=$(curl -s -o /dev/null -w '%{http_code}' --resolve "other.example:443:127.0.0.1" -k "https://other.example/" || true)
   [[ $other == 000 ]] && pass "TLS handshake refused for an unknown host name" || fail "unknown host name got $other"
-  br=$(https / -o /dev/null -D - -H 'Accept-Encoding: br' -A "Mozilla/5.0" | grep -i '^content-encoding:' || true)
-  [[ $br == *br* ]] && pass "brotli compression on" || fail "brotli not used ($br)"
+  # A browser offers gzip and brotli; Next.js does not compress (compress: false), so Nginx answers brotli.
+  br=$(https / -o /dev/null -D - -H 'Accept-Encoding: gzip, deflate, br' -A "Mozilla/5.0" | tr -d '\r' | grep -i '^content-encoding:' || true)
+  [[ $br == *br* ]] && pass "brotli for / ($br)" || fail "brotli not used for / ($br)"
+  js=$(https / -A "Mozilla/5.0" | grep -oE '/_next/static/[^"]+\.js' | head -n 1 || true)
+  if [[ -n $js ]]; then
+    br=$(https "$js" -o /dev/null -D - -H 'Accept-Encoding: gzip, deflate, br' -A "Mozilla/5.0" | tr -d '\r' | grep -i '^content-encoding:' || true)
+    [[ $br == *br* ]] && pass "brotli for $js ($br)" || fail "brotli not used for $js ($br)"
+    # Sizes for the evidence: the largest script the home page loads.
+    big=0 big_js=
+    while read -r s; do
+      n=$(https "$s" -o /dev/null -w '%{size_download}' -H 'Accept-Encoding: identity' -A "Mozilla/5.0")
+      if ((n > big)); then big=$n big_js=$s; fi
+    done < <(https / -A "Mozilla/5.0" | grep -oE '/_next/static/[^"]+\.js' | sort -u)
+    sent=$(https "$big_js" -o /dev/null -w '%{size_download}' -H 'Accept-Encoding: br' -A "Mozilla/5.0")
+    info "largest script $big_js: $big bytes, $sent bytes as brotli"
+  else
+    fail "no /_next/static/ script in the home page"
+  fi
+  raw=$(https / -o /dev/null -w '%{size_download}' -H 'Accept-Encoding: identity' -A "Mozilla/5.0")
+  sent=$(https / -o /dev/null -w '%{size_download}' -H 'Accept-Encoding: br' -A "Mozilla/5.0")
+  info "home page: $raw bytes, $sent bytes as brotli"
   done_step
   ;;
 

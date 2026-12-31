@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
   // Cache Components stays off: the Cloudflare adapter (OpenNext) does not fully support it yet,
   // and with it on every page hangs on Workers.
   poweredByHeader: false,
+  // Nginx compresses (brotli, gzip as the fallback; deploy/nginx/designtotap.conf). Next.js would answer
+  // gzip first, and Nginx passes an encoded answer through, so browsers would never get brotli
+  // (next/dist/docs/app/api-reference/config/next-config-js/compress.md).
+  compress: false,
   images: {
     // No page uses next/image (uploads are resized and re-encoded once, in src/server/media/store.ts).
     // With the optimizer off, /_next/image answers 404, so its image decoders can't be reached:

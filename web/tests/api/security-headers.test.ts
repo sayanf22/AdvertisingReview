@@ -1,3 +1,4 @@
+import { request } from "node:http";
 import { describe, expect, inject, it } from "vitest";
 import { Client } from "../support/http";
 
@@ -42,5 +43,17 @@ describe("security headers and attack surface", () => {
       const res = await fetch(`${base}/_next/image?url=${encodeURIComponent(url)}&w=64&q=75`);
       expect(res.status, url).toBe(404);
     }
+  });
+  it("Next.js leaves compression to Nginx, so browsers get brotli", async () => {
+    // fetch() would ask for and decode gzip itself; node:http shows the raw answer.
+    const encoding = await new Promise<string | undefined>((resolve, reject) => {
+      const req = request(`${inject("stack").baseUrl}/`, { headers: { "accept-encoding": "gzip, deflate, br" } }, (res) => {
+        res.resume();
+        resolve(res.headers["content-encoding"]);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(encoding).toBeUndefined();
   });
 });

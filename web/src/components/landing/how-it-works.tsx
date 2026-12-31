@@ -29,6 +29,9 @@ const lanes = [
 export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: string }) {
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(true);
+  // The phone's scene first plays when the section comes into view, like the step timer. Before, step 1's
+  // entrance ("QR found" after 2 s) ran at page load, off-screen, where nobody saw it.
+  const [seen, setSeen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
 
@@ -39,6 +42,7 @@ export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: st
     const update = () => setPaused(!visible || document.hidden);
     const io = new IntersectionObserver(([e]) => {
       visible = e.isIntersecting;
+      if (visible) setSeen(true);
       update();
     }, { threshold: 0.35 });
     io.observe(el);
@@ -128,19 +132,21 @@ export function HowItWorks({ profile, qrValue }: { profile: Profile; qrValue: st
               <div className="relative">
                 <PhoneFrame className="max-w-[14rem] sm:max-w-[15.5rem] md:max-w-[17rem]" designWidth={SMALL_DESIGN_WIDTH}>
                   <AnimatePresence mode="wait">
-                    <m.div
-                      key={active}
-                      initial={{ opacity: 0, y: 24, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -16, scale: 0.98 }}
-                      transition={{ duration: 0.45, ease }}
-                      className="h-full"
-                    >
-                      {active === 0 && <ScanScene qrValue={qrValue} />}
-                      {active === 1 && <SignupScene />}
-                      {active === 2 && <ApproveScene />}
-                      {active === 3 && <LiveScene profile={profile} />}
-                    </m.div>
+                    {seen && (
+                      <m.div
+                        key={active}
+                        initial={{ opacity: 0, y: 24, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -16, scale: 0.98 }}
+                        transition={{ duration: 0.45, ease }}
+                        className="h-full"
+                      >
+                        {active === 0 && <ScanScene qrValue={qrValue} />}
+                        {active === 1 && <SignupScene />}
+                        {active === 2 && <ApproveScene />}
+                        {active === 3 && <LiveScene profile={profile} />}
+                      </m.div>
+                    )}
                   </AnimatePresence>
                 </PhoneFrame>
               </div>

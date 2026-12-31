@@ -174,13 +174,14 @@ by a database trigger.
     to anyone with the page address, so vehicle pages are `noindex`. The owner's sign-in email is never on the page.
     There is no switch to hide the number (open question). The starter page has no separate call button any more.
   - **Guessed addresses.** Slugs come from business names, so a script could try names or plates to collect numbers.
-    `/p/{slug}`, `/go/{slug}/{linkId}` and `POST /api/alerts/{slug}` count addresses without a live page per network
-    (`LIMITS.pages`, `src/server/scan/unknown-slugs.ts`). After 60 in 10 minutes, until the window ends, that
-    network needs a page marker for each address: `/p` shows a Turnstile check for every slug, real or not, and `/go`
-    and alerts answer 404. **Card scans are exempt**: `/q`, `/t` and `/setup/{id}/open` set the marker (HMAC of the
-    slug, the network and an expiry, 1 hour, cookies scoped to `/p/{slug}`, `/go/{slug}` and `/api/alerts/{slug}`)
-    on their redirect, so a QR scan or NFC tap opens the page, its buttons and its alerts on any network. A passed
-    check (`POST /api/pages/verify`) sets the marker for that one slug and leaves the counter as it is.
+    `/p/{slug}`, `/go/{slug}/{linkId}`, `POST /api/alerts/{slug}` and `POST /api/reviews/{slug}` count addresses
+    without a live page per network (`LIMITS.pages`, `src/server/scan/unknown-slugs.ts`). After 60 in 10 minutes, until the window ends, that
+    network needs a page marker for each address: `/p` shows a Turnstile check for every slug, real or not, and `/go`,
+    alerts and star ratings answer 404. **Card scans are exempt**: `/q`, `/t` and `/setup/{id}/open` set the marker
+    (HMAC of the slug, the network and an expiry, 1 hour, cookies scoped to `/p/{slug}`, `/go/{slug}`,
+    `/api/alerts/{slug}` and `/api/reviews/{slug}`) on their redirect, so a QR scan or NFC tap opens the page, its
+    buttons, its alerts and its star rating on any network. A passed check (`POST /api/pages/verify`) sets the
+    marker for that one slug and leaves the counter as it is.
   - **Alerts by email.** One-tap alerts go to `POST /api/alerts/{slug}`: 3 per car per network per 10 minutes,
     Turnstile from the 2nd alert, 30 per car per day; only an IP HMAC is stored. Each alert is emailed to the owner's
     sign-in address (`src/server/alerts/delivery.ts`, email kind `vehicle_alert`) on the same encrypted queue and
@@ -193,6 +194,29 @@ by a database trigger.
     quota is paused for more than an hour, and the worker drops an alert email older than 1 hour instead of sending
     it late. In those cases the answer is `{ok: true, delivered: false}`, the alert is still counted for the owner's
     analytics, and the page tells the visitor it didn't go and to call the driver.
+- **Star rating (Business and QR Menu)**, added at the client's request: a shop can turn on a star rating block
+  (`Profile.reviews {enabled, googleUrl}`, follows draft → Publish, off on new pages).
+  - **Google review link allowlist** (`src/lib/google-review.ts` `googleReviewUrlAllowed`, checked by the profile
+    schema on save and again before the link is handed out): trimmed, parsed with `new URL()`, `https:` only, no
+    username, password or port, at most 300 characters, no whitespace or control characters; exact hosts only:
+    `g.page` (any path longer than `/`), `search.google.com` (`/local/writereview…` or `/local/reviews…`),
+    `www.google.com` (`/maps` or `/maps/…`), `maps.google.com` (`/` or `/maps…`), `maps.app.goo.gl` (`/` + 1-64 of
+    `[A-Za-z0-9_-]`). Refused: `http:`, `google.com` without `www`, `goo.gl`, `g.co`, look-alikes such as
+    `g.page.evil.example`, userinfo tricks such as `https://evil.example@g.page/…`, and redirectors such as
+    `www.google.com/url?q=…`. The link is never in the page HTML (`liveView` blanks it); the browser gets it only
+    from the answer to a 4-5 star rating, read from the **published** page.
+  - **Endpoint** `POST /api/reviews/{slug}` `{stars, message?, turnstileToken}`: same-origin, strict body (6 KB),
+    Turnstile `page_rating` on every rating, 5 per page and visitor hash per 10 minutes (`review_page_visitor`) and
+    60 per network per hour (`review_ip`), both consumed before Turnstile. No nginx zone of its own: `/api/reviews/`
+    falls under the general zone, like `/api/alerts/`. One rating is stored per page and visitor per 10 minutes
+    (advisory lock + insert where not exists, so parallel taps count once); bots and prefetch get the normal answer
+    and nothing is stored. Pages that aren't live, Business or QR Menu, or have the block off answer 404 and count
+    as unknown addresses. 4-5 stars answer `{ok: true, redirect}`; 1-3 stars answer `{ok: true}` with no Google
+    link or mention, and may carry a note of up to 500 characters (newlines and tabs only).
+  - **Storage** `page_reviews` (RLS like `profiles`): stars, note, time and the daily visitor hash (no IP), deleted
+    after 180 days by the `events.purge` job and on erasure. The shop reads them on `GET /api/me/reviews`.
+  - **Review gating:** sending only 4-5 star visitors to Google goes against Google's review policy, and Google may
+    remove the shop's reviews. Built as the client chose; the editor tells the shop.
 
 ## 6b-1. QR Menu content (menu photos or dishes)
 
@@ -268,7 +292,8 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | `lib/analytics.ts` | `GET /api/me/analytics?days=` |
 | `components/dashboard/account.tsx` | `GET/POST /api/me/deletion-request` (ask for the account and its data to be deleted) |
 | `components/editor/ai-builder.tsx` | `POST /api/me/ai-prefill` |
-| `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}` |
+| `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}`, `POST /api/reviews/{slug}` (`lib/reviews.ts` `sendRating`) |
+| `lib/reviews.ts` | `GET /api/me/reviews[?before=<id>]` (`fetchReviews`), `POST /api/reviews/{slug}` (`sendRating`) |
 | `/p/{slug}` page | server component on `public_profile_by_slug`; `POST /api/pages/verify` for the robot check |
 | `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export\|stock, codes, codes/{publicId}/deactivate\|release\|replace\|switch-off\|switch-on\|reprint, users/{id}, users/{id}/analytics\|cards\|cards/add\|erase, analytics, businesses, audit, step-up}` (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
 | `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |

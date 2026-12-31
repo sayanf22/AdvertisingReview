@@ -447,7 +447,7 @@ describe("unknown page addresses (slugs can be guessed, Gaadi Hatao pages show t
     const lines = headers.getSetCookie().filter((c) => c.startsWith(`${PAGE_COOKIE}=`));
     return { lines, paths: lines.map((l) => /Path=([^;]+)/.exec(l)?.[1]), cookie: lines[0]?.split(";")[0] ?? "" };
   }
-  const pathsFor = (slug: string) => [`/p/${slug}`, `/go/${slug}`, `/api/alerts/${slug}`];
+  const pathsFor = (slug: string) => [`/p/${slug}`, `/go/${slug}`, `/api/alerts/${slug}`, `/api/reviews/${slug}`];
 
   it("after 60 unknown addresses from one network in 10 minutes, shared links there need the robot check: /p shows it, /go and alerts answer as unknown", async () => {
     const car = await carPage();

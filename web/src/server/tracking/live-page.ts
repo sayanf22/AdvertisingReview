@@ -13,19 +13,35 @@ import { cachedLivePage, cacheLivePage } from "./live-page-cache";
  * shared-link views and alerts are counted on.
  */
 
-export type LivePageFields = { kind: ProfileKind; links: ProfileLink[]; vehicle?: { messages: string[]; plate: string } };
+export type LivePageFields = {
+  kind: ProfileKind;
+  links: ProfileLink[];
+  vehicle?: { messages: string[]; plate: string };
+  /** Star rating block, Business and QR Menu pages only. */
+  reviews?: { enabled: boolean; googleUrl: string };
+};
 export type LivePage = { profileId: string; qrId: string; userId: string; slug: string; profile: LivePageFields };
 
 export const SLUG = /^[a-z0-9-]{1,60}$/;
 
-type Projection = { kind: ProfileKind; links: ProfileLink[]; vehicle: { messages: string[] | null; plate: string | null } | null };
+type Projection = {
+  kind: ProfileKind;
+  links: ProfileLink[];
+  vehicle: { messages: string[] | null; plate: string | null } | null;
+  reviews: { enabled: boolean | null; googleUrl: string | null } | null;
+};
 
-/** The part of `published` a beacon, /go link or alert needs: kind, links, and the car's messages and plate. */
+/**
+ * The part of `published` a beacon, /go link, alert or star rating needs: kind, links, the car's messages and
+ * plate, and (Business and QR Menu only) the star rating setting.
+ */
 export const LIVE_PAGE_FIELDS = sql<Projection | null>`case when ${profiles.published} is null then null else jsonb_build_object(
   'kind', ${profiles.published}->'kind',
   'links', coalesce(${profiles.published}->'links', '[]'::jsonb),
   'vehicle', case when ${profiles.published}->>'kind' = 'vehicle'
-    then jsonb_build_object('messages', ${profiles.published}->'vehicle'->'messages', 'plate', ${profiles.published}->'vehicle'->'plate') end
+    then jsonb_build_object('messages', ${profiles.published}->'vehicle'->'messages', 'plate', ${profiles.published}->'vehicle'->'plate') end,
+  'reviews', case when ${profiles.published}->>'kind' in ('business', 'menu') and jsonb_typeof(${profiles.published}->'reviews') = 'object'
+    then jsonb_build_object('enabled', ${profiles.published}->'reviews'->'enabled', 'googleUrl', ${profiles.published}->'reviews'->'googleUrl') end
 ) end`;
 
 export async function livePage(slug: string): Promise<LivePage | null> {
@@ -52,9 +68,10 @@ export async function livePage(slug: string): Promise<LivePage | null> {
       ),
   );
   if (!row?.page) return null;
-  const { kind, links, vehicle } = row.page;
+  const { kind, links, vehicle, reviews } = row.page;
   const profile: LivePageFields = { kind, links: links ?? [] };
   if (vehicle) profile.vehicle = { messages: vehicle.messages ?? [], plate: vehicle.plate ?? "" };
+  if (reviews) profile.reviews = { enabled: reviews.enabled === true, googleUrl: typeof reviews.googleUrl === "string" ? reviews.googleUrl : "" };
   const page: LivePage = { profileId: row.profileId, qrId: row.qrId, userId: row.userId, slug: row.slug, profile };
   cacheLivePage(page);
   return page;

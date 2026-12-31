@@ -112,7 +112,7 @@ describe("page marker (src/server/scan/unknown-slugs.ts)", () => {
     const { hasPageMarker, pageMarkers } = await import("@/server/scan/unknown-slugs");
     const now = Date.now();
     const lines = pageMarkers("mehra-sweets", "203.0.113.9", now);
-    expect(lines.map((l) => /Path=([^;]+)/.exec(l)?.[1])).toEqual(["/p/mehra-sweets", "/go/mehra-sweets", "/api/alerts/mehra-sweets"]);
+    expect(lines.map((l) => /Path=([^;]+)/.exec(l)?.[1])).toEqual(["/p/mehra-sweets", "/go/mehra-sweets", "/api/alerts/mehra-sweets", "/api/reviews/mehra-sweets"]);
     for (const line of lines) expect(line).toMatch(/^dtt_pg=\d+-[A-Za-z0-9_-]{43}; Path=[^;]+; Max-Age=3600; SameSite=Lax; HttpOnly$/);
     const marker = value(lines[0]!);
     expect(hasPageMarker(marker, "mehra-sweets", "203.0.113.9", now)).toBe(true);

@@ -31,7 +31,8 @@ export type TurnstileAction =
   | "signup"
   | "scan_check"
   | "page_check"
-  | "vehicle_alert";
+  | "vehicle_alert"
+  | "page_rating";
 
 type Siteverify = { success?: boolean; hostname?: string; action?: string; "error-codes"?: string[] };
 

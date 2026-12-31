@@ -6,16 +6,16 @@ import { limiter } from "../ratelimit";
 /**
  * Unknown page addresses per network (LIMITS.pages, plan section 9). Page slugs come from business
  * names, so a script can try names or number plates one after another, and Gaadi Hatao pages show the
- * car owner's name and number. /p/{slug}, /go/{slug}/{linkId} and POST /api/alerts/{slug} count every
+ * car owner's name and number. /p/{slug}, /go/{slug}/{linkId}, POST /api/alerts/{slug} and POST /api/reviews/{slug} count every
  * slug without a live page. Past the limit the network has to show it reached the page another way
  * until the 10-minute window ends, so further guesses no longer tell which addresses exist:
  *
  *   - A card scan always gets through. /q and /t (and /setup/{id}/open) set a page marker on their
  *     redirect to /p/{slug}: an HMAC of the slug, the network and an expiry, in path-scoped cookies for
- *     /p/{slug}, /go/{slug} and /api/alerts/{slug}. Getting one takes a valid 60-bit card id, so it
+ *     /p/{slug}, /go/{slug}, /api/alerts/{slug} and /api/reviews/{slug}. Getting one takes a valid 60-bit card id, so it
  *     reveals no slug the visitor didn't already have.
  *   - A shared link gets a robot check on /p (POST /api/pages/verify), which sets the same marker for
- *     that one slug. /go and alerts without a marker answer 404 (they are only reached from a page).
+ *     that one slug. /go, alerts and ratings without a marker answer 404 (they are only reached from a page).
  *
  * A valid marker only skips the block; an unknown slug still counts. Like every limit, a database
  * error is thrown and the request fails closed.
@@ -30,12 +30,12 @@ const SLUG = /^[a-z0-9-]{1,60}$/;
 const MARKER = /^(\d{1,12})-([A-Za-z0-9_-]{43})$/;
 const markerMac = (slug: string, expires: number, ip: string) => hmac("page", slug, String(expires), ip).toString("base64url");
 
-/** Set-Cookie lines that let this network open /p/{slug}, its /go links and its alerts past the limit. */
+/** Set-Cookie lines that let this network open /p/{slug}, its /go links, its alerts and its star rating past the limit. */
 export function pageMarkers(slug: string, ip: string, now = Date.now()): string[] {
   if (!SLUG.test(slug)) throw new Error("page marker: bad slug");
   const expires = Math.floor(now / 1000) + PAGE_MARKER_SECONDS;
   const value = `${expires}-${markerMac(slug, expires, ip)}`;
-  return [`/p/${slug}`, `/go/${slug}`, `/api/alerts/${slug}`].map((path) =>
+  return [`/p/${slug}`, `/go/${slug}`, `/api/alerts/${slug}`, `/api/reviews/${slug}`].map((path) =>
     serializeCookie(PAGE_COOKIE, value, { maxAge: PAGE_MARKER_SECONDS, path, sameSite: "Lax" }),
   );
 }

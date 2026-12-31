@@ -16,7 +16,7 @@ import { FOREIGN_MEDIA, foreignMedia } from "../media/refs";
 
 export type ProfileRow = typeof profiles.$inferSelect;
 
-/** GET /api/me/profile and the answer of every draft change. */
+/** GET /api/me/profile and the answer of onboarding and reset-kind (the editor needs the new draft there). */
 export type ProfileState = {
   draft: Profile | null;
   publishedAt: string | null;
@@ -52,6 +52,19 @@ export function stateOf(row: Pick<ProfileRow, "draft" | "draftUpdatedAt" | "publ
   };
 }
 
+/** The answer of PUT /api/me/profile (review #4): the editor already has the draft it sent. */
+export type ProfileSaveState = { publishedAt: string | null; hasUnpublishedChanges: boolean; slug: string };
+
+/** This user's profile row without the page JSON (draft, published), locked for the transaction. */
+async function lockOwnProfileMeta(tx: Tx, userId: string) {
+  const [row] = await tx
+    .select({ id: profiles.id, kind: profiles.kind, slug: profiles.slug })
+    .from(profiles)
+    .where(eq(profiles.userId, userId))
+    .for("update");
+  return row ?? null;
+}
+
 /** This user's profile row, locked for the transaction. */
 export async function lockOwnProfile(tx: Tx, userId: string): Promise<ProfileRow | null> {
   const [row] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for("update");
@@ -67,12 +80,17 @@ export async function getProfileState(userId: string): Promise<ProfileState | nu
 
 export type ChangeResult = { kind: "ok"; state: ProfileState } | { kind: "not_found" } | { kind: "refused"; status: 400 | 409; error: string };
 
-/** PUT /api/me/profile: validate, check image ownership, store as the draft (slug from the server). */
-export async function saveDraft(userId: string, input: unknown): Promise<ChangeResult> {
+export type SaveResult = { kind: "ok"; state: ProfileSaveState } | { kind: "not_found" } | { kind: "refused"; status: 400 | 409; error: string };
+
+/**
+ * PUT /api/me/profile: validate, check image ownership, store as the draft (slug from the server).
+ * Neither reads nor returns the page JSON: the answer is only the save state (review #4).
+ */
+export async function saveDraft(userId: string, input: unknown): Promise<SaveResult> {
   const parsed = parseProfile(input);
   if (!parsed) return { kind: "refused", status: 400, error: TEXT.invalid };
-  return withUser(userId, async (tx): Promise<ChangeResult> => {
-    const row = await lockOwnProfile(tx, userId);
+  return withUser(userId, async (tx): Promise<SaveResult> => {
+    const row = await lockOwnProfileMeta(tx, userId);
     if (!row) return { kind: "not_found" };
     if (!row.kind) return { kind: "refused", status: 409, error: TEXT.noKind };
     if (parsed.kind !== row.kind) return { kind: "refused", status: 400, error: TEXT.kindMismatch };
@@ -88,8 +106,16 @@ export async function saveDraft(userId: string, input: unknown): Promise<ChangeR
         draftUpdatedAt: sql`case when ${profiles.draft} is distinct from ${value}::jsonb then now() else ${profiles.draftUpdatedAt} end`,
       })
       .where(eq(profiles.id, row.id))
-      .returning();
-    return { kind: "ok", state: stateOf(saved!) };
+      .returning({
+        publishedAt: profiles.publishedAt,
+        slug: profiles.slug,
+        // stateOf's rule, in SQL on the saved row, so the JSON never leaves the database.
+        changed: sql<boolean>`case when ${profiles.publishedAt} is null then true when ${profiles.draftUpdatedAt} is null or ${profiles.draftUpdatedAt} <= ${profiles.publishedAt} then false else ${profiles.draft} is distinct from ${profiles.published} end`,
+      });
+    return {
+      kind: "ok",
+      state: { publishedAt: saved!.publishedAt?.toISOString() ?? null, hasUnpublishedChanges: saved!.changed, slug: saved!.slug },
+    };
   });
 }
 

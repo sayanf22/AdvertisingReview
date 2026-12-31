@@ -36,8 +36,11 @@ export async function onboard(page: PageUser, kind: ProfileKind = "business", pr
   return res.body.draft!;
 }
 
+/** The answer of PUT /api/me/profile: the save state only, no draft. */
+export type ProfileSaveState = Omit<ProfileState, "draft">;
+
 export async function saveDraft(page: PageUser, draft: Profile) {
-  return page.client.request<ProfileState & { error?: string }>("PUT", "/api/me/profile", { body: { draft } });
+  return page.client.request<ProfileSaveState & { error?: string }>("PUT", "/api/me/profile", { body: { draft } });
 }
 
 export async function publish(page: PageUser) {

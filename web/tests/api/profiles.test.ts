@@ -86,10 +86,11 @@ describe("onboarding, draft and reset-kind", () => {
     const draft = await onboard(page);
     const saved = await saveDraft(page, { ...draft, name: "Mehra Sweets & Namkeen", slug: "someone-else" });
     expect(saved.status).toBe(200);
-    expect(saved.body.draft).toMatchObject({ name: "Mehra Sweets & Namkeen", slug: page.slug });
-    const before = (await profileRow(page.profileId)).draftUpdatedAt!;
+    const stored = await profileRow(page.profileId);
+    expect(stored.draft).toMatchObject({ name: "Mehra Sweets & Namkeen", slug: page.slug });
+    const before = stored.draftUpdatedAt!;
     await new Promise((r) => setTimeout(r, 20));
-    expect((await saveDraft(page, saved.body.draft!)).status).toBe(200);
+    expect((await saveDraft(page, stored.draft!)).status).toBe(200);
     expect((await profileRow(page.profileId)).draftUpdatedAt!.getTime()).toBe(before.getTime());
 
     const refused: [string, Profile][] = [
@@ -102,6 +103,45 @@ describe("onboarding, draft and reset-kind", () => {
     ];
     for (const [what, bad] of refused) expect((await saveDraft(page, bad)).status, what).toBe(400);
     expect((await profileRow(page.profileId)).draft!.name).toBe("Mehra Sweets & Namkeen");
+  });
+
+  it("answers an autosave with only the save state, even for a ~100 KB menu (review #4)", async () => {
+    const page = await pageUser();
+    const first = await onboard(page, "menu");
+    const menu = Array.from({ length: 10 }, (_, c) => ({
+      id: `c${c}`,
+      title: `Category ${c}`,
+      items: Array.from({ length: 60 }, (_, i) => ({
+        id: `d${c}-${i}`,
+        name: `Dish ${c}-${i} `.padEnd(40, "x"),
+        price: "120",
+        desc: `Slow-cooked ${c}-${i} `.padEnd(80, "y"),
+      })),
+    }));
+    const draft: Profile = { ...first, menuMode: "dishes", menu };
+    const draftBytes = JSON.stringify({ draft }).length;
+    expect(draftBytes).toBeGreaterThan(90_000);
+
+    const saved = await saveDraft(page, draft);
+    const bytes = JSON.stringify(saved.body).length;
+    console.log(`[evidence] PUT /api/me/profile: ${draftBytes} byte request -> ${bytes} byte answer (content-length ${saved.headers.get("content-length")})`);
+    expect(saved.status).toBe(200);
+    expect(Object.keys(saved.body).sort()).toEqual(["hasUnpublishedChanges", "publishedAt", "slug"]);
+    expect(bytes).toBeLessThan(200);
+    expect(saved.body).toEqual({ publishedAt: null, hasUnpublishedChanges: true, slug: page.slug });
+    expect((await profileRow(page.profileId)).draft!.menu).toHaveLength(10);
+
+    expect((await publish(page)).status).toBe(200);
+    const changed = await saveDraft(page, { ...draft, name: "Changed After Publish" });
+    expect(changed.status).toBe(200);
+    expect(changed.body).toMatchObject({ publishedAt: expect.any(String), hasUnpublishedChanges: true, slug: page.slug });
+    const back = await saveDraft(page, draft);
+    expect(back.status).toBe(200);
+    expect(back.body.hasUnpublishedChanges).toBe(false);
+    // GET still returns the whole draft for the editor.
+    const state = await page.client.get<ProfileState>("/api/me/profile");
+    expect(state.body.draft!.menu).toHaveLength(10);
+    expect(state.body.hasUnpublishedChanges).toBe(false);
   });
 
   it("limits draft saves to 60 a minute per user", async () => {

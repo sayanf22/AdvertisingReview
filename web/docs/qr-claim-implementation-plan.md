@@ -632,7 +632,7 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | POST | `/api/auth/sign-in/email` → `/api/auth/two-factor/verify-totp` | owner + Turnstile (header) | **owner** sign-in: password, then TOTP; or `/api/auth/passkey/*` |
 | GET, POST | `/api/auth/get-session`, `/api/auth/sign-out`, `/api/auth/revoke-sessions` | session | Better Auth session endpoints ("Sign out everywhere") |
 | GET | `/api/me` | user | own account (no ids taken from the request) |
-| GET, PUT | `/api/me/profile` | user | own **draft** only; GET returns `{draft, publishedAt, hasUnpublishedChanges, slug}` |
+| GET, PUT | `/api/me/profile` | user | own **draft** only; GET returns `{draft, publishedAt, hasUnpublishedChanges, slug}`; PUT `{draft}` returns only `{publishedAt, hasUnpublishedChanges, slug}` (no draft echo, review #4) |
 | POST | `/api/me/onboarding`, `/api/me/reset-kind` | user | pick the page type and template; reset it (draft cleared, live page stays) |
 | POST | `/api/me/publish` | approved user, active card | copies draft → published, expires the `/p/{slug}` cache and the `/q` cache (section 11.1); 429 over 10 a minute or 200 a day |
 | POST | `/api/me/media` | user | image upload (2 MB, sniffed, re-encoded WebP); `GET /media/{uuid}.webp` serves it |

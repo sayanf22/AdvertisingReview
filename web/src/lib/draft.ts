@@ -10,6 +10,7 @@ import type { Profile } from "./types";
  *
  *   GET  /api/me/profile   → {draft, publishedAt, hasUnpublishedChanges, slug}
  *   PUT  /api/me/profile   saves the draft (autosave, 800 ms after the last change)
+ *                          → {publishedAt, hasUnpublishedChanges, slug}, without the draft
  *   POST /api/me/publish   copies the saved draft to the live page (/p/{slug}, every QR scan)
  *
  * The editor only ever changes the draft. Visitors see the published version, rendered on the server.
@@ -20,7 +21,8 @@ export function initialsOf(name: string) {
   return words.slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 }
 
-type ProfileState = { draft: Profile | null; publishedAt: string | null; hasUnpublishedChanges: boolean; slug: string };
+type SaveState = { publishedAt: string | null; hasUnpublishedChanges: boolean; slug: string };
+type ProfileState = SaveState & { draft: Profile | null };
 
 const SAVE_DELAY_MS = 800;
 /** Browsers refuse keepalive bodies over 64 KB. */
@@ -70,7 +72,7 @@ export function useDraft() {
     if (!dirty.current) return null;
     dirty.current = false;
     const seq = edits.current;
-    const run = api<ProfileState>("/api/me/profile", { method: "PUT", body: { draft: latest.current } }).then(
+    const run = api<SaveState>("/api/me/profile", { method: "PUT", body: { draft: latest.current } }).then(
       (s) => {
         setSaveError("");
         // Edits made while this save was on its way are not in it yet.

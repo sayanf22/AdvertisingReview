@@ -12,7 +12,8 @@ import { limiter } from "@/server/ratelimit";
  *
  * GET → {draft: Profile | null, publishedAt: string | null, hasUnpublishedChanges, slug}
  *       (draft is null until a page type is chosen)
- * PUT {draft: Profile} → the same shape after saving. Draft only: visitors never see it.
+ * PUT {draft: Profile} → {publishedAt, hasUnpublishedChanges, slug} after saving (no draft: the editor
+ *       has what it sent, and autosave runs every 800 ms). Draft only: visitors never see it.
  *   400 {error}  the page breaks a rule (profile schema, an image that isn't this user's, wrong type)
  *   409 {error}  no page type chosen yet
  *   429          more than 60 saves a minute

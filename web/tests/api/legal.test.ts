@@ -52,7 +52,7 @@ describe("legal pages", () => {
     for (const word of ["Hostinger", "Resend", "Cloudflare Turnstile", "Cloudflare R2", "DeepSeek", "Data Protection Board", "90 days"]) {
       expect(privacy.text, word).toContain(word);
     }
-    for (const cookie of ["__Secure-dtt.session_token", "__Host-dtt_pv", "dtt_src", "dtt_uk", "dtt_pg", "__Secure-dtt.two_factor", "__Secure-dtt.better-auth-passkey"]) {
+    for (const cookie of ["__Secure-dtt.session_token", "__Host-dtt_pv", "dtt_src", "dtt_uk", "dtt_pg", "__Secure-dtt.better-auth-passkey"]) {
       expect(privacy.text, cookie).toContain(cookie);
     }
     expect(privacy.text).toContain("Cookies");

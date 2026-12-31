@@ -46,7 +46,8 @@ export type ConsoleCode = ConsoleCapError | "email_taken" | "state";
 export type ConsoleFail =
   | { kind: "not_found" }
   | { kind: "conflict"; code: ConsoleCode; error: string }
-  | { kind: "wait"; error: string; waitFor: number };
+  | { kind: "wait"; error: string; waitFor: number }
+  | { kind: "otp_required"; error: string };
 
 export const CONSOLE_TEXT = {
   admin_limit: "You already have 2 admins. Remove one first.",
@@ -58,6 +59,8 @@ export const CONSOLE_TEXT = {
   notDisabled: "Only a disabled account can be enabled.",
   notSuperadmin: "Only a superadmin can be made an admin.",
   notAdmin: "Only an active admin can be made a superadmin.",
+  otpRequired: "Changing another superadmin needs a code emailed to you.",
+  noCodeNeeded: "Only changes to another superadmin need an email code.",
   waitResend: "Please wait a moment before sending another link.",
   resendDay: "This account has had 5 new invite links today. Try again tomorrow.",
   inviteInvalid: "This invite link is invalid or has expired. Ask a superadmin for a new one.",
@@ -285,26 +288,78 @@ export function cancelInvite(actor: Actor, userId: string): Promise<{ kind: "ok"
 /* Disable, enable, remove, demote, promote                                                           */
 /* ------------------------------------------------------------------------------------------------ */
 
-/** Disables an active console account; every session of it ends in the same transaction. */
+/* Disable, remove and Make admin on another superadmin need the email code in ./otp.ts (console accounts
+ * D7, client decision 31 Dec 2026): the routes below answer 403 otp_required for that target, and the
+ * code's confirm runs the same change with `viaCode`. Afterwards the account and every active superadmin
+ * are emailed. Changes on admins, and on your own account, stay a password step-up. */
+
+export type TargetedChange = "disable" | "remove" | "demote";
+type Via = { viaCode?: boolean };
+type ConsoleRow = NonNullable<Awaited<ReturnType<typeof lockConsoleUser>>>;
+
+/** Is this account another superadmin (the case that needs the email code)? */
+const otherSuperadmin = (actor: Actor, user: { id: string; role: string }) => user.role === "owner" && user.id !== actor.ownerId;
+
+const needsCode = (actor: Actor, user: ConsoleRow, via: Via): ConsoleFail | null =>
+  otherSuperadmin(actor, user) && !via.viaCode ? { kind: "otp_required", error: CONSOLE_TEXT.otpRequired } : null;
+
+/** Who is told about a change to a superadmin, with what; sent by `sendChangeNotice` after the commit. */
+export type ChangeNotice = { change: "disabled" | "removed" | "demoted"; by: string; at: string; targetName: string; targetEmail: string; others: string[] };
+
+/** Inside the transaction, after the change: the notice for a change to another superadmin, else undefined. */
+async function changeNotice(tx: Tx, actor: Actor, before: ConsoleRow, change: ChangeNotice["change"]): Promise<ChangeNotice | undefined> {
+  if (!otherSuperadmin(actor, before)) return undefined;
+  const [me] = await tx.select({ name: users.name }).from(users).where(eq(users.id, actor.ownerId));
+  // Every active superadmin, the actor included (a stolen password shows up in the real owner's inbox).
+  const others = await tx
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.role, "owner"), eq(users.status, "approved"), sql`${users.id} <> ${before.id}`));
+  return {
+    change,
+    by: me?.name ?? "a superadmin",
+    at: new Date().toISOString(),
+    targetName: before.name,
+    targetEmail: before.email,
+    others: others.map((o) => o.email),
+  };
+}
+
+export function sendChangeNotice(notice: ChangeNotice | undefined) {
+  if (!notice) return;
+  const { change, by, at } = notice;
+  sendEmailLater("console_account_changed", notice.targetEmail, { change, by, at });
+  for (const to of notice.others) sendEmailLater("console_account_changed", to, { change, by, at, target: notice.targetName });
+}
+
+type Changed<T> = (T & { kind: "ok"; notice?: ChangeNotice }) | ConsoleFail;
+
+/** Inside a transaction: disables an active console account; every session of it ends with it. */
+export async function disableInTx(tx: Tx, actor: Actor, userId: string, via: Via = {}): Promise<Changed<{ sessionsRevoked: number }>> {
+  const user = await lockConsoleUser(tx, userId);
+  if (!user) return { kind: "not_found" };
+  const code = needsCode(actor, user, via);
+  if (code) return code;
+  if (user.status !== "approved") return conflict("state", CONSOLE_TEXT.notActive);
+  await tx.update(users).set({ status: "suspended" }).where(eq(users.id, user.id));
+  // Step-ups and email codes go with the sessions (foreign keys cascade).
+  const revoked = await tx.delete(sessions).where(eq(sessions.userId, user.id)).returning({ id: sessions.id });
+  await audit(tx, {
+    actorId: actor.ownerId,
+    action: "console.disable",
+    target: `user:${user.id}`,
+    ip: actor.ip,
+    meta: { role: consoleRoleOf(user.role), sessionsRevoked: revoked.length, ...(via.viaCode ? { confirmedByEmail: true } : {}) },
+  });
+  return { kind: "ok", sessionsRevoked: revoked.length, notice: await changeNotice(tx, actor, user, "disabled") };
+}
+
+/** Disables an active console account (superadmin + step-up; another superadmin needs the email code). */
 export async function disableAccount(actor: Actor, userId: string): Promise<{ kind: "ok"; sessionsRevoked: number } | ConsoleFail> {
-  return guardedConsoleWrite(() =>
-    withOwner(async (tx) => {
-      const user = await lockConsoleUser(tx, userId);
-      if (!user) return { kind: "not_found" } as const;
-      if (user.status !== "approved") return conflict("state", CONSOLE_TEXT.notActive);
-      await tx.update(users).set({ status: "suspended" }).where(eq(users.id, user.id));
-      // Step-ups and email codes go with the sessions (foreign keys cascade).
-      const revoked = await tx.delete(sessions).where(eq(sessions.userId, user.id)).returning({ id: sessions.id });
-      await audit(tx, {
-        actorId: actor.ownerId,
-        action: "console.disable",
-        target: `user:${user.id}`,
-        ip: actor.ip,
-        meta: { role: consoleRoleOf(user.role), sessionsRevoked: revoked.length },
-      });
-      return { kind: "ok" as const, sessionsRevoked: revoked.length };
-    }),
-  );
+  const result = await guardedConsoleWrite(() => withOwner((tx) => disableInTx(tx, actor, userId)));
+  if (result.kind !== "ok") return result;
+  sendChangeNotice(result.notice);
+  return { kind: "ok", sessionsRevoked: result.sessionsRevoked };
 }
 
 /** Enables a disabled console account again; it signs in with its old password. */
@@ -322,64 +377,82 @@ export function enableAccount(actor: Actor, userId: string): Promise<{ kind: "ok
 }
 
 /**
- * Removes a console account for good, like an erase: the row stays (the audit log refers to it) but is
- * anonymised and holds no seat; its password, sessions, passkeys, old two-factor rows, step-ups, invite,
- * email code and reset links are deleted. The email is free for a new invite.
+ * Inside a transaction: removes a console account for good, like an erase: the row stays (the audit log
+ * refers to it) but is anonymised and holds no seat; its password, sessions, passkeys, old two-factor
+ * rows, step-ups, invite, email code and reset links are deleted. The email is free for a new invite.
  */
-export function removeAccount(actor: Actor, userId: string): Promise<{ kind: "ok" } | ConsoleFail> {
-  return guardedConsoleWrite(() =>
-    withOwner(async (tx) => {
-      const user = await lockConsoleUser(tx, userId);
-      if (!user) return { kind: "not_found" } as const;
-      const revoked = await tx.delete(sessions).where(eq(sessions.userId, user.id)).returning({ id: sessions.id });
-      await tx.delete(ownerStepUps).where(eq(ownerStepUps.userId, user.id));
-      await tx.delete(consoleOtps).where(eq(consoleOtps.userId, user.id));
-      await tx.delete(consoleInvites).where(eq(consoleInvites.userId, user.id));
-      await tx.delete(accounts).where(eq(accounts.userId, user.id));
-      await tx.delete(passkeys).where(eq(passkeys.userId, user.id));
-      await tx.delete(twoFactors).where(eq(twoFactors.userId, user.id));
-      await tx.delete(totpLastStep).where(eq(totpLastStep.userId, user.id));
-      // Better Auth keeps password reset links with the user id as the value.
-      await tx.delete(verifications).where(eq(verifications.value, user.id));
-      await tx.delete(emailSuppressions).where(eq(emailSuppressions.email, user.email));
-      await tx
-        .update(users)
-        .set({
-          name: REMOVED_NAME,
-          email: removedEmail(user.id),
-          phone: null,
-          image: null,
-          status: "rejected",
-          twoFactorEnabled: false,
-          erasedAt: sql`now()`,
-        })
-        .where(eq(users.id, user.id));
-      await audit(tx, {
-        actorId: actor.ownerId,
-        action: "console.remove",
-        target: `user:${user.id}`,
-        ip: actor.ip,
-        meta: { role: consoleRoleOf(user.role), sessionsRevoked: revoked.length },
-      });
-      return { kind: "ok" as const };
-    }),
-  );
+export async function removeInTx(tx: Tx, actor: Actor, userId: string, via: Via = {}): Promise<Changed<object>> {
+  const user = await lockConsoleUser(tx, userId);
+  if (!user) return { kind: "not_found" };
+  const code = needsCode(actor, user, via);
+  if (code) return code;
+  const revoked = await tx.delete(sessions).where(eq(sessions.userId, user.id)).returning({ id: sessions.id });
+  await tx.delete(ownerStepUps).where(eq(ownerStepUps.userId, user.id));
+  await tx.delete(consoleOtps).where(eq(consoleOtps.userId, user.id));
+  await tx.delete(consoleInvites).where(eq(consoleInvites.userId, user.id));
+  await tx.delete(accounts).where(eq(accounts.userId, user.id));
+  await tx.delete(passkeys).where(eq(passkeys.userId, user.id));
+  await tx.delete(twoFactors).where(eq(twoFactors.userId, user.id));
+  await tx.delete(totpLastStep).where(eq(totpLastStep.userId, user.id));
+  // Better Auth keeps password reset links with the user id as the value.
+  await tx.delete(verifications).where(eq(verifications.value, user.id));
+  await tx.delete(emailSuppressions).where(eq(emailSuppressions.email, user.email));
+  await tx
+    .update(users)
+    .set({
+      name: REMOVED_NAME,
+      email: removedEmail(user.id),
+      phone: null,
+      image: null,
+      status: "rejected",
+      twoFactorEnabled: false,
+      erasedAt: sql`now()`,
+    })
+    .where(eq(users.id, user.id));
+  await audit(tx, {
+    actorId: actor.ownerId,
+    action: "console.remove",
+    target: `user:${user.id}`,
+    ip: actor.ip,
+    meta: { role: consoleRoleOf(user.role), sessionsRevoked: revoked.length, ...(via.viaCode ? { confirmedByEmail: true } : {}) },
+  });
+  // `user` still holds the name and email from before the anonymisation.
+  return { kind: "ok", notice: await changeNotice(tx, actor, user, "removed") };
 }
 
-/** Makes a superadmin an admin. Its sessions stay; the role is read again on every request. */
-export function demoteAccount(actor: Actor, userId: string): Promise<{ kind: "ok" } | ConsoleFail> {
-  return guardedConsoleWrite(() =>
-    withOwner(async (tx) => {
-      const user = await lockConsoleUser(tx, userId);
-      if (!user) return { kind: "not_found" } as const;
-      if (user.role !== "owner") return conflict("state", CONSOLE_TEXT.notSuperadmin);
-      await tx.update(users).set({ role: "staff" }).where(eq(users.id, user.id));
-      await audit(tx, { actorId: actor.ownerId, action: "console.demote", target: `user:${user.id}`, ip: actor.ip, meta: { from: "superadmin", to: "admin" } });
-      return { kind: "ok" as const };
-    }),
-  );
+/** Removes a console account (superadmin + step-up; another superadmin needs the email code). */
+export async function removeAccount(actor: Actor, userId: string): Promise<{ kind: "ok" } | ConsoleFail> {
+  const result = await guardedConsoleWrite(() => withOwner((tx) => removeInTx(tx, actor, userId)));
+  if (result.kind !== "ok") return result;
+  sendChangeNotice(result.notice);
+  return { kind: "ok" };
 }
 
+/** Inside a transaction: makes a superadmin an admin. Its sessions stay; the role is read again on every request. */
+export async function demoteInTx(tx: Tx, actor: Actor, userId: string, via: Via = {}): Promise<Changed<object>> {
+  const user = await lockConsoleUser(tx, userId);
+  if (!user) return { kind: "not_found" };
+  const code = needsCode(actor, user, via);
+  if (code) return code;
+  if (user.role !== "owner") return conflict("state", CONSOLE_TEXT.notSuperadmin);
+  await tx.update(users).set({ role: "staff" }).where(eq(users.id, user.id));
+  await audit(tx, {
+    actorId: actor.ownerId,
+    action: "console.demote",
+    target: `user:${user.id}`,
+    ip: actor.ip,
+    meta: { from: "superadmin", to: "admin", ...(via.viaCode ? { confirmedByEmail: true } : {}) },
+  });
+  return { kind: "ok", notice: await changeNotice(tx, actor, user, "demoted") };
+}
+
+/** Makes a superadmin an admin (superadmin + step-up; another superadmin needs the email code, so only yourself here). */
+export async function demoteAccount(actor: Actor, userId: string): Promise<{ kind: "ok" } | ConsoleFail> {
+  const result = await guardedConsoleWrite(() => withOwner((tx) => demoteInTx(tx, actor, userId)));
+  if (result.kind !== "ok") return result;
+  sendChangeNotice(result.notice);
+  return { kind: "ok" };
+}
 /** Inside the email-code transaction (./otp.ts): an active admin becomes a superadmin. */
 export async function promoteInTx(tx: Tx, actor: Actor, userId: string): Promise<{ kind: "ok" } | ConsoleFail> {
   const user = await lockConsoleUser(tx, userId);
@@ -388,6 +461,21 @@ export async function promoteInTx(tx: Tx, actor: Actor, userId: string): Promise
   await tx.update(users).set({ role: "owner" }).where(eq(users.id, user.id));
   await audit(tx, { actorId: actor.ownerId, action: "console.promote", target: `user:${user.id}`, ip: actor.ip, meta: { from: "admin", to: "superadmin" } });
   return { kind: "ok" };
+}
+
+/**
+ * For ./otp.ts, before a code is sent: the target of disable, remove or demote must be another
+ * superadmin (an active one for disable). Re-checked under the lock when the code is confirmed.
+ */
+export async function targetedChangeRefusal(tx: Tx, actor: Actor, change: TargetedChange, userId: string): Promise<ConsoleFail | null> {
+  const [user] = await tx
+    .select({ id: users.id, role: users.role, status: users.status })
+    .from(users)
+    .where(and(eq(users.id, userId), inArray(users.role, [...CONSOLE_ROLES]), inArray(users.status, [...SEAT_STATUSES])));
+  if (!user) return { kind: "not_found" };
+  if (!otherSuperadmin(actor, user)) return conflict("state", CONSOLE_TEXT.noCodeNeeded);
+  if (change === "disable" && user.status !== "approved") return conflict("state", CONSOLE_TEXT.notActive);
+  return null;
 }
 
 /** For ./otp.ts: is this an active admin (the promote target)? */

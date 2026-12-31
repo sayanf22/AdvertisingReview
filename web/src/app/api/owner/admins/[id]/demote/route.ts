@@ -6,6 +6,7 @@ import { json } from "@/server/http/response";
 /**
  * POST /api/owner/admins/{id}/demote (superadmin + step-up; console accounts D6): makes a superadmin an admin.
  * → {ok}
+ *   403  {code: "otp_required", error} the account is another superadmin: use /demote/start and the email code
  *   404  not a console account
  *   409  {code, error} wrong state, or a seat rule (last_superadmin, admin_limit, superadmin_limit)
  */

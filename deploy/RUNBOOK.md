@@ -309,7 +309,8 @@ A forgotten password is reset from **Forgot password?** on the sign-in page (a l
 phished password now opens the console by itself; before, the attacker also needed the phone. Still in place: 15+
 character passwords checked against breached lists, Argon2id, Turnstile, 5 failures per 15 minutes per network and
 10 per hour per account then a 1-hour lock and an email, an email for every sign-in from a new device, password
-re-entry for sensitive actions, an email code to create a superadmin, and the audit log. Add a passkey on the
+re-entry for sensitive actions, an email code to create, disable, remove or demote a superadmin (with an email to
+both superadmins afterwards), and the audit log. Add a passkey on the
 Security page, keep the password in a password manager, and consider the Nginx IP allowlist for /ar-hq.
 
 ### Console accounts
@@ -326,7 +327,9 @@ superadmins**; the database refuses more, and it never lets the last superadmin 
   an invite link like an admin. *Make superadmin* on an active admin works the same way.
 - **Disable** signs the account out at once and blocks sign-in until *Enable*. **Remove** signs it out, deletes its
   password, passkeys and invites, and frees the seat; the audit log keeps its history. *Make admin* turns a superadmin
-  into an admin. These ask for your password.
+  into an admin. For an admin these ask for your password. For the **other superadmin**, *Disable*, *Remove* and
+  *Make admin* email you a 6-digit code instead, like *Add superadmin*; afterwards that superadmin and you both get an
+  email saying what changed, by whom and when.
 - Every change is written to the insert-only audit log, which only superadmins can read.
 
 The console address is not secret protection, but do not publish it. Optional: limit it to the shop's and your IP

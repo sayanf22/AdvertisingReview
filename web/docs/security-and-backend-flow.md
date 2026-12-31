@@ -40,7 +40,8 @@ protection; `src/proxy.ts` only does fast redirects.
   by the PostgreSQL trigger `console_seat_guard` (advisory lock, so parallel requests can't pass the cap; the app role
   can only read `console_settings`). Admins are invited by a set-password link (24 h, single use, keyed hash, removed
   from the address bar, `no-referrer`, no session). A new superadmin, invited or promoted, needs a 6-digit code emailed
-  to the acting superadmin (10 min, 5 tries, single use, bound to the session and the stored request). Disable and
+  to the acting superadmin (10 min, 5 tries, single use, bound to the session and the stored request), and so do
+  disabling, removing and demoting another superadmin; that account and every active superadmin are then emailed. Disable and
   remove end the account's sessions in the same transaction. Every change is audited (`console.*`).
 - Optional extra: an IP allowlist for `/ar-hq` and `/api/owner/` in Nginx (commented block in
   `deploy/nginx/designtotap.conf`).
@@ -304,7 +305,7 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}`, `POST /api/reviews/{slug}` (`lib/reviews.ts` `sendRating`) |
 | `lib/reviews.ts` | `GET /api/me/reviews[?before=<id>]` (`fetchReviews`), `POST /api/reviews/{slug}` (`sendRating`) |
 | `/p/{slug}` page | server component on `public_profile_by_slug`; `POST /api/pages/verify` for the robot check |
-| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export\|stock, codes, codes/{publicId}/deactivate\|release\|replace\|switch-off\|switch-on\|reprint, users/{id}, users/{id}/analytics\|cards\|cards/add\|erase, analytics, businesses, audit, step-up, admins, admins/{id}/resend-invite\|cancel-invite\|disable\|enable\|remove\|demote\|promote/start, superadmins/start\|confirm}` (`audit`, `admins` and `superadmins` superadmin only) and `/api/console/invite/{check,accept}` (the accept-invite page) (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
+| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export\|stock, codes, codes/{publicId}/deactivate\|release\|replace\|switch-off\|switch-on\|reprint, users/{id}, users/{id}/analytics\|cards\|cards/add\|erase, analytics, businesses, audit, step-up, admins, admins/{id}/resend-invite\|cancel-invite\|disable\|enable\|remove\|demote\|{promote,disable,remove,demote}/start, superadmins/start\|confirm}` (`audit`, `admins` and `superadmins` superadmin only) and `/api/console/invite/{check,accept}` (the accept-invite page) (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
 | `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (console accounts only; adding one needs a step-up) |
 | `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |
 

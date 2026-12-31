@@ -10,20 +10,27 @@ import { LIMITS } from "../limits";
 import { limiter } from "../ratelimit";
 import {
   CONSOLE_TEXT,
+  demoteInTx,
+  disableInTx,
   emailTaken,
   guardedConsoleWrite,
   inviteInTx,
   isActiveAdmin,
   promoteInTx,
+  removeInTx,
+  sendChangeNotice,
   sendInviteMail,
   superadminSeatsFull,
+  targetedChangeRefusal,
+  type ChangeNotice,
   type ConsoleFail,
   type InviteMail,
 } from "./accounts";
 
 /**
- * Adding or promoting a superadmin needs a 6-digit code emailed to the acting superadmin (console
- * accounts D7). No password step-up on these two: the email code is the proof.
+ * Adding or promoting a superadmin, and disabling, removing or demoting another superadmin, need a
+ * 6-digit code emailed to the acting superadmin (console accounts D7). No password step-up on these:
+ * the email code is the proof (with email + password sign-in, the step-up password is the sign-in one).
  *
  * - start stores the action (`intent`) on the server with the code, bound to the session that asked;
  *   confirm only takes the code, so the target can't change after the code was sent.
@@ -38,6 +45,9 @@ export type OtpActor = { ownerId: string; ip: string; sessionId: string; email: 
 const intentSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("invite"), name: z.string().min(1).max(120), email: z.string().min(3).max(254) }),
   z.strictObject({ kind: z.literal("promote"), userId: z.uuid() }),
+  z.strictObject({ kind: z.literal("disable"), userId: z.uuid() }),
+  z.strictObject({ kind: z.literal("remove"), userId: z.uuid() }),
+  z.strictObject({ kind: z.literal("demote"), userId: z.uuid() }),
 ]);
 export type SuperadminIntent = z.infer<typeof intentSchema>;
 
@@ -61,9 +71,14 @@ export async function startSuperadmin(actor: OtpActor, intent: SuperadminIntent)
   const every = LIMITS.console.otpResendEverySeconds;
 
   const precheck = await withOwner(async (tx): Promise<ConsoleFail | null> => {
-    if (stored.kind === "promote" && !(await isActiveAdmin(tx, stored.userId))) return { kind: "not_found" };
-    if (stored.kind === "invite" && (await emailTaken(tx, stored.email))) return { kind: "conflict", code: "email_taken", error: CONSOLE_TEXT.email_taken };
-    if (await superadminSeatsFull(tx)) return { kind: "conflict", code: "superadmin_limit", error: CONSOLE_TEXT.superadmin_limit };
+    if (stored.kind === "disable" || stored.kind === "remove" || stored.kind === "demote") {
+      const refusal = await targetedChangeRefusal(tx, actor, stored.kind, stored.userId);
+      if (refusal) return refusal;
+    } else {
+      if (stored.kind === "promote" && !(await isActiveAdmin(tx, stored.userId))) return { kind: "not_found" };
+      if (stored.kind === "invite" && (await emailTaken(tx, stored.email))) return { kind: "conflict", code: "email_taken", error: CONSOLE_TEXT.email_taken };
+      if (await superadminSeatsFull(tx)) return { kind: "conflict", code: "superadmin_limit", error: CONSOLE_TEXT.superadmin_limit };
+    }
     const [current] = await tx.select({ sentAt: consoleOtps.sentAt }).from(consoleOtps).where(eq(consoleOtps.userId, actor.ownerId));
     if (current) {
       const since = (Date.now() - current.sentAt.getTime()) / 1000;
@@ -95,7 +110,7 @@ export async function startSuperadmin(actor: OtpActor, intent: SuperadminIntent)
     await audit(tx, {
       actorId: actor.ownerId,
       action: "console.otp_sent",
-      target: `user:${stored.kind === "promote" ? stored.userId : actor.ownerId}`,
+      target: `user:${stored.kind === "invite" ? actor.ownerId : stored.userId}`,
       ip: actor.ip,
       meta: { action: stored.kind },
     });
@@ -112,7 +127,7 @@ export async function startSuperadmin(actor: OtpActor, intent: SuperadminIntent)
 }
 
 export type ConfirmResult =
-  | { kind: "ok"; action: "invite" | "promote"; userId: string }
+  | { kind: "ok"; action: SuperadminIntent["kind"]; userId: string }
   | { kind: "code"; code: "otp_invalid" | "otp_dead" | "otp_wrong"; error: string; triesLeft?: number }
   | ConsoleFail;
 
@@ -120,7 +135,7 @@ export type ConfirmResult =
 export async function confirmSuperadmin(actor: OtpActor, codeInput: string): Promise<ConfirmResult> {
   const digits = codeInput.replace(/\D/g, "");
   const done = await guardedConsoleWrite(() =>
-    withOwner(async (tx): Promise<{ result: ConfirmResult; mail?: InviteMail }> => {
+    withOwner(async (tx): Promise<{ result: ConfirmResult; mail?: InviteMail; notice?: ChangeNotice }> => {
       const [otp] = await tx.select().from(consoleOtps).where(eq(consoleOtps.userId, actor.ownerId)).for("update");
       if (!otp || otp.usedAt || otp.expiresAt.getTime() <= Date.now() || otp.sessionId !== actor.sessionId) {
         return { result: { kind: "code", code: "otp_invalid", error: OTP_TEXT.invalid } };
@@ -139,6 +154,12 @@ export async function confirmSuperadmin(actor: OtpActor, codeInput: string): Pro
       await tx.update(consoleOtps).set({ usedAt: new Date() }).where(eq(consoleOtps.userId, actor.ownerId));
       if (!parsed.success) return { result: { kind: "code", code: "otp_invalid", error: OTP_TEXT.invalid } };
       const intent = parsed.data;
+      if (intent.kind === "disable" || intent.kind === "remove" || intent.kind === "demote") {
+        const run = { disable: disableInTx, remove: removeInTx, demote: demoteInTx }[intent.kind];
+        const changed = await run(tx, actor, intent.userId, { viaCode: true });
+        if (changed.kind !== "ok") return { result: changed };
+        return { result: { kind: "ok", action: intent.kind, userId: intent.userId }, notice: changed.notice };
+      }
       if (intent.kind === "promote") {
         const promoted = await promoteInTx(tx, actor, intent.userId);
         if (promoted.kind !== "ok") return { result: promoted };
@@ -151,5 +172,6 @@ export async function confirmSuperadmin(actor: OtpActor, codeInput: string): Pro
   );
   if (!("result" in done)) return done;
   if (done.mail) sendInviteMail(done.mail);
+  sendChangeNotice(done.notice);
   return done.result;
 }

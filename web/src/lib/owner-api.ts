@@ -291,14 +291,15 @@ export const disableAccount = (userId: string) => post<{ ok: true; sessionsRevok
 export const enableAccount = (userId: string) => post<{ ok: true }>(adminPath(userId, "enable"));
 export const removeAccount = (userId: string) => post<{ ok: true }>(adminPath(userId, "remove"));
 export const demoteAccount = (userId: string) => post<{ ok: true }>(adminPath(userId, "demote"));
-export type SuperadminIntent = { kind: "invite"; name: string; email: string } | { kind: "promote"; userId: string };
+/** Actions that need the email code: add or promote a superadmin; disable, remove or demote another superadmin. */
+export type SuperadminIntent = { kind: "invite"; name: string; email: string } | { kind: "promote" | "disable" | "remove" | "demote"; userId: string };
 /** Emails a 6-digit code to the signed-in superadmin for this action (no step-up: the code is the proof). */
 export const startSuperadmin = (intent: SuperadminIntent) =>
-  intent.kind === "promote"
-    ? post<{ ok: true; expiresIn: number; resendIn: number }>(adminPath(intent.userId, "promote/start"))
-    : post<{ ok: true; expiresIn: number; resendIn: number }>("/api/owner/superadmins/start", { kind: "invite", name: intent.name, email: intent.email });
+  intent.kind === "invite"
+    ? post<{ ok: true; expiresIn: number; resendIn: number }>("/api/owner/superadmins/start", { kind: "invite", name: intent.name, email: intent.email })
+    : post<{ ok: true; expiresIn: number; resendIn: number }>(adminPath(intent.userId, `${intent.kind}/start`));
 /** The emailed code; the server runs the action it stored at start. */
-export const confirmSuperadmin = (code: string) => post<{ ok: true; action: "invite" | "promote"; id: string }>("/api/owner/superadmins/confirm", { code });
+export const confirmSuperadmin = (code: string) => post<{ ok: true; action: SuperadminIntent["kind"]; id: string }>("/api/owner/superadmins/confirm", { code });
 
 /* ---------- loading hook ---------- */
 

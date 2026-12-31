@@ -11,7 +11,7 @@ import { freeConsoleSeats, restoreConsoleCaps, withConsoleCaps } from "../suppor
 import { makeOwnerAccount, makeUserAccount, uniqueEmail } from "../support/fixtures";
 import { Client, SESSION_COOKIE } from "../support/http";
 import { expectNoLeaks } from "../support/leaks";
-import { mailFor, waitForMail } from "../support/mailbox";
+import { expectNoMail, mailFor, waitForMail } from "../support/mailbox";
 import { HIBP_DOWN_PASSWORD } from "../support/stub-server";
 
 /**
@@ -90,9 +90,9 @@ const ageOtp = (userId: string) =>
 const ageInvite = (userId: string) =>
   withSystem((tx) => tx.update(consoleInvites).set({ sentAt: sql`now() - interval '2 minutes'` }).where(eq(consoleInvites.userId, userId)));
 
-/** Promote takes its target from the URL; invite sends name and email. */
+/** Promote, disable, remove and demote take their target from the URL; invite sends name and email. */
 const startPath = (intent: Body): [string, Body?] =>
-  intent.kind === "promote" ? [`/api/owner/admins/${String(intent.userId)}/promote/start`] : ["/api/owner/superadmins/start", intent];
+  intent.kind === "invite" ? ["/api/owner/superadmins/start", intent] : [`/api/owner/admins/${String(intent.userId)}/${String(intent.kind)}/start`];
 async function startOtp(session: OwnerSession, intent: Body) {
   const started = Date.now();
   const res = await session.client.post<Body>(...startPath(intent));
@@ -112,7 +112,7 @@ describe("console-accounts: role checks", () => {
     ["POST", "/api/owner/admins", { name: "X", email: "x@example.test" }],
     ...["resend-invite", "cancel-invite", "disable", "enable", "remove", "demote"].map((a): [string, string] => ["POST", `/api/owner/admins/${someId}/${a}`]),
     ["POST", "/api/owner/superadmins/start", { kind: "invite", name: "X", email: "x@example.test" }],
-    ["POST", `/api/owner/admins/${someId}/promote/start`],
+    ...["promote", "disable", "remove", "demote"].map((a): [string, string] => ["POST", `/api/owner/admins/${someId}/${a}/start`]),
     ["POST", "/api/owner/superadmins/confirm", { code: "123456" }],
     ["GET", "/api/owner/audit"],
   ];
@@ -171,7 +171,9 @@ describe("console-accounts: role checks", () => {
     }
     expect((await userRow(shop.id))!.status).toBe("approved");
     for (const id of [shop.id, randomUUID(), "not-a-uuid"]) {
-      expect((await session.client.post(`/api/owner/admins/${id}/promote/start`)).status, `promote ${id}`).toBe(404);
+      for (const action of ["promote", "disable", "remove", "demote"]) {
+        expect((await session.client.post(`/api/owner/admins/${id}/${action}/start`)).status, `${action}/start ${id}`).toBe(404);
+      }
     }
   });
 });
@@ -518,17 +520,125 @@ describe("console-accounts: disable, enable, remove, demote", () => {
     expect((await invite(session, admin.owner.email)).res.status).toBe(200);
   });
 
-  it("demote makes a superadmin an admin at once, on its open session too", async () => {
+  it("demote (with the email code) makes a superadmin an admin at once, on its open session too", async () => {
     const session = await superadmin();
     const other = await signedInOwner();
+    // Only these two hold a seat, so the change notice goes to them alone.
+    await freeConsoleSeats([session.owner.id, other.owner.id]);
     expect((await other.client.get("/api/owner/admins")).status).toBe(200);
-    expect((await session.client.post(`/api/owner/admins/${other.owner.id}/demote`)).status).toBe(200);
+    const start = await startOtp(session, { kind: "demote", userId: other.owner.id });
+    expect(start.res.status).toBe(200);
+    expect((await confirm(session, await otpCode(session, start.started))).body).toEqual({ ok: true, action: "demote", id: other.owner.id });
     const after = await other.client.get<Body>("/api/owner/admins");
     expect(after.status).toBe(403);
     expect(after.body).toMatchObject({ code: "superadmin_required" });
     expect((await other.client.get("/api/owner/overview")).status).toBe(200);
+    // Now an admin: Make admin again is refused, and the code is no longer needed for its other changes.
     expect((await session.client.post(`/api/owner/admins/${other.owner.id}/demote`)).status).toBe(409);
-    await expectAudit("console.demote", session.owner.id, other.owner.id);
+    expect((await session.client.post<Body>(`/api/owner/admins/${other.owner.id}/disable/start`)).body).toMatchObject({ code: "state" });
+    const entry = await expectAudit("console.demote", session.owner.id, other.owner.id);
+    expect(entry.meta).toMatchObject({ confirmedByEmail: true });
+  });
+
+  it("changing an admin, or your own account, needs no code and sends no change notice", async () => {
+    const session = await superadmin();
+    const admin = await makeOwnerAccount({ role: "admin" });
+    const before = Date.now();
+    expect((await session.client.post(`/api/owner/admins/${admin.id}/disable`)).status).toBe(200);
+    expect((await session.client.post<Body>(`/api/owner/admins/${session.owner.id}/disable/start`)).body).toMatchObject({ code: "state" });
+    await expectNoMail(admin.email, "console_account_changed", 3_000, before);
+    expect(mailFor(session.owner.email, "console_account_changed")).toHaveLength(0);
+  });
+});
+
+describe("console-accounts: another superadmin needs the email code", () => {
+  const changeMail = async (to: string, after: number) => (await waitForMail(to, "console_account_changed", { after })).text;
+
+  it("disable, remove and Make admin on another superadmin answer 403 otp_required, even after step-up", async () => {
+    const session = await superadmin();
+    const other = await signedInOwner();
+    for (const action of ["disable", "remove", "demote"]) {
+      const res = await session.client.post<Body>(`/api/owner/admins/${other.owner.id}/${action}`);
+      expect(res.status, action).toBe(403);
+      expect(res.body, action).toEqual({ code: "otp_required", error: "Changing another superadmin needs a code emailed to you." });
+    }
+    expect(await userRow(other.owner.id)).toMatchObject({ role: "owner", status: "approved", email: other.owner.email });
+    expect((await other.client.get("/api/owner/admins")).status).toBe(200);
+    expect(await audits("console.disable", `user:${other.owner.id}`)).toHaveLength(0);
+    // An admin can't ask for one of these codes either.
+    const admin = await signedInOwner("admin");
+    expect((await admin.client.post<Body>(`/api/owner/admins/${other.owner.id}/disable/start`)).body).toMatchObject({ code: "superadmin_required" });
+  });
+
+  it("a missing or wrong code changes nothing; the right one disables, ends the sessions and emails the account and every superadmin", async () => {
+    const session = await signedInOwner();
+    const other = await signedInOwner();
+    await freeConsoleSeats([session.owner.id, other.owner.id]);
+    const start = await startOtp(session, { kind: "disable", userId: other.owner.id });
+    expect(start.res.status).toBe(200);
+    const code = await otpCode(session, start.started);
+    expect((await waitForMail(session.owner.email, "console_otp", { after: start.started })).text).toContain("disable another superadmin");
+    expect(mailFor(other.owner.email, "console_otp")).toHaveLength(0);
+
+    expect((await session.client.post("/api/owner/superadmins/confirm", {})).status).toBe(400);
+    expect((await session.client.post("/api/owner/superadmins/confirm", { code, userId: randomUUID() })).status).toBe(400);
+    const wrong = await confirm(session, code === "000000" ? "111111" : "000000");
+    expect(wrong.body).toMatchObject({ code: "otp_wrong", triesLeft: 4 });
+    expect(await userRow(other.owner.id)).toMatchObject({ status: "approved" });
+    expect((await other.client.get("/api/owner/me")).status).toBe(200);
+    expect(mailFor(other.owner.email, "console_account_changed")).toHaveLength(0);
+    // Another session of the same superadmin can't use the code.
+    const second = new Client();
+    expect((await consoleSignIn(session.owner.email, session.owner.password, second)).status).toBe(200);
+    expect((await confirm({ client: second, owner: session.owner }, code)).body).toMatchObject({ code: "otp_invalid" });
+    expect(await userRow(other.owner.id)).toMatchObject({ status: "approved" });
+
+    const ok = await confirm(session, code);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ ok: true, action: "disable", id: other.owner.id });
+    expect(await userRow(other.owner.id)).toMatchObject({ status: "suspended" });
+    expect((await other.client.get("/api/owner/me")).status).toBe(404);
+    expect(await withSystem((tx) => tx.select().from(sessions).where(eq(sessions.userId, other.owner.id)))).toHaveLength(0);
+    const entry = await expectAudit("console.disable", session.owner.id, other.owner.id);
+    expect(entry.meta).toMatchObject({ confirmedByEmail: true, sessionsRevoked: 1 });
+    expect((await confirm(session, code)).body).toMatchObject({ code: "otp_invalid" });
+
+    const toTarget = await changeMail(other.owner.email, start.started);
+    expect(toTarget).toContain("Your owner console account was disabled by Owner at");
+    expect(toTarget).toContain("You can't sign in until a superadmin enables it again.");
+    const toActor = await changeMail(session.owner.email, start.started);
+    expect(toActor).toContain("The owner console account of Owner was disabled by Owner at");
+  });
+
+  it("the right code removes another superadmin; the notice goes to its old address", async () => {
+    const session = await signedInOwner();
+    const other = await signedInOwner();
+    await freeConsoleSeats([session.owner.id, other.owner.id]);
+    const start = await startOtp(session, { kind: "remove", userId: other.owner.id });
+    expect(start.res.status).toBe(200);
+    const ok = await confirm(session, await otpCode(session, start.started));
+    expect(ok.body).toEqual({ ok: true, action: "remove", id: other.owner.id });
+    expect(await userRow(other.owner.id)).toMatchObject({ status: "rejected", name: "Removed account", email: `removed-${other.owner.id}@removed.invalid` });
+    expect((await other.client.get("/api/owner/me")).status).toBe(404);
+    expect((await consoleSignIn(other.owner.email, other.owner.password)).status).toBe(401);
+    const entry = await expectAudit("console.remove", session.owner.id, other.owner.id);
+    expect(entry.meta).toMatchObject({ confirmedByEmail: true });
+    expect(await changeMail(other.owner.email, start.started)).toContain("Your owner console account was removed by Owner at");
+    expect(await changeMail(session.owner.email, start.started)).toContain("was removed by Owner at");
+  });
+
+  it("the code needs another superadmin, and disable needs an active one", async () => {
+    const session = await signedInOwner();
+    const admin = await makeOwnerAccount({ role: "admin" });
+    for (const action of ["disable", "remove", "demote"]) {
+      const res = await session.client.post<Body>(`/api/owner/admins/${admin.id}/${action}/start`);
+      expect(res.status, action).toBe(409);
+      expect(res.body, action).toEqual({ code: "state", error: "Only changes to another superadmin need an email code." });
+    }
+    const other = await makeOwnerAccount();
+    await withSystem((tx) => tx.update(users).set({ status: "suspended" }).where(eq(users.id, other.id)));
+    expect((await session.client.post<Body>(`/api/owner/admins/${other.id}/disable/start`)).body).toMatchObject({ code: "state" });
+    expect(mailFor(session.owner.email, "console_otp")).toHaveLength(0);
   });
 
   it("no token, code or password ends up in a log, a job row or the audit log", async () => {

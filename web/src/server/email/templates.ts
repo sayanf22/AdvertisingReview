@@ -40,8 +40,16 @@ export type EmailData = {
   account_erased: Record<string, never>;
   /** A superadmin added a console account: the single-use set-password link (LIMITS.console.inviteLinkSeconds). */
   console_invite: { url: string; role: "admin" | "superadmin"; hours: number };
-  /** The email code a superadmin enters to add or promote a superadmin; sent to that superadmin's own address. */
-  console_otp: { code: string; minutes: number; action: "invite" | "promote" };
+  /**
+   * The email code a superadmin enters to add or promote a superadmin, or to disable, remove or demote
+   * another superadmin; sent to that superadmin's own address.
+   */
+  console_otp: { code: string; minutes: number; action: "invite" | "promote" | "disable" | "remove" | "demote" };
+  /**
+   * A superadmin was disabled, removed or made an admin by another superadmin: sent to that account
+   * (no `target`) and to every active superadmin (`target` = the account's name). `at` is ISO.
+   */
+  console_account_changed: { change: "disabled" | "removed" | "demoted"; by: string; at: string; target?: string };
 };
 
 export type EmailKind = keyof EmailData;
@@ -64,6 +72,7 @@ export const EMAIL_KINDS = [
   "account_erased",
   "console_invite",
   "console_otp",
+  "console_account_changed",
 ] as const satisfies readonly EmailKind[];
 
 export type RenderedEmail = { subject: string; text: string; html: string };
@@ -235,12 +244,41 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
     }
     case "console_otp": {
       const { code, minutes, action } = d as EmailData["console_otp"];
-      const what = action === "promote" ? "make an admin a superadmin" : "add a new superadmin";
+      const what = {
+        invite: "add a new superadmin",
+        promote: "make an admin a superadmin",
+        disable: "disable another superadmin",
+        remove: "remove another superadmin",
+        demote: "make another superadmin an admin",
+      }[action];
       return compose(`Your ${brand.name} console code`, [
         hello(),
         `To ${what} in the owner console, enter this code: {{${code}}}`,
         `The code works for ${minutes} minutes, once, on the device that asked for it.`,
         "If this wasn't you, someone is signed in to your account: change your password and sign out everywhere on the Security page.",
+      ]);
+    }
+    case "console_account_changed": {
+      const { change, by, at, target } = d as EmailData["console_account_changed"];
+      const label = { disabled: "disabled", removed: "removed", demoted: "made an admin" }[change];
+      const when = `${indiaTime(at)} (India time)`;
+      if (target) {
+        return compose(`A ${brand.name} console account was ${label}`, [
+          hello(),
+          `The owner console account of ${target} was ${label} by ${by} at ${when}.`,
+          `If neither you nor ${by} did this, someone else knows that password: change your password and sign out everywhere on the Security page of the owner console.`,
+        ]);
+      }
+      const next = {
+        disabled: "You can't sign in until a superadmin enables it again.",
+        removed: "You can no longer sign in to the owner console.",
+        demoted: "You can still sign in, but you can no longer manage console accounts or read the audit log.",
+      }[change];
+      return compose(`Your ${brand.name} console account was ${label}`, [
+        hello(),
+        `Your owner console account was ${label} by ${by} at ${when}.`,
+        next,
+        `If you didn't expect this, talk to ${by}. If they didn't do it, someone else knows their password.`,
       ]);
     }
     default:

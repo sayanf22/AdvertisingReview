@@ -11,7 +11,6 @@ import { cn } from "@/lib/cn";
 import {
   cancelInvite,
   confirmSuperadmin,
-  demoteAccount,
   disableAccount,
   enableAccount,
   inviteAdmin,
@@ -29,7 +28,8 @@ import { isStepUpCancelled, useStepUp } from "./step-up";
 /**
  * Accounts (superadmin only; console accounts D5-D7): who can use the owner console. Admins are added by
  * an emailed set-password link; account changes ask for the password first (step-up). Adding or
- * promoting a superadmin asks for a code emailed to you instead. The limits (2 admins, 2 superadmins,
+ * promoting a superadmin, and disabling, removing or demoting another superadmin, ask for a code
+ * emailed to you instead. The limits (2 admins, 2 superadmins,
  * always one superadmin) are enforced by the server and the database; this screen shows their answers.
  */
 export function ConsoleAccounts() {
@@ -87,15 +87,13 @@ export function ConsoleAccounts() {
     void askCode({ kind: "invite", name: superName.trim(), email: superEmail.trim() }, "add this superadmin");
   };
 
-  const codeConfirmed = (action: "invite" | "promote") => {
+  const codeConfirmed = (action: SuperadminIntent["kind"]) => {
     setOtp(null);
     if (action === "invite") {
       setSuperName("");
       setSuperEmail("");
-      setMessage("Invite sent. The new superadmin sets a password from the email.");
-    } else {
-      setMessage("Done. The account is now a superadmin.");
     }
+    setMessage(CODE_DONE[action]);
     reload();
   };
 
@@ -130,9 +128,10 @@ export function ConsoleAccounts() {
               onKeep={() => setRemoving(null)}
               onConfirmRemove={() => {
                 setRemoving(null);
-                void run(`remove:${a.id}`, () => withStepUp(() => removeAccount(a.id)), "Account removed. Its sessions ended.");
+                if (a.role === "superadmin") void askCode({ kind: "remove", userId: a.id }, `remove ${a.name}`);
+                else void run(`remove:${a.id}`, () => withStepUp(() => removeAccount(a.id)), CODE_DONE.remove);
               }}
-              onPromote={() => void askCode({ kind: "promote", userId: a.id }, `make ${a.name} a superadmin`)}
+              onCode={(kind) => void askCode({ kind, userId: a.id }, CODE_WHAT[kind](a.name))}
             />
           ))}
           {data && data.accounts.length === 0 && <li className="py-6 text-center text-sm font-semibold text-slate">No accounts yet.</li>}
@@ -198,6 +197,24 @@ export function ConsoleAccounts() {
 
 const STATE_LABEL: Record<ConsoleAccountRow["state"], string> = { active: "Active", invited: "Invited", disabled: "Disabled" };
 
+type TargetedKind = "promote" | "disable" | "remove" | "demote";
+
+/** "To … , enter the 6-digit code" in the code dialog. */
+const CODE_WHAT: Record<TargetedKind, (name: string) => string> = {
+  promote: (name) => `make ${name} a superadmin`,
+  disable: (name) => `disable ${name}`,
+  remove: (name) => `remove ${name}`,
+  demote: (name) => `make ${name} an admin`,
+};
+
+const CODE_DONE: Record<SuperadminIntent["kind"], string> = {
+  invite: "Invite sent. The new superadmin sets a password from the email.",
+  promote: "Done. The account is now a superadmin.",
+  disable: "Account disabled. Its sessions ended.",
+  remove: "Account removed. Its sessions ended.",
+  demote: "Done. The account is now an admin.",
+};
+
 function AccountItem({
   account: a,
   busy,
@@ -206,7 +223,7 @@ function AccountItem({
   onRemove,
   onKeep,
   onConfirmRemove,
-  onPromote,
+  onCode,
 }: {
   account: ConsoleAccountRow;
   busy: string | null;
@@ -215,7 +232,8 @@ function AccountItem({
   onRemove: () => void;
   onKeep: () => void;
   onConfirmRemove: () => void;
-  onPromote: () => void;
+  /** Another superadmin's Disable and Make admin, and an admin's Make superadmin, use the email code. */
+  onCode: (kind: TargetedKind) => void;
 }) {
   const working = busy?.endsWith(`:${a.id}`) ?? false;
   const action = (key: string, label: string, fn: () => Promise<unknown>, done: string) => (
@@ -223,6 +241,12 @@ function AccountItem({
       {label}
     </Button>
   );
+  const coded = (kind: TargetedKind, label: string) => (
+    <Button size="sm" variant="secondary" disabled={working || busy === "otp-start"} onClick={() => onCode(kind)}>
+      {label}
+    </Button>
+  );
+  const superadmin = a.role === "superadmin";
   return (
     <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between" data-account={a.email}>
       <div className="min-w-0">
@@ -253,13 +277,10 @@ function AccountItem({
             <>
               {a.state === "invited" && action("resend", "Resend invite", () => resendInvite(a.id), "A new invite link was sent. The old one no longer works.")}
               {a.state === "invited" && action("cancel", "Cancel invite", () => cancelInvite(a.id), "Invite cancelled.")}
-              {a.state === "active" && a.role === "admin" && (
-                <Button size="sm" variant="secondary" disabled={working || busy === "otp-start"} onClick={onPromote}>
-                  Make superadmin
-                </Button>
-              )}
-              {a.state === "active" && a.role === "superadmin" && action("demote", "Make admin", () => demoteAccount(a.id), "Done. The account is now an admin.")}
-              {a.state === "active" && action("disable", "Disable", () => disableAccount(a.id), "Account disabled. Its sessions ended.")}
+              {a.state === "active" && !superadmin && coded("promote", "Make superadmin")}
+              {a.state === "active" && superadmin && coded("demote", "Make admin")}
+              {a.state === "active" && superadmin && coded("disable", "Disable")}
+              {a.state === "active" && !superadmin && action("disable", "Disable", () => disableAccount(a.id), CODE_DONE.disable)}
               {a.state === "disabled" && action("enable", "Enable", () => enableAccount(a.id), "Account enabled. It can sign in again.")}
               {a.state !== "invited" && (
                 <Button size="sm" variant="ghost" disabled={working} onClick={onRemove}>
@@ -282,7 +303,7 @@ function OtpDialog({
 }: {
   intent: SuperadminIntent;
   what: string;
-  onDone: (action: "invite" | "promote") => void;
+  onDone: (action: SuperadminIntent["kind"]) => void;
   onCancel: () => void;
 }) {
   const [code, setCode] = useState("");

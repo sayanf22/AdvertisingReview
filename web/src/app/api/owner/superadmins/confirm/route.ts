@@ -7,8 +7,9 @@ import { badRequest, json, tooMany } from "@/server/http/response";
 
 /**
  * POST /api/owner/superadmins/confirm {code} (superadmin; console accounts D7): the code emailed by
- * /start. The right code runs the stored action (invite a superadmin or promote the admin).
- * → {ok, action: "invite" | "promote", id}
+ * /api/owner/superadmins/start or /api/owner/admins/{id}/{promote|disable|remove|demote}/start. The right
+ * code runs the stored action; disable, remove and demote then email the account and every active superadmin.
+ * → {ok, action: "invite" | "promote" | "disable" | "remove" | "demote", id}
  *   400  {code: "otp_wrong", error, triesLeft} | {code: "otp_dead" | "otp_invalid", error}
  *   409  {code: "superadmin_limit" | "email_taken" | "state", error}
  *   429  10 tries per 15 minutes per network

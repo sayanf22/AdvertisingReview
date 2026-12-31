@@ -6,6 +6,7 @@ import { json } from "@/server/http/response";
 /**
  * POST /api/owner/admins/{id}/remove (superadmin + step-up; console accounts D6): removes a console account for good (anonymised, sessions and password deleted, seat freed).
  * → {ok}
+ *   403  {code: "otp_required", error} the account is another superadmin: use /remove/start and the email code
  *   404  not a console account
  *   409  {code, error} wrong state, or a seat rule (last_superadmin, admin_limit, superadmin_limit)
  */

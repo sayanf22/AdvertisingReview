@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { formatId, ID_LENGTH } from "@/lib/codes";
 import { parseProfile } from "@/lib/profile-schema";
 import { starterProfile } from "@/lib/profiles";
+import { applyPreset, getPreset } from "@/lib/templates";
 import { randomCrockford } from "@/server/crypto";
 import { closeDb } from "@/server/db";
 import { withSystem } from "@/server/db/context";
@@ -25,6 +26,9 @@ import { makeOwnerAccount, makeUserAccount, type AccountState } from "../../supp
  *   menu-page [dishes=60] an active shop with a published QR Menu (dishes, menu-list) of <dishes> dish
  *                         photos in 3 categories and a logo, all crops of tests/fixtures/phone-photo-menu.jpg
  *                         sized like the browser uploads them and stored through storeUpload
+ *   rated-page <presetId> [googleUrl]
+ *                         an active shop with a published Business or QR Menu page in that premade
+ *                         template, the star rating block on (with that Google review link, or none)
  */
 async function main() {
   const [command, arg] = process.argv.slice(2);
@@ -38,6 +42,7 @@ async function main() {
     out = { ...user, slug };
   } else if (command === "shop") out = await shop(Number(arg ?? 2));
   else if (command === "menu-page") out = await menuPage(Number(arg ?? 60));
+  else if (command === "rated-page") out = await ratedPage(arg ?? "b-classic", process.argv[4] ?? "");
   else throw new Error(`unknown fixture: ${command}`);
   process.stdout.write(`\n${JSON.stringify(out)}\n`);
   await closeDb();
@@ -150,6 +155,31 @@ async function menuPage(dishes: number) {
   return { ...user, slug, dishes };
 }
 
+/** An active shop whose published page uses premade template `presetId` with the star rating block on. */
+async function ratedPage(presetId: string, googleUrl: string) {
+  const preset = getPreset(presetId);
+  if (!preset || (preset.kind !== "business" && preset.kind !== "menu")) throw new Error(`rated-page: not a Business or QR Menu preset: ${presetId}`);
+  const user = await makeUserAccount("active");
+  const slug = `rated-${randomCrockford(6).toLowerCase()}`;
+  const kind = preset.kind;
+  const page = { ...applyPreset(starterProfile(kind, user.businessName), preset), slug, reviews: { enabled: true, googleUrl } };
+  if (parseProfile(page) === null) throw new Error("rated-page: the profile does not pass parseProfile");
+  await withSystem(async (tx) => {
+    await tx.update(users).set({ kind }).where(eq(users.id, user.id));
+    await tx.insert(profiles).values({
+      userId: user.id,
+      qrId: user.cardId,
+      slug,
+      kind,
+      draft: page,
+      draftUpdatedAt: new Date(),
+      published: page,
+      publishedAt: new Date(),
+      publishedVersion: 1,
+    });
+  });
+  return { ...user, slug };
+}
 main().catch((error: unknown) => {
   console.error(error);
   process.exit(1);

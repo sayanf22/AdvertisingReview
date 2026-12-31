@@ -23,6 +23,9 @@ Re-run on 27 December 2026 with `release-a` = `0ceb6ad` (several cards per shop,
 stopping a production release while `web/src/lib/legal.ts` is empty unless `ALLOW_MISSING_LEGAL=1`): **132 passed, 0 failed**
 (6.3 min). The new `[legal]` check finds the release's warning in `release-a.log`; both releases run with the flag.
 ZAP baseline: no high-risk alert (10 alert types); `npm audit --omit=dev`: 0 critical, 0 high, 8 moderate.
+Re-run on 31 December 2026 with `release-a` = `2649ce0` (media in R2, the image copy in the backup, the media copy
+command): **142 passed, 0 failed** (6.8 min), ZAP no high-risk alert (10 alert types), `npm audit --omit=dev` 0 critical,
+0 high, 11 moderate.
 
 ## What runs
 
@@ -69,6 +72,8 @@ ZAP baseline: no high-risk alert (10 alert types); `npm audit --omit=dev`: 0 cri
 | `systemctl kill -s SIGKILL designtotap-web` → restarted by systemd (`NRestarts` 0 → 1); the uptime check failed 3 times meanwhile and sent **exactly one** alert to `ALERT_EMAIL` through the Resend API stub (with the API key in the header); state reset after recovery | pass |
 | Certificate expiry alert: with `CERT_WARN_DAYS=40` the 30-day self-signed certificate counts as expiring → **one** email to `ALERT_EMAIL` over 2 checks, remembered per certificate; with the default 14 days no email and the marker is cleared | pass |
 | `designtotap-backup.service` → `designtotap-<time>.tar.age` (292 KB), starts with `age-encryption.org/v1`, `600 root`, not readable as plain tar | pass |
+| Backup with `MEDIA_STORAGE=r2`: fails and names `BACKUP_MEDIA_RCLONE_REMOTE` while it is empty; with it set, new images are copied to `<off-server>/media` (local folders stand in for both rclone remotes) | pass |
+| `designtotap-media-to-r2` (run_app as `designtotap`): `--dry-run` without R2 values exits 2 and names the four variables; an unknown option exits 2 with the usage line | pass |
 | `designtotap-restore-test.service` → `restore test passed: 5 migrations, …`; scratch database dropped | pass |
 | `release.sh release-b` (backup before migrating, then live) → `rollback.sh` → back on `release-a`, healthy | pass |
 | No generated secret, database password or owner password in the journal, the Nginx logs, or the setup/release/owner logs; access log has no query strings | pass |

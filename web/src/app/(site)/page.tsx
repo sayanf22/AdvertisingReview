@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { JsonLd } from "@/components/json-ld";
 import { AiSection } from "@/components/landing/ai-section";
 import { CtaSection } from "@/components/landing/cta-section";
@@ -26,28 +25,13 @@ export default function HomePage() {
     <>
       {/* Also on /home, the same page for signed-in visitors (Google: same structured data on duplicates). */}
       <JsonLd data={homeStructuredData()} />
-      {/* One Suspense boundary per section: each one hydrates on its own, in small tasks, and a tap hydrates only the
-          section it lands in. Without them React hydrates the whole page in one pass, and a first touch during it
-          waited for all of it (776 ms at 6x CPU in the smooth-mobile measurement). Nothing here suspends. */}
-      <Suspense>
-        <Hero profile={hero} qrValue={heroQr} />
-      </Suspense>
+      <Hero profile={hero} qrValue={heroQr} />
       <Pillars />
-      <Suspense>
-        <TemplatesSection />
-      </Suspense>
-      <Suspense>
-        <HowItWorks profile={hero} qrValue={heroQr} />
-      </Suspense>
-      <Suspense>
-        <AiSection />
-      </Suspense>
-      <Suspense>
-        <FeaturesSection />
-      </Suspense>
-      <Suspense>
-        <CtaSection qrValue={heroQr} />
-      </Suspense>
+      <TemplatesSection />
+      <HowItWorks profile={hero} qrValue={heroQr} />
+      <AiSection />
+      <FeaturesSection />
+      <CtaSection qrValue={heroQr} />
     </>
   );
 }

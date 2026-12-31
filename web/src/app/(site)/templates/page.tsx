@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { TemplateStudio } from "@/components/site/template-studio";
 import { pageMetadata } from "@/lib/seo";
 
@@ -20,10 +19,7 @@ export default function TemplatesPage() {
         <p className="mt-5 max-w-lg text-base text-graphite md:text-lg">Four page types, four designs each. Then set colours, buttons and motion.</p>
       </section>
       <div className="pb-20 md:pb-28">
-        {/* Its own hydration unit (see app/(site)/page.tsx). */}
-        <Suspense>
-          <TemplateStudio />
-        </Suspense>
+        <TemplateStudio />
       </div>
     </>
   );

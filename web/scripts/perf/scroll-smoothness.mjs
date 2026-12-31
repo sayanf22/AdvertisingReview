@@ -600,6 +600,16 @@ const EXPERIMENTS = {
       return add.call(this, type, fn, opts);
     };
   })();`,
+  // Lenis's own window listeners (scroll, touch, wheel) never attach; the header's scroll listener stays.
+  // On a touch screen Lenis does nothing visible (syncTouch: false), so this is "no Lenis on phones".
+  "no-lenis-listeners": `(() => {
+    const add = EventTarget.prototype.addEventListener;
+    const lenis = /_resetVelocityTimeout|lastDelta|touchStart|wheelMultiplier/;
+    EventTarget.prototype.addEventListener = function (type, fn, opts) {
+      if (this === window && /^(scroll|touchstart|touchmove|touchend|wheel)$/.test(type) && lenis.test(String(fn))) return;
+      return add.call(this, type, fn, opts);
+    };
+  })();`,
   // Every Tailwind animate-* class (pulse, bounce, ripple, scan, pulse-dot, spin, marquee, flow, shimmer, twinkle).
   "no-infinite-css": cssInit('[class*="animate-"] { animation: none !important; }'),
   // TextReveal leaves will-change: transform on every word.

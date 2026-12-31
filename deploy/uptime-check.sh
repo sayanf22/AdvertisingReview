@@ -2,7 +2,8 @@
 # Uptime check (plan section 5): every minute (designtotap-uptime.timer) open a known QR link through
 # Nginx and TLS, exactly like a phone would. After 2 failures in a row, email ALERT_EMAIL once; the
 # next alert can only come after the site has answered again. It also warns once per certificate
-# when the TLS certificate has fewer than 14 days left.
+# when the TLS certificate has fewer than 14 days left, and once per level when the disk is more than
+# 80% and more than 90% full.
 #
 # Runs as the designtotap user with the variables of /etc/designtotap/env (systemd EnvironmentFile).
 # Requests carry the user agent DesignToTapUptime, which the app never counts as a scan.
@@ -11,14 +12,52 @@ set -euo pipefail
 # shellcheck source=deploy/lib.sh
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 
+state_dir=${STATE_DIRECTORY:-/var/lib/designtotap-uptime}
+state="$state_dir/state"
+host=${APP_HOSTNAME:?APP_HOSTNAME is empty}
+
+# --- disk space --------------------------------------------------------------------------------
+# A full disk stops PostgreSQL, the backups and every release. When / (DISK_ALERT_PATH) goes over a level
+# of DTT_DISK_ALERT_LEVELS (80 and 90%), this emails ALERT_EMAIL once for that level. The level is
+# forgotten only when use is 5 points below it again, so a disk hovering at 80% does not send an email a
+# minute. Retries of an unsent alert use the same idempotency key for the day. It never changes the result
+# of the uptime check.
+disk_state="$state_dir/disk"
+disk_path=${DISK_ALERT_PATH:-/}
+[[ $disk_path == /* ]] || disk_path=/
+check_disk() {
+  local pct level=0 l stored=0 df_line subject text
+  df_line=$(df -P -h -- "$disk_path" 2>/dev/null | awk 'NR == 2 { print $3 " used of " $2 ", " $4 " free" }') || return 0
+  pct=$(df -P -- "$disk_path" 2>/dev/null | awk 'NR == 2 { sub(/%/, "", $5); print $5 }') || return 0
+  [[ $pct =~ ^[0-9]{1,3}$ ]] || return 0
+  for l in "${DTT_DISK_ALERT_LEVELS[@]}"; do
+    if ((pct >= l)); then level=$l; fi
+  done
+  if [[ -r $disk_state ]]; then read -r stored <"$disk_state" || true; fi
+  [[ $stored =~ ^[0-9]{1,3}$ ]] || stored=0
+  if ((level <= stored)); then
+    if ((level < stored && pct <= stored - 5)); then printf '%s\n' "$level" >"$disk_state"; fi
+    return 0
+  fi
+  log "disk $disk_path is $pct% full ($df_line)"
+  subject="Desintotap disk $pct% full ($host)"
+  text="The disk of this server ($disk_path) is $pct% full: $df_line.
+When it is full, PostgreSQL stops, and with it every sign-in, scan and backup.
+
+What takes the space: sudo du -xh --max-depth=2 / 2>/dev/null | sort -h | tail -n 20
+The runbook (deploy/RUNBOOK.md, section 16, Disk) lists what grows and what can be removed.
+You get this email once at ${DTT_DISK_ALERT_LEVELS[0]}% and once more at ${DTT_DISK_ALERT_LEVELS[-1]}%."
+  if IDEMPOTENCY_KEY="disk-$host-$level-$(date -u +%Y%m%d)" send_alert "$subject" "$text"; then
+    printf '%s\n' "$level" >"$disk_state"
+  fi
+  return 0
+}
+check_disk
+
 if [[ ! -e $DTT_CURRENT ]]; then
   log "no release yet, nothing to check"
   exit 0
 fi
-
-state_dir=${STATE_DIRECTORY:-/var/lib/designtotap-uptime}
-state="$state_dir/state"
-host=${APP_HOSTNAME:?APP_HOSTNAME is empty}
 
 if [[ -n ${UPTIME_QR_ID:-} ]]; then
   [[ $UPTIME_QR_ID =~ ^[0-9A-Za-z-]{12,20}$ ]] || die "UPTIME_QR_ID is not a card id"

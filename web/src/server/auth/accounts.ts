@@ -40,6 +40,19 @@ export async function findCredentialByEmail(email: string): Promise<(AccountRow 
   return rows[0] ?? null;
 }
 
+/** The account and its Argon2id hash (credential provider), by id. */
+export async function findCredentialById(userId: string): Promise<(AccountRow & { passwordHash: string | null }) | null> {
+  const rows = await withSystem((tx) =>
+    tx
+      .select({ ...columns, passwordHash: accounts.password })
+      .from(users)
+      .leftJoin(accounts, and(eq(accounts.userId, users.id), eq(accounts.providerId, "credential")))
+      .where(eq(users.id, userId))
+      .limit(1),
+  );
+  return rows[0] ?? null;
+}
+
 export async function findAccountById(userId: string): Promise<AccountRow | null> {
   const rows = await withSystem((tx) => tx.select(columns).from(users).where(eq(users.id, userId)).limit(1));
   return rows[0] ?? null;

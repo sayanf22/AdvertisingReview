@@ -41,7 +41,10 @@ export function ScrollablePreview({ children, href, label }: { children: React.R
         className={`pointer-events-none absolute bottom-3 left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-1 rounded-full whitespace-nowrap bg-ink/85 px-3 py-1.5 text-[0.7rem] font-semibold text-paper shadow-lg transition-opacity duration-500 ${scrolled ? "opacity-0" : "opacity-100"}`}
       >
         Scroll to see more
-        <ChevronDown className="size-3.5 animate-bounce" />
+        {/* The bounce moves an HTML box, not the SVG: animations on SVG elements can't run on the compositor. */}
+        <span className="inline-flex animate-bounce">
+          <ChevronDown className="size-3.5" />
+        </span>
       </span>
     </div>
   );

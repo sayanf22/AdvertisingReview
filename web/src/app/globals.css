@@ -19,7 +19,6 @@
   --animate-ripple: ripple 2.4s ease-out infinite;
   --animate-spin-slow: spin 18s linear infinite;
   --animate-twinkle: twinkle 2.6s ease-in-out infinite;
-  --animate-pulse-dot: pulse-dot 1.8s ease-in-out infinite;
   --animate-marquee: marquee 40s linear infinite;
   --animate-flow-x: flow-x 1.6s ease-in-out infinite;
   --animate-flow-y: flow-y 1.6s ease-in-out infinite;
@@ -56,9 +55,34 @@
   50% { transform: scale(1.1) rotate(45deg); opacity: 1; }
 }
 
+/* A 7px halo that grows out of the dot and fades. It used to animate box-shadow, which the browser repaints on the
+   main thread every frame; now a ring behind the dot scales and fades (transform + opacity run on the compositor).
+   The ring is 14px wider than the dot and starts at the dot's size: --pulse-from = dot / (dot + 14px),
+   0.3 for the 6px dots (size-1.5); set [--pulse-from:0.364] on an 8px dot (size-2). */
 @keyframes pulse-dot {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(10 10 10 / 0.35); }
-  60% { box-shadow: 0 0 0 7px rgb(10 10 10 / 0); }
+  0%, 100% { transform: scale(var(--pulse-from, 0.3)); opacity: 1; }
+  60% { transform: scale(1); opacity: 0; }
+}
+@utility animate-pulse-dot {
+  position: relative;
+  /* the ring */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border-radius: 9999px;
+    background: rgb(10 10 10 / 0.35);
+    opacity: 0; /* hidden whenever the animation doesn't run (reduce motion, motion off in a template) */
+    animation: pulse-dot 1.8s ease-in-out infinite;
+  }
+  /* the dot drawn again on top of the ring, so the ring only shows outside it (as the box-shadow did) */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+  }
 }
 
 @keyframes fill {
@@ -207,7 +231,8 @@ em, i, cite, address, dfn, var { font-style: normal; }
 .t-card-r { border-radius: var(--t-card-r); }
 .t-btn-r { border-radius: var(--t-btn-r); }
 
-.tpl[data-animate="off"] [class*="animate-"] { animation: none !important; }
+.tpl[data-animate="off"] [class*="animate-"],
+.tpl[data-animate="off"] [class*="animate-"]::before { animation: none !important; }
 
 /* Range slider: black fill up to the thumb */
 .range {

@@ -50,7 +50,7 @@ export function DashboardHome() {
       line={account.businessName}
       actions={
         <span className={cn("inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold", live ? "bg-ink text-paper" : "border border-line bg-paper")}>
-          <span className={cn("size-2 rounded-full", live ? "animate-pulse-dot bg-paper" : "bg-steel")} />
+          <span className={cn("size-2 rounded-full", live ? "animate-pulse-dot bg-paper [--pulse-from:0.364]" : "bg-steel")} />
           {live ? "Live" : "Draft"}
         </span>
       }

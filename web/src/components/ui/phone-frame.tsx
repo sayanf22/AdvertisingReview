@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { usePauseOffscreen } from "./use-pause-offscreen";
 
@@ -24,6 +24,7 @@ export function PhoneFrame({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   usePauseOffscreen(root);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
 
@@ -35,6 +36,26 @@ export function PhoneFrame({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // The browser skips the page inside while the phone is off-screen (content-visibility below), so its first
+  // layout would land on the frame where it scrolls into view (an 80-110 ms frame at 4x CPU when the four
+  // template previews arrived together). Lay it out once while the main thread is idle instead (reading
+  // scrollHeight forces it); the result is kept, and coming into view then only needs a paint.
+  useEffect(() => {
+    const el = content.current;
+    if (!el || typeof requestIdleCallback === "undefined") return;
+    // Only in a long idle period (nothing to draw for 40 ms or more), never between the frames of a scroll.
+    // Gives up after 200 short idle periods (e.g. a page that draws every frame): the browser then lays the
+    // page out when it scrolls into view, as it would without this.
+    let id = 0;
+    let tries = 0;
+    const run = (deadline: IdleDeadline) => {
+      if (deadline.timeRemaining() >= 40) void el.scrollHeight;
+      else if (++tries < 200) id = requestIdleCallback(run);
+    };
+    id = requestIdleCallback(run);
+    return () => cancelIdleCallback(id);
   }, []);
 
   // A hidden frame measures 0 wide: keep the fallback so the height never becomes NaN.
@@ -49,6 +70,7 @@ export function PhoneFrame({
         <div ref={screen} className="relative h-full w-full overflow-hidden rounded-[12.5cqw] bg-paper [content-visibility:auto]">
           <span className="pointer-events-none absolute top-[3cqw] left-1/2 z-30 h-[7.5cqw] w-[30cqw] -translate-x-1/2 rounded-full bg-ink" />
           <div
+            ref={content}
             className="no-scrollbar absolute top-0 left-0 overflow-x-hidden overflow-y-auto transition-opacity duration-300"
             style={{
               width: designWidth,

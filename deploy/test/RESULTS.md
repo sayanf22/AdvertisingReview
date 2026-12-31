@@ -26,6 +26,11 @@ ZAP baseline: no high-risk alert (10 alert types); `npm audit --omit=dev`: 0 cri
 Re-run on 31 December 2026 with `release-a` = `2649ce0` (media in R2, the image copy in the backup, the media copy
 command): **142 passed, 0 failed** (6.8 min), ZAP no high-risk alert (10 alert types), `npm audit --omit=dev` 0 critical,
 0 high, 11 moderate.
+Re-run on 31 December 2026 with `release-a` = `42a2870` and the disk changes in `deploy/` (devDependencies pruned
+from each release, 3 releases kept, the npm cache cap, the disk alert): **176 passed, 0 failed** (7.9 min), ZAP no
+high-risk alert (9 alert types), `npm audit --omit=dev` 0 critical, 0 high, 11 moderate. The first try of that run
+failed 3 checks because `vitest`, `drizzle-kit` and `@playwright/test` stay after `npm prune --omit=dev`: dependencies
+list them as (optional) peers, so the lockfile does not mark them dev. The check now reads the lockfile's flags.
 
 ## What runs
 
@@ -75,6 +80,9 @@ command): **142 passed, 0 failed** (6.8 min), ZAP no high-risk alert (10 alert t
 | Backup with `MEDIA_STORAGE=r2`: fails and names `BACKUP_MEDIA_RCLONE_REMOTE` while it is empty; with it set, new images are copied to `<off-server>/media` (local folders stand in for both rclone remotes) | pass |
 | `designtotap-media-to-r2` (run_app as `designtotap`): `--dry-run` without R2 values exits 2 and names the four variables; an unknown option exits 2 with the usage line | pass |
 | `designtotap-restore-test.service` → `restore test passed: 5 migrations, …`; scratch database dropped | pass |
+| Pruned release: the 7 devDependencies the lockfile marks dev are gone (`@playwright/test`, `@types/node`, `@types/pg`, `@types/react`, `drizzle-kit`, `vitest`, `wrangler` stay as peers of dependencies); `.next/cache` empty; release 1.3 GB (`node_modules` 1.2 GB, `.next` 56 MB); web and worker run with 0 restarts and no missing module; 12 of 12 migrations applied and `db:migrate` runs again from it; owner:create and the media tool run from it; npm cache 337 MB | pass |
+| Disk alert (a 10 MB tmpfs as `DISK_ALERT_PATH`): at 81% **one** email to `ALERT_EMAIL` over 2 checks, at 91% one more, the level forgotten when empty again (no email) | pass |
+| `release.sh release-b` with 3 older releases present: 3 kept (release-b current, release-a previous, the newest older one), the 2 oldest removed, release-a's `.next/cache` cleared and release-a still complete | pass |
 | `release.sh release-b` (backup before migrating, then live) → `rollback.sh` → back on `release-a`, healthy | pass |
 | No generated secret, database password or owner password in the journal, the Nginx logs, or the setup/release/owner logs; access log has no query strings | pass |
 | `systemd-analyze security`: web and worker "3.0 OK" | info |

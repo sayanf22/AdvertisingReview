@@ -22,6 +22,15 @@ fail() {
 }
 info() { printf 'INFO: %s\n' "$*"; }
 done_step() { exit $((failures > 0)); }
+# mails SUBJECT_PREFIX: how many emails the Resend stub took with that subject (other alerts, such as the
+# disk alert when the host's disk is nearly full, are not counted).
+mails() { grep -cF "\"subject\":\"$1" "$STUB_OUT" || true; }
+# run_uptime: one run of the uptime check. reset-failed clears systemd's start rate limit (5 starts in
+# 10 s), which kill-restart uses up.
+run_uptime() {
+  systemctl reset-failed designtotap-uptime.service 2>/dev/null || true
+  systemctl start designtotap-uptime.service || fail "uptime check run failed ($(systemctl show -p Result --value designtotap-uptime.service))"
+}
 
 https() { # https PATH [curl args...]: GET through Nginx with the self-signed certificate trusted
   local path=$1
@@ -221,7 +230,7 @@ kill-restart)
   # unit after RestartSec=5; the two checks in between both fail, which sends exactly one alert.
   systemctl stop designtotap-uptime.timer
   rm -f /var/lib/designtotap-uptime/state
-  before=$(wc -l <"$STUB_OUT")
+  before=$(mails "Desintotap is down")
   restarts_before=$(systemctl show -p NRestarts --value designtotap-web)
   systemctl kill --signal=SIGKILL designtotap-web
   sleep 1
@@ -233,10 +242,10 @@ kill-restart)
   ((restarts_after > restarts_before)) && pass "NRestarts went from $restarts_before to $restarts_after" || fail "NRestarts unchanged ($restarts_after)"
   systemctl start designtotap-uptime.service && pass "uptime check passes again" || fail "uptime check still failing"
   systemctl start designtotap-uptime.service 2>/dev/null || true
-  after=$(wc -l <"$STUB_OUT")
+  after=$(mails "Desintotap is down")
   sent=$((after - before))
   [[ $sent == 1 ]] && pass "exactly one uptime alert sent (3 failed checks, then recovery)" || fail "$sent uptime alerts sent"
-  last=$(tail -n 1 "$STUB_OUT")
+  last=$(grep -F '"subject":"Desintotap is down' "$STUB_OUT" | tail -n 1)
   [[ $last == *'"subject":"Desintotap is down (designtotap.test)"'* && $last == *'"auth":"present"'* && $last == *'owner@example.test'* ]] && pass "alert went to ALERT_EMAIL with the API key" || fail "alert content: $last"
   [[ $(cat /var/lib/designtotap-uptime/state) == "0 0 -" ]] && pass "uptime state reset after recovery" || fail "uptime state not reset"
   systemctl start designtotap-uptime.timer
@@ -267,29 +276,137 @@ patched)
 cert-expiry)
   # The container's certificate is self-signed for 30 days. With CERT_WARN_DAYS=40 it counts as about to
   # expire: one email over two checks. With the default (14 days) nothing is sent and the marker goes.
-  # reset-failed clears systemd's start rate limit (5 starts in 10 s), which kill-restart has just used up.
-  run_uptime() {
-    systemctl reset-failed designtotap-uptime.service 2>/dev/null || true
-    systemctl start designtotap-uptime.service || fail "uptime check run failed ($(systemctl show -p Result --value designtotap-uptime.service))"
-  }
   systemctl stop designtotap-uptime.timer
   marker=/var/lib/designtotap-uptime/cert
   rm -f "$marker"
-  before=$(wc -l <"$STUB_OUT")
+  before=$(mails "TLS certificate for")
   systemctl set-environment CERT_WARN_DAYS=40
   run_uptime
   run_uptime
   systemctl unset-environment CERT_WARN_DAYS
-  after=$(wc -l <"$STUB_OUT")
+  after=$(mails "TLS certificate for")
   sent=$((after - before))
   [[ $sent == 1 ]] && pass "one certificate expiry email over 2 checks (under 40 days left)" || fail "$sent certificate expiry emails"
-  last=$(tail -n 1 "$STUB_OUT")
+  last=$(grep -F '"subject":"TLS certificate for' "$STUB_OUT" | tail -n 1)
   [[ $last == *'"subject":"TLS certificate for designtotap.test expires in '* && $last == *'owner@example.test'* ]] && pass "expiry email went to ALERT_EMAIL" || fail "expiry email: $last"
   [[ -s $marker ]] && pass "the alert is remembered for this certificate" || fail "no certificate marker"
   run_uptime
   [[ ! -e $marker ]] && pass "marker cleared with the default 14 days" || fail "marker kept with the default 14 days"
-  [[ $(wc -l <"$STUB_OUT") == "$after" ]] && pass "no expiry email with the default 14 days" || fail "expiry email sent with the default 14 days"
+  [[ $(mails "TLS certificate for") == "$after" ]] && pass "no expiry email with the default 14 days" || fail "expiry email sent with the default 14 days"
   systemctl start designtotap-uptime.timer
+  done_step
+  ;;
+
+disk-alert)
+  # A 10 MB tmpfs stands in for / (DISK_ALERT_PATH): filled to 81% the uptime check emails once over two
+  # runs, at 91% once more, and the level is forgotten once the disk is empty again.
+  disk=/mnt/dtt-disk
+  disk_state=/var/lib/designtotap-uptime/disk
+  systemctl stop designtotap-uptime.timer
+  install -d -m 755 "$disk"
+  mountpoint -q "$disk" || mount -t tmpfs -o size=10000k,mode=0755 tmpfs "$disk"
+  fill() { rm -f "$disk/fill" && dd if=/dev/zero of="$disk/fill" bs=1k count="$1" status=none; }
+  fill 8100
+  info "test disk: $(df -P "$disk" | awk 'NR == 2 { print $5 }') used"
+  rm -f "$disk_state"
+  systemctl set-environment DISK_ALERT_PATH="$disk"
+  before=$(mails "Desintotap disk ")
+  run_uptime
+  run_uptime
+  sent=$(($(mails "Desintotap disk ") - before))
+  [[ $sent == 1 ]] && pass "one disk alert over 2 checks at 81%" || fail "$sent disk alerts at 81%"
+  last=$(grep -F '"subject":"Desintotap disk ' "$STUB_OUT" | tail -n 1 || true)
+  [[ $last == *'"subject":"Desintotap disk 81% full (designtotap.test)"'* && $last == *'owner@example.test'* && $last == *'"auth":"present"'* ]] &&
+    pass "disk alert went to ALERT_EMAIL with the API key" || fail "disk alert content: $last"
+  [[ $(cat "$disk_state" 2>/dev/null) == 80 ]] && pass "disk level 80 remembered" || fail "disk state: $(cat "$disk_state" 2>/dev/null)"
+  fill 9100
+  run_uptime
+  run_uptime
+  sent=$(($(mails "Desintotap disk ") - before))
+  [[ $sent == 2 ]] && pass "one more disk alert at 91% (2 in total)" || fail "$sent disk alerts after 91%"
+  [[ $(cat "$disk_state" 2>/dev/null) == 90 ]] && pass "disk level 90 remembered" || fail "disk state: $(cat "$disk_state" 2>/dev/null)"
+  rm -f "$disk/fill"
+  run_uptime
+  [[ $(cat "$disk_state" 2>/dev/null) == 0 && $(($(mails "Desintotap disk ") - before)) == 2 ]] &&
+    pass "disk level forgotten when the disk is empty again, no email" || fail "after emptying: state $(cat "$disk_state" 2>/dev/null)"
+  systemctl unset-environment DISK_ALERT_PATH
+  umount "$disk"
+  rm -f "$disk_state"
+  info "container /: $(df -P / | awk 'NR == 2 { print $5 }') used"
+  systemctl start designtotap-uptime.timer
+  done_step
+  ;;
+
+pruned)
+  # The current release runs without devDependencies and without Next's build cache; web and worker
+  # started from it, migrations ran from it and run again (idempotent).
+  web=$DTT_CURRENT/web
+  # Every devDependency the lockfile marks dev-only must be gone. npm keeps a devDependency that is also
+  # a (optional) peer of a dependency (e.g. @playwright/test for next); those are listed, not failed.
+  # shellcheck disable=SC2016 # node code, not shell
+  dev=$(cd "$web" && node -e '
+    const fs = require("fs");
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+    const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8")).packages;
+    for (const d of Object.keys(pkg.devDependencies ?? {})) {
+      const e = lock["node_modules/" + d];
+      const kind = !e || e.dev ? "dev" : "peer";
+      console.log(kind, d, fs.existsSync("node_modules/" + d) ? "present" : "absent");
+    }')
+  removed=0 kept=()
+  while read -r kind p state; do
+    if [[ $kind == dev ]]; then
+      if [[ $state == absent ]]; then removed=$((removed + 1)); else fail "devDependency $p still installed"; fi
+    elif [[ $state == present ]]; then
+      kept+=("$p")
+    fi
+  done <<<"$dev"
+  ((removed > 0)) && pass "$removed dev-only devDependencies removed (npm prune --omit=dev)" || fail "no devDependency removed"
+  info "kept because a dependency lists them as a peer: ${kept[*]:-none}"
+  for p in next tsx pg-boss drizzle-orm sharp better-auth; do
+    [[ -e $web/node_modules/$p/package.json ]] && pass "dependency $p installed" || fail "dependency $p missing"
+  done
+  [[ -d $web/.next/cache && -z $(find "$web/.next/cache" -mindepth 1 -print -quit) ]] && pass ".next/cache exists and is empty after the release" || fail ".next/cache: $(find "$web/.next/cache" -mindepth 1 -maxdepth 1 2>&1 | head -n 3 | tr '\n' ' ')"
+  [[ -d $web/.next/server && -s $web/.next/BUILD_ID ]] && pass ".next build output kept" || fail ".next build output missing"
+  info "release size: $(du -sh "$(readlink -f "$DTT_CURRENT")" | cut -f1), node_modules $(du -sh "$web/node_modules" | cut -f1), .next $(du -sh "$web/.next" | cut -f1)"
+  for u in designtotap-web designtotap-worker; do
+    n=$(systemctl show -p NRestarts --value "$u")
+    systemctl is-active --quiet "$u" && [[ $n == 0 ]] && pass "$u runs from the pruned release (no restarts)" || fail "$u: $(systemctl is-active "$u" || true), $n restarts"
+  done
+  sleep 5
+  grep -qiE 'cannot find (module|package)|ERR_MODULE_NOT_FOUND' < <(journalctl -u designtotap-worker --no-pager -o cat) &&
+    fail "worker journal shows a missing module" || pass "worker journal shows no missing module"
+  sql=$(find "$web/drizzle" -maxdepth 1 -name '*.sql' | wc -l)
+  applied=$(runuser -u postgres -- psql -XAtq -d "$DTT_DB" -c 'select count(*) from drizzle.__drizzle_migrations')
+  [[ $applied == "$sql" ]] && pass "all $sql migrations applied" || fail "$applied of $sql migrations applied"
+  run_app MIGRATOR_DATABASE_URL "$DTT_MIGRATE_ENV_FILE" "$web" npm run --silent db:migrate >/tmp/migrate-again.log 2>&1 &&
+    pass "npm run db:migrate runs again from the pruned release" || fail "db:migrate from the pruned release failed: $(tail -n 3 /tmp/migrate-again.log)"
+  cache=$(du -sm "$DTT_HOME/.npm/_cacache" 2>/dev/null | cut -f1 || echo 0)
+  info "npm cache: ${cache} MB"
+  done_step
+  ;;
+
+releases-before)
+  # Three older releases, as a long-running server has them; release-b must leave 3 in total.
+  for n in 1 2 3; do
+    install -d -m 750 -o "$DTT_USER" -g "$DTT_USER" "$DTT_RELEASES/2020010${n}T000000Z-00000000000$n/web"
+  done
+  pass "$(find "$DTT_RELEASES" -mindepth 1 -maxdepth 1 -type d | wc -l) releases before release-b"
+  done_step
+  ;;
+
+releases-after)
+  # releases-after <sha-a> <sha-b>: 3 releases left: release-b (current), release-a (previous) and the
+  # newest older one; Next's cache of release-a is cleared.
+  sha_a=$1 sha_b=$2
+  mapfile -t rel < <(find "$DTT_RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r)
+  ((${#rel[@]} == DTT_KEEP_RELEASES)) && pass "${#rel[@]} releases kept: ${rel[*]}" || fail "${#rel[@]} releases kept: ${rel[*]}"
+  [[ ${rel[0]:-} == *"-${sha_b:0:12}" ]] && pass "current release-b kept" || fail "release-b missing"
+  [[ ${rel[1]:-} == *"-${sha_a:0:12}" ]] && pass "previous release-a kept" || fail "release-a missing"
+  [[ ${rel[2]:-} == 20200103T000000Z-000000000003 ]] && pass "newest older release kept, the two oldest removed" || fail "third release: ${rel[2]:-none}"
+  a=$DTT_RELEASES/${rel[1]:-x}/web
+  [[ -d $a/.next/cache && -z $(find "$a/.next/cache" -mindepth 1 -print -quit) ]] && pass "Next's cache of the previous release cleared" || fail "previous release cache not cleared"
+  [[ -d $a/.next/server && -e $a/node_modules/next/package.json ]] && pass "previous release still complete (rollback target)" || fail "previous release incomplete"
   done_step
   ;;
 

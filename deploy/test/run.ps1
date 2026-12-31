@@ -9,11 +9,13 @@
      temporary clone (the worktree is not touched)
   3. container from deploy/test/Dockerfile, setup-server.sh with TLS_MODE=selfsigned (run twice: idempotent)
   4. release.sh release-a (with ALLOW_MISSING_LEGAL=1: the client's legal facts are still empty, and
-     the log must show the legal check's warning), owner created with --non-interactive
+     the log must show the legal check's warning), owner created with --non-interactive; web, worker,
+     migrations and owner:create run from the release with devDependencies pruned
   5. assertions (deploy/test/checks.sh): units, listeners, patched Node.js and Nginx, npm settings,
      HTTPS + HSTS + CSP, image optimizer off, /q 302, Nginx 429,
      SIGKILL -> systemd restart + exactly one uptime alert (local Resend stub), one certificate expiry
-     alert, encrypted backup, restore test, release-b then rollback to release-a, no secrets in logs
+     alert, one disk alert at 81% and one more at 91% (a 10 MB tmpfs), encrypted backup, restore test,
+     release-b with 3 older releases present (3 kept), then rollback to release-a, no secrets in logs
   6. OWASP ZAP baseline against https://designtotap.test/ inside the container's network namespace
   7. npm audit --omit=dev on web/
   Output: deploy/test/out/ (git-ignored): logs, results.txt, ZAP reports, npm-audit.json.
@@ -173,6 +175,7 @@ if (Select-String -Quiet -Path (Join-Path $Out 'release-a.log') -SimpleMatch 'LE
 else { Add-Result '[legal] FAIL: release.sh did not report the missing legal details (see out/release-a.log)' }
 Invoke-Check 'current' @($ShaA)
 Invoke-Check 'units'
+Invoke-Check 'pruned'
 Invoke-Check 'listen'
 Invoke-Check 'patched'
 
@@ -196,12 +199,15 @@ Invoke-Check 'scan'
 Invoke-Check 'nginx-limit'
 Invoke-Check 'kill-restart'
 Invoke-Check 'cert-expiry'
+Invoke-Check 'disk-alert'
 Invoke-Check 'backup'
 Invoke-Check 'media-tool'
 Invoke-Check 'restore'
 
+Invoke-Check 'releases-before'
 $null = Invoke-Step 'release.sh release-b (second release, backup first)' 'release-b.log' @('docker', 'exec', '-e', 'ALLOW_MISSING_LEGAL=1', $Name, 'designtotap-release', 'release-b')
 Invoke-Check 'current' @($ShaB)
+Invoke-Check 'releases-after' @($ShaA, $ShaB)
 $null = Invoke-Step 'rollback.sh (back to release-a)' 'rollback.log' @('docker', 'exec', $Name, 'designtotap-rollback')
 Invoke-Check 'current' @($ShaA)
 Invoke-Check 'units'

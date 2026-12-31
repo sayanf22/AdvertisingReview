@@ -25,7 +25,7 @@ export async function makeUser(values: Partial<NewUser> = {}) {
   return row!;
 }
 
-export const makeOwner = () => makeUser({ name: "Owner", role: "owner", twoFactorEnabled: true, emailVerified: true });
+export const makeOwner = () => makeUser({ name: "Owner", role: "owner", emailVerified: true });
 
 export async function makeBatch(createdBy: string) {
   const [row] = await withSystem((tx) => tx.insert(batches).values({ name: `Batch ${tag()}`, size: 10, createdBy }).returning());

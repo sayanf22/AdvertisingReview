@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { createOTP } from "@better-auth/utils/otp";
 import { generateRandomString, symmetricEncrypt } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { ID_LENGTH } from "@/lib/codes";
@@ -11,8 +10,7 @@ import { accounts, approvalCodes, batches, claims, qrCodes, twoFactors, users } 
 
 /**
  * Rows for the API tests, inserted as dtt_app in the `system` context (like the app itself).
- * Passwords are real Argon2id hashes; approval codes are HMACs with the stack's CARD_PEPPER; owner
- * TOTP secrets are encrypted with the stack's BETTER_AUTH_SECRET exactly like Better Auth does.
+ * Passwords are real Argon2id hashes; approval codes are HMACs with the stack's CARD_PEPPER.
  */
 
 /** Passes the password rules and is not "breached" in the stub. */
@@ -28,7 +26,7 @@ async function fixtureOwner() {
   const [row] = await withSystem((tx) =>
     tx
       .insert(users)
-      .values({ name: "Fixture owner", email: uniqueEmail("fixture-owner"), role: "owner", status: "approved", emailVerified: true, twoFactorEnabled: true })
+      .values({ name: "Fixture owner", email: uniqueEmail("fixture-owner"), role: "owner", status: "approved", emailVerified: true })
       .returning({ id: users.id }),
   );
   fixtureOwnerId = row!.id;
@@ -128,40 +126,44 @@ export async function makeUserAccount(
   return { id: userId, email, password, name, businessName, cardId: card.id, publicId: card.publicId, approvalCode };
 }
 
-export type FixtureOwner = { id: string; email: string; password: string; totpSecret: string; backupCodes: string[] };
+export type FixtureOwner = { id: string; email: string; password: string };
 
-/** An owner with an Argon2id password and two-factor in Better Auth's storage format. */
-export async function makeOwnerAccount(opts: { email?: string; password?: string } = {}): Promise<FixtureOwner> {
-  const email = (opts.email ?? uniqueEmail("owner")).toLowerCase();
+/**
+ * A console account with an Argon2id password: a superadmin (role owner, the default) or an admin
+ * (role staff). `legacyTotp` also writes a two_factors row and two_factor_enabled = true, like an
+ * account that had the authenticator before (the flag is ignored since console accounts).
+ */
+export async function makeOwnerAccount(
+  opts: { email?: string; password?: string; role?: "superadmin" | "admin"; legacyTotp?: boolean } = {},
+): Promise<FixtureOwner> {
+  const email = (opts.email ?? uniqueEmail(opts.role === "admin" ? "admin" : "owner")).toLowerCase();
   const password = opts.password ?? PASSWORD;
-  const totpSecret = generateRandomString(32);
-  const backupCodes = Array.from({ length: 10 }, () => {
-    const c = generateRandomString(10, "a-z", "0-9", "A-Z");
-    return `${c.slice(0, 5)}-${c.slice(5)}`;
-  });
-  const key = config().BETTER_AUTH_SECRET;
-  const [passwordHash, secret, codes] = await Promise.all([
-    hashPassword(password),
-    symmetricEncrypt({ key, data: totpSecret }),
-    symmetricEncrypt({ key, data: JSON.stringify(backupCodes) }),
-  ]);
+  const passwordHash = await hashPassword(password);
+  const legacy = opts.legacyTotp
+    ? await (async () => {
+        const key = config().BETTER_AUTH_SECRET;
+        return {
+          secret: await symmetricEncrypt({ key, data: generateRandomString(32) }),
+          backupCodes: await symmetricEncrypt({ key, data: JSON.stringify([generateRandomString(10)]) }),
+        };
+      })()
+    : null;
   const id = await withSystem(async (tx) => {
     const [row] = await tx
       .insert(users)
-      .values({ name: "Owner", email, role: "owner", status: "approved", emailVerified: true, twoFactorEnabled: true, approvedAt: new Date() })
+      .values({
+        name: opts.role === "admin" ? "Admin" : "Owner",
+        email,
+        role: opts.role === "admin" ? "staff" : "owner",
+        status: "approved",
+        emailVerified: true,
+        twoFactorEnabled: legacy !== null,
+        approvedAt: new Date(),
+      })
       .returning({ id: users.id });
     await tx.insert(accounts).values({ accountId: row!.id, providerId: "credential", userId: row!.id, password: passwordHash });
-    await tx.insert(twoFactors).values({ userId: row!.id, secret, backupCodes: codes, verified: true });
+    if (legacy) await tx.insert(twoFactors).values({ userId: row!.id, secret: legacy.secret, backupCodes: legacy.backupCodes, verified: true });
     return row!.id;
   });
-  return { id, email, password, totpSecret, backupCodes };
+  return { id, email, password };
 }
-
-/** The TOTP code for the current step (+ offset steps). */
-export async function totpCode(secret: string, offsetSteps = 0): Promise<string> {
-  const step = Math.floor(Date.now() / 30_000) + offsetSteps;
-  return createOTP(secret, { digits: 6, period: 30 }).hotp(step);
-}
-
-/** Seconds until the next 30-second TOTP step starts. */
-export const secondsLeftInStep = () => 30 - (Math.floor(Date.now() / 1000) % 30);

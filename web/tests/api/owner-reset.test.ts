@@ -2,16 +2,16 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
-import { auditLog, users, verifications } from "@/server/db/schema";
-import { makeOwnerAccount, makeUserAccount, totpCode, uniqueEmail, type FixtureOwner } from "../support/fixtures";
+import { auditLog, verifications } from "@/server/db/schema";
+import { makeOwnerAccount, makeUserAccount, uniqueEmail, type FixtureOwner } from "../support/fixtures";
 import { Client, SESSION_COOKIE } from "../support/http";
 import { expectNoLeaks } from "../support/leaks";
 import { expectNoMail, mailFor, waitForMail } from "../support/mailbox";
 
 /**
- * Owner "Forgot password?" (owner console sign-in): the same endpoint, answer and limits as customers,
- * a link to the console's reset page, and a reset that changes only the password. Two-factor stays on,
- * every owner session and waiting sign-in ends, and the owner gets an alert email and an audit entry.
+ * Console "Forgot password?" (superadmin and admin): the same endpoint, answer and limits as customers,
+ * a link to the console's reset page, and a reset that changes the password, ends every session of the
+ * account, and sends an alert email and an audit entry. Sign-in afterwards is email + the new password.
  */
 
 afterAll(async () => {
@@ -38,7 +38,7 @@ async function ownerLink(owner: FixtureOwner): Promise<string> {
   return token;
 }
 
-/** Password step of the console sign-in: always ends at the second factor, never in a session. */
+/** Console sign-in with email + password (Turnstile header). */
 async function passwordStep(owner: FixtureOwner, password: string, client = new Client()) {
   const res = await client.post("/api/auth/sign-in/email", { email: owner.email, password }, { headers: TURNSTILE });
   return { client, res };
@@ -103,20 +103,17 @@ describe("owner-reset: request a link", () => {
 });
 
 describe("owner-reset: reset with the link", () => {
-  it("signs out every owner session, works once, never signs in, and sign-in still needs the second factor", async () => {
+  it("signs out every console session, works once, never signs in, and sign-in afterwards is email + new password", async () => {
     const owner = await makeOwnerAccount();
-    secrets.push(owner.password, owner.totpSecret);
-
-    // A signed-in console and a sign-in waiting for its authenticator code, both from before the reset.
-    const { client: consoleClient } = await passwordStep(owner, owner.password);
-    expect((await consoleClient.post("/api/auth/two-factor/verify-totp", { code: await totpCode(owner.totpSecret) })).status).toBe(200);
+    secrets.push(owner.password);
+    // Two signed-in consoles from before the reset.
+    const { client: consoleClient, res: first } = await passwordStep(owner, owner.password);
+    expect(first.status).toBe(200);
     expect(consoleClient.cookies.has(SESSION_COOKIE)).toBe(true);
-    const waiting = await passwordStep(owner, owner.password);
-    expect(waiting.res.body).toMatchObject({ twoFactorRedirect: true });
-
+    const other = await passwordStep(owner, owner.password);
+    expect(other.res.status).toBe(200);
     const token = await ownerLink(owner);
     expect(await tokenValid(token)).toEqual({ valid: true });
-
     const resetter = new Client();
     const started = Date.now();
     const ok = await reset(token, NEW_PASSWORD, resetter);
@@ -124,42 +121,29 @@ describe("owner-reset: reset with the link", () => {
     expect(ok.body).toEqual({ status: true });
     expect(resetter.cookies.has(SESSION_COOKIE)).toBe(false);
     expect((await resetter.get("/api/auth/get-session")).body).toBeNull();
-
-    // Every session from before is gone, and so is the sign-in that was waiting for its code.
-    expect((await consoleClient.get("/api/auth/get-session")).body).toBeNull();
-    expect((await consoleClient.get("/api/owner/me")).status).toBe(404);
-    const late = await waiting.client.post("/api/auth/two-factor/verify-totp", { code: await totpCode(owner.totpSecret, 1) });
-    expect(late.status).toBe(401);
-    expect(waiting.client.cookies.has(SESSION_COOKIE)).toBe(false);
-
+    // Every session from before is gone.
+    for (const c of [consoleClient, other.client]) {
+      expect((await c.get("/api/auth/get-session")).body).toBeNull();
+      expect((await c.get("/api/owner/me")).status).toBe(404);
+    }
     // Single use.
     expect((await reset(token, "another owner password 2027")).status).toBe(400);
     expect(await tokenValid(token)).toEqual({ valid: false });
-
-    // Two-factor is still on; the old password is refused; the new one leads to the second factor only.
-    const [row] = await withSystem((tx) => tx.select({ twoFactorEnabled: users.twoFactorEnabled }).from(users).where(eq(users.id, owner.id)));
-    expect(row!.twoFactorEnabled).toBe(true);
+    // The old password is refused; email + the new password signs in.
     expect((await passwordStep(owner, owner.password)).res.status).toBe(401);
     const fresh = await passwordStep(owner, NEW_PASSWORD);
     expect(fresh.res.status).toBe(200);
-    expect(fresh.res.body).toMatchObject({ twoFactorRedirect: true });
-    expect(fresh.client.cookies.has(SESSION_COOKIE)).toBe(false);
-    expect((await fresh.client.get("/api/auth/get-session")).body).toBeNull();
-    expect((await fresh.client.get("/api/owner/me")).status).toBe(404);
-    const second = await fresh.client.post("/api/auth/two-factor/verify-totp", { code: await totpCode(owner.totpSecret, 1) });
-    expect(second.status).toBe(200);
+    expect(fresh.res.body).not.toHaveProperty("twoFactorRedirect");
+    expect(fresh.client.cookies.has(SESSION_COOKIE)).toBe(true);
     expect((await fresh.client.get<{ user: { role: string } }>("/api/auth/get-session")).body.user.role).toBe("owner");
-
-    // A backup code still works in place of the app code.
-    const backup = await passwordStep(owner, NEW_PASSWORD);
-    expect((await backup.client.post("/api/auth/two-factor/verify-backup-code", { code: owner.backupCodes[0] })).status).toBe(200);
-
+    expect((await fresh.client.get("/api/owner/me")).status).toBe(200);
     // The owner is told when, from which device and network (never the full address); the reset is audited.
     const alert = await waitForMail(owner.email, "owner_password_changed", { after: started });
     const hint = `${resetter.ip.split(".").slice(0, 2).join(".")}…`;
     expect(alert.text).toContain(`Network: ${hint}`);
     expect(alert.text).not.toContain(resetter.ip);
-    expect(alert.text).toContain("authenticator code");
+    expect(alert.text).toContain("Sign in with your email and new password.");
+    expect(alert.text).not.toContain("authenticator");
     expect(mailFor(owner.email, "password_changed")).toHaveLength(0);
     const audits = await withSystem((tx) =>
       tx.select().from(auditLog).where(and(eq(auditLog.actorId, owner.id), eq(auditLog.action, "owner.password_reset"))),
@@ -167,8 +151,20 @@ describe("owner-reset: reset with the link", () => {
     expect(audits).toHaveLength(1);
     expect(audits[0]!.target).toBe(`user:${owner.id}`);
   });
-
-  it("a reset spends the owner's other links too", async () => {
+  it("an admin's reset works the same way: console reset page, every session ends, email + new password", async () => {
+    const admin = await makeOwnerAccount({ role: "admin" });
+    secrets.push(admin.password);
+    const before = await passwordStep(admin, admin.password);
+    expect(before.res.status).toBe(200);
+    const token = await ownerLink(admin);
+    const started = Date.now();
+    expect((await reset(token, NEW_PASSWORD)).status).toBe(200);
+    expect((await before.client.get("/api/owner/me")).status).toBe(404);
+    const fresh = await passwordStep(admin, NEW_PASSWORD);
+    expect(fresh.res.status).toBe(200);
+    expect((await fresh.client.get<{ user: { role: string } }>("/api/auth/get-session")).body.user.role).toBe("staff");
+    await waitForMail(admin.email, "owner_password_changed", { after: started });
+  });  it("a reset spends the owner's other links too", async () => {
     const owner = await makeOwnerAccount();
     const first = await ownerLink(owner);
     const second = await ownerLink(owner);
@@ -185,7 +181,7 @@ describe("owner-reset: reset with the link", () => {
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: "INVALID_TOKEN" });
     expect(await tokenValid(token)).toEqual({ valid: false });
-    expect((await passwordStep(owner, owner.password)).res.body).toMatchObject({ twoFactorRedirect: true });
+    expect((await passwordStep(owner, owner.password)).res.status).toBe(200);
   });
 
   it("applies the password rules to the owner's new password", async () => {

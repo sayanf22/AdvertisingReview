@@ -25,9 +25,6 @@ describe("auth-config: Better Auth is locked down", () => {
       "/api/auth/update-user",
       "/api/auth/change-email",
       "/api/auth/delete-user",
-      "/api/auth/two-factor/disable",
-      "/api/auth/two-factor/get-totp-uri",
-      "/api/auth/two-factor/generate-backup-codes",
       "/api/auth/verify-password",
       "/api/auth/revoke-session",
       "/api/auth/revoke-other-sessions",
@@ -43,20 +40,23 @@ describe("auth-config: Better Auth is locked down", () => {
     }
   });
 
-  it("an owner can't mint new backup codes over HTTP; the printed ones keep working", async () => {
+  it("there is no two-factor plugin: every /two-factor/* path answers 404, signed in or not", async () => {
     const { client, owner } = await signedInOwner();
-    secrets.push(owner.email, owner.password, owner.totpSecret, ...owner.backupCodes);
-    const res = await client.post("/api/auth/two-factor/generate-backup-codes", { password: owner.password });
-    expect(res.status).toBe(404);
-
-    const fresh = new Client();
-    const first = await fresh.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE });
-    expect(first.status).toBe(200);
-    const second = await fresh.post("/api/auth/two-factor/verify-backup-code", { code: owner.backupCodes[0] });
-    expect(second.status).toBe(200);
-    expect(fresh.cookies.has(SESSION_COOKIE)).toBe(true);
+    secrets.push(owner.email, owner.password);
+    for (const path of [
+      "/api/auth/two-factor/enable",
+      "/api/auth/two-factor/disable",
+      "/api/auth/two-factor/get-totp-uri",
+      "/api/auth/two-factor/verify-totp",
+      "/api/auth/two-factor/verify-backup-code",
+      "/api/auth/two-factor/generate-backup-codes",
+      "/api/auth/two-factor/send-otp",
+      "/api/auth/two-factor/verify-otp",
+    ]) {
+      expect((await new Client().post(path, { code: "123456", password: owner.password })).status, path).toBe(404);
+      expect((await client.post(path, { code: "123456", password: owner.password })).status, path).toBe(404);
+    }
   });
-
   it("a user account can't get a session through /sign-in/email (generic error, same as unknown)", async () => {
     const user = await makeUserAccount("active");
     secrets.push(user.email, user.password);
@@ -71,18 +71,18 @@ describe("auth-config: Better Auth is locked down", () => {
     expect((await client.get("/api/auth/get-session")).body).toBeNull();
   });
 
-  it("an owner can't get a session with the password alone", async () => {
-    const owner = await makeOwnerAccount();
-    secrets.push(owner.email, owner.password, owner.totpSecret);
+  it("a shop user can't get a console session: the console and passkey endpoints answer 404", async () => {
+    const user = await makeUserAccount("active");
+    secrets.push(user.email, user.password);
     const client = new Client();
-    const res = await client.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: TURNSTILE });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
-    expect(client.cookies.has(SESSION_COOKIE)).toBe(false);
-    expect(client.cookies.has("dtt.two_factor")).toBe(true);
-    expect((await client.get("/api/auth/get-session")).body).toBeNull();
+    expect((await client.post("/api/auth/sign-in/account", { email: user.email, password: user.password })).status).toBe(200);
+    expect(client.cookies.has(SESSION_COOKIE)).toBe(true);
+    expect((await client.get("/api/owner/me")).status).toBe(404);
+    expect((await client.get("/api/owner/overview")).status).toBe(404);
+    expect((await client.post("/api/owner/step-up", { password: user.password })).status).toBe(404);
+    expect((await client.get("/api/auth/passkey/list-user-passkeys")).status).toBe(404);
+    expect((await client.get("/api/auth/passkey/generate-register-options")).status).toBe(404);
   });
-
   it("owner sign-in needs Turnstile", async () => {
     const owner = await makeOwnerAccount();
     secrets.push(owner.email);

@@ -131,7 +131,7 @@ describe("owner: access", () => {
     const pending = await makeUserAccount("pending");
     const refused = await session.client.post(`/api/owner/users/${pending.id}/approve`);
     expect(refused.status).toBe(403);
-    expect(refused.body).toEqual({ code: "step_up_required", error: "Enter the code from your authenticator app to continue." });
+    expect(refused.body).toEqual({ code: "step_up_required", error: "Enter your password to continue." });
     await stepUp(session);
     const after = await session.client.get<{ stepUp: { fresh: boolean; until: string } }>("/api/owner/me");
     expect(after.body.stepUp.fresh).toBe(true);

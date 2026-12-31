@@ -6,12 +6,12 @@ import { starterProfile } from "@/lib/profiles";
 import { randomCrockford } from "@/server/crypto";
 import { withSystem } from "@/server/db/context";
 import { batches, profiles, qrCodes, users } from "@/server/db/schema";
-import { makeOwnerAccount, totpCode, type FixtureOwner } from "./fixtures";
+import { makeOwnerAccount, type FixtureOwner } from "./fixtures";
 import { Client } from "./http";
 
 /**
  * Card-flow helpers for the phase C API tests: cards in a given state (no card codes since FEAT-0),
- * sign-up requests, published pages, an owner signed in with password + TOTP (and step-up), and
+ * sign-up requests, published pages, a console account signed in with email + password (and step-up), and
  * print-file parsing.
  */
 
@@ -24,7 +24,7 @@ async function creator() {
   const [row] = await withSystem((tx) =>
     tx
       .insert(users)
-      .values({ name: "Card fixture owner", email: `card-fixture-${randomCrockford(8).toLowerCase()}@example.test`, role: "owner", status: "suspended", twoFactorEnabled: true })
+      .values({ name: "Card fixture owner", email: `card-fixture-${randomCrockford(8).toLowerCase()}@example.test`, role: "owner", status: "suspended" })
       .returning({ id: users.id }),
   );
   creatorId = row!.id;
@@ -86,20 +86,18 @@ export async function cardRow(publicId: string) {
 
 export type OwnerSession = { client: Client; owner: FixtureOwner };
 
-/** A fresh owner signed in with password + TOTP (the current time-step). */
-export async function signedInOwner(): Promise<OwnerSession> {
-  const owner = await makeOwnerAccount();
+/** A fresh console account (superadmin by default, or an admin) signed in with email + password. */
+export async function signedInOwner(role: "superadmin" | "admin" = "superadmin"): Promise<OwnerSession> {
+  const owner = await makeOwnerAccount({ role });
   const client = new Client();
-  const first = await client.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: OWNER_TURNSTILE });
-  expect(first.status).toBe(200);
-  const second = await client.post("/api/auth/two-factor/verify-totp", { code: await totpCode(owner.totpSecret) });
-  expect(second.status).toBe(200);
+  const res = await client.post("/api/auth/sign-in/email", { email: owner.email, password: owner.password }, { headers: OWNER_TURNSTILE });
+  expect(res.status).toBe(200);
   return { client, owner };
 }
 
-/** Step-up with the next time-step's code (the sign-in used the current one; a step is never accepted twice). */
-export async function stepUp(session: OwnerSession, offset = 1) {
-  const res = await session.client.post("/api/owner/step-up", { code: await totpCode(session.owner.totpSecret, offset) });
+/** Step-up with the account's password (valid 10 minutes for this session). */
+export async function stepUp(session: OwnerSession) {
+  const res = await session.client.post("/api/owner/step-up", { password: session.owner.password });
   expect(res.status).toBe(200);
 }
 

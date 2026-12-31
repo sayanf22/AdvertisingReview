@@ -41,7 +41,7 @@ type BatchBody = {
 };
 
 async function newBatch(session: OwnerSession, count: number, name = "Test batch") {
-  // Generating a batch needs a fresh authenticator code (step-up).
+  // Generating a batch needs a fresh password check (step-up).
   const me = await session.client.get<{ stepUp: { fresh: boolean } }>("/api/owner/me");
   if (!me.body.stepUp.fresh) await stepUp(session);
   const res = await session.client.post<{ id: string; code: string; status: string }>("/api/owner/batches", { name, count });
@@ -71,7 +71,7 @@ describe("cards: batches and the print file", () => {
     await stepUp(session);
   });
 
-  it("generating a batch needs a fresh authenticator code", async () => {
+  it("generating a batch needs a fresh password check", async () => {
     const fresh = await signedInOwner();
     const refused = await fresh.client.post("/api/owner/batches", { name: "No code", count: 1 });
     expect(refused.status).toBe(403);
@@ -103,7 +103,7 @@ describe("cards: batches and the print file", () => {
     expect(ready.preview).toEqual(firstIds);
     expect(listed.preview).toEqual(firstIds.slice(0, 3));
 
-    // Nothing secret in it: another owner session without a fresh authenticator code can download it.
+    // Nothing secret in it: another owner session without a fresh password check can download it.
     const other = await signedInOwner();
     const file = await download(other.client, "POST", `/api/owner/batches/${created.id}/print-file`);
     expect(file.status).toBe(200);

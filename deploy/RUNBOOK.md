@@ -24,7 +24,7 @@ Contents: [1. What you need](#1-what-you-need) · [2. Create the VPS](#2-create-
 | A [Resend](https://resend.com) account | approval codes, reset links, owner alerts |
 | A [Cloudflare](https://dash.cloudflare.com) account (free; the domain does not have to be on Cloudflare) | Turnstile robot checks |
 | Git access to this repository (GitHub) | the server builds every release from git |
-| An authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password, …) | owner two-factor sign-in |
+| An email inbox only you can read, with two-step sign-in turned on (Gmail: Google account → Security) | console sign-in is email + password: password resets and the code for a new superadmin arrive there |
 | A password manager | the generated secrets and backup key, kept off the server |
 | Cloudflare R2 on the client's Cloudflare account (needs a payment method; this use fits the free tier) | the required off-server copy of the nightly backups (step 13) |
 | Optional: a DeepSeek API key | AI pre-fill in the editor (without a key a built-in pre-fill runs) |
@@ -177,7 +177,7 @@ sudo cat /etc/designtotap/env /etc/designtotap/migrate.env
 | Secret | If it is lost or changed |
 |---|---|
 | `CARD_PEPPER` | every approval code that was emailed and not entered yet stops working (send a new one) |
-| `BETTER_AUTH_SECRET` | everyone is signed out and the owner's two-factor secret can no longer be read |
+| `BETTER_AUTH_SECRET` | everyone is signed out (they sign in again with email + password) |
 | `APP_SECRET` | queued emails cannot be read; visitor counting restarts |
 | `PRINT_FILE_KEY` | nothing today (print files hold no secrets and are not stored since FEAT-0); still required by the config |
 | database passwords | needed to restore on a new server |
@@ -296,17 +296,38 @@ curl -sI https://desintotap.in/ | head -n 5        # HTTP/2 200
 sudo designtotap-owner-create --email you@example.com --name "Your name"
 ```
 
-It asks for a password twice (15+ characters; breached passwords are refused) and prints, **once**:
+It asks for a password twice (15+ characters; breached passwords are refused), creates a **superadmin** and prints
+`Superadmin created: you@example.com (<id>)`. There is no authenticator code and nothing else to save. It refuses an
+email that already has an account, and with 2 superadmins it prints `There are already 2 superadmins. Nothing was
+changed.`
 
-- `otpauth://totp/Desintotap:you@example.com?secret=XXXX...`: in your authenticator app choose *Enter a setup key*,
-  name `Desintotap`, key = the part after `secret=` up to the next `&`, type *time based*. Add the same key to a
-  second device (an old phone, your password manager) so losing one phone does not lock you out.
-- 10 `backup:` codes: store them in your password manager.
+Then sign in at `https://desintotap.in/ar-hq/login` with the email and password. On **Security** (key icon) you can
+change the password and, optionally, **Add a passkey** on your phone or laptop (sign-in with a fingerprint or face).
+A forgotten password is reset from **Forgot password?** on the sign-in page (a link to this email, section 17).
 
-Then sign in at `https://desintotap.in/ar-hq/login` (password, then the 6-digit code), open **Security** (key icon)
-and **Add a passkey** on your phone or laptop: it is a second way in if the authenticator is lost. A forgotten
-password is reset from **Forgot password?** on the sign-in page (a link to this email); the second factor stays on
-(section 17).
+**Dropping the authenticator** (client decision, 31 Dec 2026): console sign-in is email + password. A leaked or
+phished password now opens the console by itself; before, the attacker also needed the phone. Still in place: 15+
+character passwords checked against breached lists, Argon2id, Turnstile, 5 failures per 15 minutes per network and
+10 per hour per account then a 1-hour lock and an email, an email for every sign-in from a new device, password
+re-entry for sensitive actions, an email code to create a superadmin, and the audit log. Add a passkey on the
+Security page, keep the password in a password manager, and consider the Nginx IP allowlist for /ar-hq.
+
+### Console accounts
+
+There are two kinds of console account. A **superadmin** can do everything, including the **Accounts** page and the
+audit log. An **admin** can do everything else (sign-ups, cards, batches, shops, pages). At most **2 admins** and **2
+superadmins**; the database refuses more, and it never lets the last superadmin go.
+
+- **Add an admin**: Accounts → *Add admin* → name and email → *Send invite* (asks for your password). The admin gets a
+  link that works once, for 24 hours, and sets a password with it; then signs in at `/ar-hq/login`. *Resend invite*
+  makes a new link (the old one stops working); *Cancel invite* frees the seat.
+- **Add a superadmin**: Accounts → *Add superadmin* → name and email → *Email me a code*. A 6-digit code goes to
+  **your** email (10 minutes, 5 tries, only on the device that asked). Type it and *Confirm*: the new superadmin gets
+  an invite link like an admin. *Make superadmin* on an active admin works the same way.
+- **Disable** signs the account out at once and blocks sign-in until *Enable*. **Remove** signs it out, deletes its
+  password, passkeys and invites, and frees the seat; the audit log keeps its history. *Make admin* turns a superadmin
+  into an admin. These ask for your password.
+- Every change is written to the insert-only audit log, which only superadmins can read.
 
 The console address is not secret protection, but do not publish it. Optional: limit it to the shop's and your IP
 addresses in Nginx (commented block in `/etc/nginx/sites-available/designtotap.conf`, then `sudo nginx -t && sudo
@@ -323,7 +344,7 @@ Do this once before printing real batches, with your own second email address.
 4. Console → the batch → **Mark as in stock**.
 5. Scan the card again → *Set up your card* → sign-up form (email, password, name, mobile number, business name) →
    *Waiting for approval*. You get a "new sign-up" email.
-6. Console → **Users** → check the name, mobile number and email (call the number) → approve (authenticator code).
+6. Console → **Users** → check the name, mobile number and email (call the number) → approve (your password).
    The approval code arrives at the second address.
 7. `https://desintotap.in/login` → email + password → approval code → pick a page type → editor → **Publish**.
 8. Scan the card again with another phone: it opens the page.
@@ -522,6 +543,10 @@ sudo designtotap-rollback 20261222T101500Z-1a2b3c4d5e6f   # a specific one (ls /
   with the previous release, so this is safe. If a migration ever is not, restore the backup the release made
   (section 13) instead.
 - Releases are built on the server with the production `NEXT_PUBLIC_*` values (they are built into the pages).
+- Console accounts (31 Dec 2026): a release before it asks console accounts for an authenticator code. After a
+  rollback past it, accounts made by this release (no authenticator) can't sign in to the rolled-back console, and
+  admins get 404 there; an owner created earlier with an authenticator still signs in with it. Roll forward again, or
+  create an owner with that release's `designtotap-owner-create`.
 - Deploy outside shop hours: the web process restarts in about 2 seconds; scans during that moment get a 502.
 
 ### Auto-deploy from GitHub
@@ -675,21 +700,22 @@ the limits and Turnstile are already holding them off. If one IP keeps going, bl
 
 **A secret leaked** (in chat, a screenshot, a public repo): change it in `/etc/designtotap/env`
 (`openssl rand -base64 32`), then `sudo systemctl restart designtotap-web designtotap-worker`. Effects:
-`BETTER_AUTH_SECRET` signs everyone out and the owner must be created again with a new email; `CARD_PEPPER`
+`BETTER_AUTH_SECRET` signs everyone out (console accounts sign in again with email + password); `CARD_PEPPER`
 invalidates every approval code not entered yet (only rotate if the database leaked too); `RESEND_API_KEY`, `TURNSTILE_SECRET`,
 `DEEPSEEK_API_KEY`: revoke the old key at the provider first.
 
-**Forgot the owner password**: on `https://desintotap.in/ar-hq/login` choose **Forgot password?**, enter the owner
-email and open the emailed link within 1 hour (it works once). Every device is signed out. Then sign in with the new
-password **and** the authenticator code, a backup code or your passkey: a reset never turns two-factor off. You also
-get an email "Your Desintotap owner password was changed" with the time, device and network. If you didn't ask for
-it, someone can read your email: secure the mailbox first, then reset the password again.
+**Forgot a console password** (superadmin or admin): on `https://desintotap.in/ar-hq/login` choose **Forgot
+password?**, enter the account's email and open the emailed link within 1 hour (it works once). Every device of that
+account is signed out. Then sign in with the email and the new password. You also get an email "Your Desintotap
+console password was changed" with the time, device and network. If you didn't ask for it, someone can read your
+email: secure the mailbox first, then reset the password again. An admin can also ask a superadmin to *Remove* the
+account and invite it again.
 
-**Lost owner authenticator**: sign in with your passkey, with the authenticator copy on your second device, or with
-one of the 10 backup codes from section 10 (each works once). Recovery without any of them stays on the server and
-never goes through the website: `sudo designtotap-owner-create --email <another address>` creates a new owner with a
-new password, authenticator and backup codes (it refuses an email that already has an account). The old owner stays
-unusable without its second factor, even after a password reset by email.
+**Lost access to the superadmin's email**: another superadmin can keep working and, on Accounts, *Remove* the old
+account. With no other superadmin, recovery stays on the server and never goes through the website:
+`sudo designtotap-owner-create --email <another address>` creates a new superadmin with a new password, **only while
+fewer than 2 superadmins exist** (it refuses an email that already has an account). Then sign in with it and
+*Remove* or *Disable* the old one on Accounts.
 
 **Server taken over**: assume every secret is known. New VPS, restore from the off-server backup (section 13) with
 **new** secrets except `CARD_PEPPER` (printed cards need it), new database passwords, new Resend and Turnstile keys,
@@ -720,11 +746,11 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 16 | OWASP ZAP baseline from your laptop: `docker run --rm ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://desintotap.in/` | no FAIL; WARN items as in `deploy/test/RESULTS.md` |
 | 17 | `cd web && npm audit --omit=dev` and the Next.js / Better Auth advisories | no high or critical item open |
 | 18 | The domain on the printed card front and `APP_URL` | identical; domain auto-renew on |
-| 19 | Secrets, backup key, owner backup codes | in the password manager, not on a laptop desktop |
+| 19 | Secrets, backup key, the superadmin password | in the password manager, not on a laptop desktop |
 | 20 | `sudo ufw status`, `sudo sshd -T \| grep -E 'permitrootlogin\|passwordauthentication'` | active with 22/80/443; `no` and `no` |
 | 21 | DNS records for the domain (step 3), and `nslookup desintotap.in 1.1.1.1` | the A/AAAA answers are the VPS addresses, not Cloudflare ones; on Cloudflare DNS the records show **DNS only** (grey cloud) |
 | 22 | Resend webhook (step 6): after row 5, Resend → Webhooks → the webhook's deliveries; and `curl -s -o /dev/null -w '%{http_code}' -X POST https://desintotap.in/api/webhooks/resend -d '{}'` | Resend shows the deliveries answered `200`; the unsigned curl gets `400` |
-| 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for the authenticator code; the card shows In stock again and the person can sign up again from the card |
+| 23 | Cancel approval: approve a test sign-up made with a wrong email, then **Cancel approval** on it (Users → Active) | asks for your password; the card shows In stock again and the person can sign up again from the card |
 | 24 | **Required.** Legal details: fill `web/src/lib/legal.ts` with the client's facts (business name and type, postal address, grievance officer, customer care, city, and the paid-service facts: prices, billing, GST, payment, refunds, cancellation, delivery; list in `web/docs/legal-paid-service.md` section 4), have a lawyer review `/terms`, `/privacy`, `/pricing`, `/refunds`, `/contact` and `/shipping` (see `web/docs/legal-dpdp.md` and `web/docs/legal-paid-service.md`), then run `npm run check:release` in `web/` | prints "Legal details are filled in." and exits 0; until then it lists the missing fields and exits 1, and `designtotap-release` with `APP_ENV=production` stops after the build (`ALLOW_MISSING_LEGAL=1` lets a release through before go-live, with a warning). Do not go live without it |
 | 25 | `curl -sI https://www.desintotap.in/pricing`, `curl -sI http://www.desintotap.in/` (step 3, The www name) | both `301` with `location: https://desintotap.in/...`; no certificate warning for `www` in a browser |
 

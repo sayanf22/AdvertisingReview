@@ -65,7 +65,7 @@ list them as (optional) peers, so the lockfile does not mark them dev. The check
 | Web and worker run as `designtotap` (not root) | pass |
 | Next.js listens on 127.0.0.1:3000 only; PostgreSQL on localhost only; Nginx on 443 | pass |
 | `/etc/designtotap/env`, `migrate.env`, `backup-key.txt` are `600 root` | pass |
-| Owner created non-interactively, two-factor on (the authenticator link and backup codes are not written to any log) | pass |
+| Superadmin created non-interactively: exit 0, prints `Superadmin created:` and no `otpauth`; the row is `owner`, approved, email verified, two-factor off (email + password sign-in since console accounts, 31 Dec 2026) | pass |
 | `https://designtotap.test/` → 200, HSTS `max-age=63072000`, CSP with nonce, `frame-ancestors 'none'`, `upgrade-insecure-requests`, `base-uri 'none'`, no `'unsafe-eval'` | pass |
 | `/api/auth/ok` carries `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'…`; `/_next/image?url=/favicon.ico&w=64&q=75` → 404 (image optimizer off) | pass |
 | `Server: nginx` without version, no `X-Powered-By` | pass |

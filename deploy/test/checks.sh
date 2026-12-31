@@ -481,8 +481,8 @@ current)
   ;;
 
 owner)
-  n=$(runuser -u postgres -- psql -XAtq -d "$DTT_DB" -c "select count(*) from users where role = 'owner' and two_factor_enabled and email = 'owner@example.test'")
-  [[ $n == 1 ]] && pass "owner exists with two-factor on" || fail "owner rows: $n"
+  n=$(runuser -u postgres -- psql -XAtq -d "$DTT_DB" -c "select count(*) from users where role = 'owner' and status = 'approved' and email_verified and not two_factor_enabled and email = 'owner@example.test'")
+  [[ $n == 1 ]] && pass "superadmin exists, approved, email + password only (no two-factor)" || fail "superadmin rows: $n"
   done_step
   ;;
 

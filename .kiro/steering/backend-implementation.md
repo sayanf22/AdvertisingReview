@@ -19,7 +19,7 @@ wins there:
 
 - Stack: Next.js 16.5 (App Router, Node runtime) + PostgreSQL 19 on the client's Hostinger KVM 2 VPS (Ubuntu 24.04,
   Node.js 26 LTS) behind Nginx. Drizzle ORM, Better Auth (email and password with `disableSignUp: true`, the custom
-  `cardAuth` plugin for user sign-in, two-factor and passkey for the owner; no admin or HIBP plugin),
+  `cardAuth` plugin for user sign-in, optional passkeys for console accounts; no two-factor, admin or HIBP plugin),
   `rate-limiter-flexible` (PostgreSQL store), zod, sharp, pg-boss (worker process), **Resend** for email,
   Cloudflare Turnstile.
 - There is **no sign-up page** and **no Sell step or card code** (FEAT-0, plan section 0). Users sign up only from a
@@ -30,10 +30,15 @@ wins there:
 - Per-card limits: 3 sign-ups per card, 1 waiting at a time, plus per-IP, per-email and global limits and Turnstile
   (plan section 9). All numbers live in `web/src/server/limits.ts`.
 - Users sign in with email + password on `POST /api/auth/sign-in/account` (Argon2id, 15–128 characters, breached
-  password check that fails closed, 1-hour single-use reset links, sessions revoked on reset). The owner signs in on
-  `POST /api/auth/sign-in/email` + TOTP or a passkey and is created only with `npm run owner:create`.
+  password check that fails closed, 1-hour single-use reset links, sessions revoked on reset). Console accounts sign in on
+  `POST /api/auth/sign-in/email` with email + password (no authenticator, client decision 31 Dec 2026) or a passkey.
+  Roles: `users.role = 'owner'` is a **superadmin** (everything, Accounts page, audit log), `'staff'` an **admin**
+  (the rest of the console; 403 `superadmin_required` on superadmin routes). At most 2 admins and 2 superadmins and
+  always one approved superadmin, enforced by the `console_seat_guard` trigger. The first superadmin comes from
+  `npm run owner:create`; admins are invited by email link; a new superadmin needs a code emailed to the acting
+  superadmin.
 - Sessions: cookie `__Secure-dtt.session_token`, `HttpOnly`, `Secure`, `SameSite=Strict`; users 7 days / 24 h idle,
-  owner 2 h / 30 min idle; sensitive owner actions need a TOTP step-up within 10 minutes.
+  owner 2 h / 30 min idle; sensitive owner actions need a password step-up within 10 minutes.
 - When the approval code is entered the card is bound to the account permanently (database trigger). Only the owner's "replace damaged card"
   retires a QR, and a retired QR is never reused.
 - On first sign-in the user picks a page type: QR Menu (view-only), Personal, Business or Gaadi Hatao.
@@ -45,8 +50,8 @@ wins there:
   `qr-claim-implementation-plan.md` section 11.1.
 - QR scans (`/q/{id}`) and NFC taps (`/t/{id}`) are counted server-side with bot/prefetch filtering. Show a metric only
   if it is counted accurately; label approximate ones.
-- Owner console stays at `OWNER_BASE` (`/ar-hq`), returns 404 without an owner session, and needs password + TOTP or
-  passkey.
+- Owner console stays at `OWNER_BASE` (`/ar-hq`), returns 404 without a console session, and needs email + password or
+  a passkey.
 
 ## How to work
 

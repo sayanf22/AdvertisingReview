@@ -49,7 +49,8 @@ Where the build differs from the text below, the build wins. The differences, wi
 | More cards for a shop (extra requirement) | – | owner only, step-up, 1–50 per action, 20 files per owner per hour (shared with *From stock*), audited, built on request and never stored, `no-store` + `nosniff`, no secret inside. **Same card** (`POST /api/owner/codes/{publicId}/reprint {copies}`, audit `card.reprint`): ZIP of N copies of an active card's front + CSV, same QR, ID and NFC link. **New card** (`POST /api/owner/users/{id}/cards {count}`, audit `card.issue_for_account`): N new random IDs bound straight to an approved, activated shop with an active card, in one transaction, inside an issued batch (`batches.issued_for`, hidden from Batches and Overview); they never pass In stock, so nobody else can claim them, and `card_code_hmac` is null. **From stock** (`POST /api/owner/users/{id}/cards/add {publicId}`, audit `card.add_to_account`) binds one in-stock card. A lost New-card file is recovered with Same card | client request; the binding trigger still forbids moving a card |
 | Owner analytics and shop details (10) | each shop sees its own analytics | the owner sees **platform traffic** on Overview (`GET /api/owner/analytics?days=7\|30`: views, QR scans, NFC taps, shared-link views, visitors, exact and approximate clicks, a daily series, the top 5 shops), **per-card scans and visitors** (30 days) on active card rows, 30-day traffic, cards and page problems on Live pages, and a **shop details page** `/ar-hq/users/{id}` (`GET /api/owner/users/{id}`, `GET /api/owner/users/{id}/analytics?days=7\|30\|90`): account, cards with their own actions, page state, the same traffic report the shop sees, recent sign-ins (device and times, no IP) and a timeline from the audit log. *Visitors* are unique per day, added up over the range (the salt rotates daily), and labelled so | client request: see each shop's traffic from the console |
 | Consent and deletion (DPDP Act 2023, Rules 2025) | – | `/terms` and `/privacy` (with `#cookies`), linked from every footer and sign-in screen; business facts the client hasn't given are null in `src/lib/legal.ts` and render nothing, and `npm run check:release` lists them (not part of `npm test` or `deploy/release.sh`). Card sign-up shows an itemised notice and a required, unticked consent box; `POST /api/claim/signup` needs `consent: true` (400 otherwise, checked before the new/existing email split) and stores `users.consent_version` + `consented_at` for a new account. A shop asks for deletion on its Account page (`POST`/`GET /api/me/deletion-request`, 3 a day, owner emailed); the owner erases from the details page (`POST /api/owner/users/{id}/erase {confirm: "ERASE"}`, step-up, only with an open request): cards retired for good, page, media, events, claims, credentials, sessions and codes deleted, the account row anonymised (`erased_at`); the insert-only audit log stays. Open legal items are in `docs/legal-dpdp.md`. For the paid service, `/pricing`, `/refunds`, `/contact` and `/shipping` (only when cards are delivered) read the same config and are linked next to Terms and Privacy; `npm run check:release` lists every fact the enabled pages need (`docs/legal-paid-service.md`) | Indian DPDP Act; client request |
-| Owner forgot password (6, 7) | owner recovery = the 10 backup codes printed once | *Forgot password?* on `/ar-hq/login` opens `/ar-hq/forgot-password`: same `POST /api/auth/request-password-reset`, same answer, Turnstile and limits as customers (3 links per email per hour, 10 per network). The owner's link (owner with two-factor on only; staff get none) opens `/ar-hq/reset-password` (`no-store`, `noindex`, `no-referrer`, token removed from the address bar). The reset changes **only the password**: two-factor stays on, the link creates no session, every owner session is revoked, other reset links and sign-ins still waiting for their second factor are deleted, audit `owner.password_reset`, and the owner is emailed `owner_password_changed` (time, device, first two parts of the IP). Signing in again still needs the authenticator code, a backup code or a passkey. With the authenticator, backup codes and passkeys all lost, recovery stays on the server (RUNBOOK section 17) | client request: "option to forget password for admin" |
+| Owner forgot password (6, 7) | owner recovery = the 10 backup codes printed once | *Forgot password?* on `/ar-hq/login` opens `/ar-hq/forgot-password`: same `POST /api/auth/request-password-reset`, same answer, Turnstile and limits as customers (3 links per email per hour, 10 per network). The link (approved console accounts with a verified email: superadmins and admins, console accounts row) opens `/ar-hq/reset-password` (`no-store`, `noindex`, `no-referrer`, token removed from the address bar). The reset changes **only the password**: the link creates no session, every session of that account is revoked, other reset links are deleted, audit `owner.password_reset`, and the account is emailed `owner_password_changed` (time, device, first two parts of the IP). Sign-in afterwards is email + the new password. Without access to the email, recovery stays on the server (RUNBOOK section 17) | client request: "option to forget password for admin" |
+| Console accounts (6, 7) | one owner; sign-in with password + authenticator code (TOTP) or passkey; `staff` for the shop counter | **email + password** sign-in (client decision, 31 Dec 2026): the Better Auth `twoFactor` plugin is removed, `/api/auth/two-factor/*` answers 404, and `two_factors`, `totp_last_step` and `users.two_factor_enabled` stay, unused, for rollback; passkeys stay optional (Security page). Roles: `users.role = 'owner'` is a **superadmin**, `'staff'` an **admin** (no enum change). Superadmins manage console accounts and read the audit log; admins do everything else. Seats: at most **2 admins** and **2 superadmins**, and always at least one approved superadmin, enforced in PostgreSQL by the trigger `console_seat_guard` on `users` with the one-row table `console_settings` (migration `0013_console_accounts`; invited and disabled accounts hold a seat, removed ones don't; the app role can only read the caps). Step-up is the **password** within 10 minutes (`POST /api/owner/step-up {password}`). A superadmin adds an admin by an emailed set-password link (`/ar-hq/accept-invite`, 24 h, single use, keyed hash, creates no session). Adding a superadmin, or making an admin one, needs a **6-digit code emailed to the acting superadmin** (10 min, 5 tries, single use, bound to the session and to the stored request). Disable and remove end the account's sessions at once, a password change ends the other ones; every action is audited (`console.*`, `owner.password_change`). `owner:create` makes a superadmin with a password only. Trade-off: RUNBOOK section 10 | client request: "I don't want to use the authenticator thing… email password", "max 2 can be added, and superadmin is the main", "the superadmin can make a new superadmin… it requires OTP" |
 | Star rating (Business, QR Menu) | – | a shop can turn on a **star rating block** (`Profile.reviews {enabled, googleUrl}`, draft → Publish; off on new pages). `POST /api/reviews/{slug}` `{stars, message?, turnstileToken}`: Turnstile (action `page_rating`) on every rating; 20 per page and visitor per 10 min and 60 per network per hour (both before Turnstile; no nginx zone of its own, `/api/reviews/` is in the general zone like `/api/alerts/`); one stored per visitor per minute (advisory lock, parallel taps count once; short because the visitor hash is IP + user agent, which customers on one shop Wi-Fi can share); bots and prefetch not stored; 404 unless the page is live, Business or QR Menu and the block is on (unknown addresses count like alerts). 4-5 stars are recorded on the tap and answered `{ok: true, redirect}` with the **published** Google review link (allowlist in `src/lib/google-review.ts`: https `g.page`, `search.google.com/local/writereview\|reviews`, `www.google.com/maps`, `maps.google.com`, `maps.app.goo.gl`; never in the page HTML); 1-3 stars are recorded with an optional note (≤ 500 characters) and the answer and screen never mention Google. Table `page_reviews` (RLS, stars, note, daily visitor hash, no IP), deleted after 180 days (`events.purge`) and on erasure. The shop reads them on `GET /api/me/reviews`. **Review gating:** sending only 4-5 star visitors to Google goes against Google's review policy, and Google may remove the shop's reviews; the editor says so | client request |
 
 Versions checked with `npm view` on 22 Dec 2026 and pinned: `next` 16.5.3, `react` 19.3.1, `better-auth` and
@@ -65,7 +66,7 @@ PostgreSQL, nginx/Ubuntu and sharp advisories: every pinned version has the fixe
 
 | Topic | Decision |
 |---|---|
-| Stack | Next.js 16 (App Router, Node runtime) + PostgreSQL on the client's Hostinger VPS, behind Nginx. Drizzle ORM. Better Auth for email + password sign-in, password reset, sessions and owner 2FA. `rate-limiter-flexible` on PostgreSQL. Cloudflare Turnstile on public forms. |
+| Stack | Next.js 16 (App Router, Node runtime) + PostgreSQL on the client's Hostinger VPS, behind Nginx. Drizzle ORM. Better Auth for email + password sign-in, password reset, sessions and optional console passkeys (no TOTP since 31 Dec 2026, section 0). `rate-limiter-flexible` on PostgreSQL. Cloudflare Turnstile on public forms. |
 | Sign-up | **Only from a physical card.** There is no sign-up link or page anywhere on the website. |
 | QR ID | 12 random characters (Crockford Base32, about 60 bits). Printed as `AR-7K3M-9P2Q-XH4T`. Cannot be guessed. |
 | Card code | 8 random characters (about 40 bits), shown `XXXX-XXXX`, printed on the **back of the card under a scratch-off panel**. Stored only as a keyed hash. It opens the sign-up screen for that one card. |
@@ -74,6 +75,7 @@ PostgreSQL, nginx/Ubuntu and sharp advisories: every pinned version has the fixe
 | Limits per card | 5 wrong card codes → card locked 30 min; 10 wrong in total → card **On hold**; 3 sign-up requests per card in total, only 1 waiting at a time; plus per-IP, per-email and global limits and Turnstile (section 9). |
 | Approval | The owner approves or rejects each sign-up. Approval emails a **6-digit approval code** (7 days, 5 tries, single use, stored as a keyed hash). |
 | First sign-in | Email + password, then the 6-digit approval code (needs both the password and the inbox). Then the user picks the business type and builds the page. Later sign-ins: email + password. Forgot password: 1-hour email link. |
+| Console sign-in (as built, section 0) | Superadmins and admins sign in with email + password (passkey optional). Sensitive actions ask for the password again. Up to 2 admins and 2 superadmins; a new superadmin needs a code emailed to the superadmin adding it. |
 | Binding | When the approval code is entered, the card is bound to the account permanently. A database trigger blocks any change. The only exception is an owner-only "replace damaged card", which retires the old card for good. |
 | What others see | A bound card opens the business page (302 to `/p/{slug}`), or "Coming soon" with the business name until the page is published. |
 | Scans and taps | Counted on the server, at separate URLs for QR (`/q/…`) and NFC (`/t/…`), with bot and prefetch filtering (section 10). |
@@ -238,7 +240,7 @@ locked (`SELECT … FOR UPDATE`). The browser is never trusted.
 - The owner sees: card ID, batch, sale date and staff member, "card code checked", "sign-up N of 3 on this card",
   email, name, business, phone, device, time between sale and sign-up. (As built there is no sale or card code and
   no IP country; section 0.)
-- **Approve** needs a fresh owner session (step-up: authenticator code within the last 10 minutes). One transaction:
+- **Approve** needs a fresh owner session (step-up: as built, the password within the last 10 minutes). One transaction:
   user `approved`, claim `approved`, card `approved`, create the **approval code** (6 digits, CSPRNG), store its HMAC
   with `expires_at = now() + 7 days`, `tries = 0`, audit log, queue the approval email ("Your account is approved.
   Sign in and enter this code: 482913. If you didn't sign up, ignore this email; nothing happens without your
@@ -286,7 +288,7 @@ sequenceDiagram
   S->>S: pending user (Argon2id), claim, card claim_pending, sign-up counted
   S-->>B: "Waiting for approval" (same answer for an existing email)
   S-->>O: "new sign-up" email
-  O->>S: approve (fresh 2FA)
+  O->>S: approve (password step-up)
   S-->>B: approval email with 6-digit code
   B->>S: email + password
   S-->>B: pending-verification session
@@ -325,7 +327,7 @@ CREATE TRIGGER qr_binding_guard BEFORE UPDATE ON qr_codes
 REVOKE DELETE ON qr_codes FROM app_user;
 ```
 
-- **Damaged or lost card**: the owner runs *Replace card* (step-up 2FA, reason required). The old QR becomes `retired`
+- **Damaged or lost card**: the owner runs *Replace card* (step-up, reason required). The old QR becomes `retired`
   (scanning shows "no longer active"), a new in-stock QR is bound to the same account, and both actions go to the audit
   log. The account keeps its page and analytics. This is the only way the QR for an account can change, and the old one
   can never point anywhere else.
@@ -344,17 +346,17 @@ REVOKE DELETE ON qr_codes FROM app_user;
 
 ## 6. Accounts, sign-in and sessions
 
-| Item | Users (shopkeepers) | Owner |
+| Item | Users (shopkeepers) | Console accounts (superadmin, admin) |
 |---|---|---|
-| Sign-up | Only from a sold card: card code → email + password → owner approval → approval code (section 4). No sign-up page, no owner-created logins. | Created once from the server command line |
-| Sign-in | Email + password | Email + password + authenticator code (TOTP) or passkey |
+| Sign-up | Only from a sold card: card code → email + password → owner approval → approval code (section 4). No sign-up page, no owner-created logins. | The first superadmin from the server command line (`owner:create`); then a superadmin invites admins (email link) and superadmins (email link after a code emailed to the superadmin) |
+| Sign-in | Email + password | Email + password, or a passkey (optional); no authenticator code since 31 Dec 2026 |
 | Password rules | 15–128 characters, spaces allowed, no composition rules, no forced expiry, checked against common and breached passwords (Have I Been Pwned, k-anonymity) and against the email, name and business name | 15+ characters, same checks |
 | Password storage | Argon2id, m = 19 MiB, t = 2, p = 1 (OWASP minimum), unique salt per hash | same |
-| Forgot password | Email link, 1 hour, single use, token stored hashed; all sessions revoked after the reset | Same email link (as built, section 0), opening the console's reset page; two-factor stays on, so sign-in after a reset still needs the authenticator code, a backup code (shown once at setup) or a passkey |
+| Forgot password | Email link, 1 hour, single use, token stored hashed; all sessions revoked after the reset | Same email link (as built, section 0), opening the console's reset page; every session of the account is revoked and the account is emailed; then sign in with email + the new password |
 | Session cookie | `__Secure-` prefixed, `HttpOnly`, `Secure`, `SameSite=Strict` (built; the plan said Lax, section 0) | same, `SameSite=Strict` |
-| Session length | 30 days | 7 days (sensitive actions still need a fresh code) |
-| Sensitive actions | Change password needs the current password | Step-up: fresh authenticator code within 10 min (approve, resend code, export, replace card, change roles) |
-| Revocation | All sessions revoked on password reset, suspend or email change; other sessions on password change | Sign out everywhere button |
+| Session length | 30 days | 7 days (sensitive actions still ask for the password) |
+| Sensitive actions | Change password needs the current password | Step-up: the password again within 10 min (approve, resend code, export, replace card, account changes); adding a superadmin: a 6-digit code emailed to the acting superadmin |
+| Revocation | All sessions revoked on password reset, suspend or email change; other sessions on password change | Same, plus all sessions revoked when a superadmin disables or removes the account; Sign out everywhere button |
 
 ### 6.1 Better Auth configuration (users)
 
@@ -370,8 +372,9 @@ emailAndPassword: {
   revokeSessionsOnPasswordReset: true,
   sendResetPassword: ({ user, url }) => { void queueEmail(user.email, "reset", url) }, // not awaited: no timing leak
 },
-plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval */, twoFactor() /* owner */, passkey() /* owner */],
+plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval */, passkey() /* console accounts */],
 // built: no haveIBeenPwned() plugin; the breached-password check is part of the password policy (section 0)
+// since 31 Dec 2026: no twoFactor() plugin; console accounts sign in with email + password (section 0)
 ```
 
 - **Sign-in** answers "Email or password is incorrect." for an unknown email and a wrong password, and always runs one
@@ -379,7 +382,7 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
   needed) is shown only after the right password. Until the approval code is entered, the password opens only the
   code screen (section 4, step 5).
 - **Forgot password** always answers "If there's an account for this email, we sent a link". Only activated, approved
-  accounts and the owner (two-factor on; link to `/ar-hq/reset-password`, section 0) get a link. The reset page reads the token once, removes it from the address bar, and is served with
+  accounts and approved console accounts with a verified email (link to `/ar-hq/reset-password`, section 0) get a link. The reset page reads the token once, removes it from the address bar, and is served with
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Better Auth checks the new password before it spends
   the token, so a rejected password leaves the link usable.
 - **Change password** needs the current password and revokes the other sessions (`revokeOtherSessions: true`).
@@ -395,9 +398,11 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 
 | Role | Can | Cannot |
 |---|---|---|
-| `owner` | everything | – |
-| `staff` (shop counter, optional) | see stock, mark cards Sold, see their own sales | see card codes, approve sign-ups, export, see user data |
+| superadmin (`users.role = 'owner'`) | everything, including Accounts (add, disable, remove admins and superadmins) and the audit log | remove or demote the last superadmin; go over 2 superadmins |
+| admin (`users.role = 'staff'`, as built 31 Dec 2026) | the whole console: sign-ups, cards, batches, shops, pages, Security | Accounts and the audit log (403 `superadmin_required`); at most 2 admins |
 | `user` | edit their own page, see their own analytics and QR | anything else |
+
+The Sell step and the shop-counter `staff` role are gone (FEAT-0); the `staff` value now means admin.
 
 ---
 
@@ -406,20 +411,31 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 - Lives at a non-public path (`OWNER_BASE`, now `/ar-hq`), answers 404 without an owner session, `noindex`, not in
   `robots.txt`. The path is not a secret we rely on; all checks are server-side.
 - Optional and recommended: Nginx `allow`/`deny` so the console only answers from the shop's and owner's IP addresses.
-- Login: Turnstile, then password, then TOTP/passkey. 5 failures per 15 min per IP; 10 per hour per account locks the
-  account for 1 hour and emails the owner. Wrong authenticator codes are counted per account as well, from any network
-  and for sign-in and step-up together: 10 in an hour refuse codes for 1 hour and email the owner (the password was
-  right, so it may be known). Passkey sign-in still works during that hour.
-- Every login, approval, rejection, export, sale, replacement and role change is written to an **append-only audit
-  log** (insert-only table, no update or delete grants).
-- New-device login sends the owner an email with time, IP and device.
+- Login (as built, 31 Dec 2026): Turnstile, then email + password (`POST /api/auth/sign-in/email`), or a passkey. No
+  authenticator code. 5 failures per 15 min per IP; 10 per hour per account locks the account for 1 hour and emails
+  it. A new session id on every sign-in.
+- Step-up: the password again (`POST /api/owner/step-up {password}`), valid 10 minutes for that session. 5 attempts per
+  15 min per IP; 10 wrong per hour per account refuse step-up for 1 hour and email the account.
+- **Accounts** (superadmin only, `/ar-hq/accounts`): at most 2 admins and 2 superadmins, and always one approved
+  superadmin. The caps are checked by the database trigger `console_seat_guard` under an advisory lock, so parallel
+  requests can't pass them. *Add admin* (step-up) emails a set-password link (24 h, single use, stored as a keyed hash,
+  removed from the address bar, `no-referrer`, creates no session; resend once a minute and 5 a day; 20 checks per
+  hour per network; 5 rejected passwords kill the link). *Add superadmin* and *Make superadmin* email a 6-digit code to
+  the acting superadmin (10 min, 5 tries, single use, bound to that session and to the stored request; one new code a
+  minute, 5 an hour; 10 confirms per 15 min per network); the right code sends the invite or promotes the admin.
+  Resend, cancel, disable, enable, remove and *Make admin* need step-up. Disable and remove end the account's
+  sessions in the same transaction; remove anonymises the row like an erasure.
+- Every login, approval, rejection, export, replacement, password change and console account action is written to an
+  **append-only audit log** (insert-only table, no update or delete grants).
+- New-device login sends that account an email with time, IP and device; a password change or reset sends
+  `owner_password_changed`.
 
 ### Batch generation and printing
 
 - A batch is up to 5,000 codes, created by a background job (pg-boss on PostgreSQL) in one transaction.
 - The **print file** (PDF for the printer + CSV for the print shop) is the only place plain card codes ever exist:
   - built in memory and encrypted with AES-256-GCM at rest while waiting;
-  - downloadable **once**, within 24 hours, after step-up 2FA; then deleted, and only the HMACs stay;
+  - downloadable **once**, within 24 hours, after step-up; then deleted, and only the HMACs stay;
   - the console never shows card codes on screen. The plain *Export list* (IDs and links) has no codes.
 - Lost or expired print file: make a new batch. The unused cards of the old batch are never printed, so they can
   never be set up.
@@ -442,14 +458,14 @@ plugins: [cardAuth() /* users: sign-in/account, verify-approval, resend-approval
 | 6a | Attacker | Signs up with someone else's email (pre-account hijacking) | The approval code works only after the right password, so the inbox owner can't be tricked into activating it, and the attacker can't activate it without the inbox. Password reset only works on activated accounts. |
 | 6b | Card holder | Uses a card code with an email that already has an account | Same "waiting" screen, card stays `sold`, the existing account is untouched and its owner is emailed. |
 | 7 | Attacker | Email bombing (approval codes, reset links) | Approval-code resend once a minute and 5 per day per account (and only after the right password); 3 reset links per email per hour; per-IP limits; Turnstile. |
-| 8 | Attacker | Guesses or sprays passwords (credential stuffing) | 15-character minimum, breached-password check, Argon2id, 5 failures per 15 min per account and per IP then lock 15 min and email the user, Turnstile after 3 failures, global circuit breaker. |
+| 8 | Attacker | Guesses or sprays passwords (credential stuffing) | 15-character minimum, breached-password check, Argon2id, 5 failures per 15 min per account and per IP then lock 15 min and email the user, Turnstile after 3 failures, global circuit breaker. Console accounts (as built): Turnstile on every sign-in, 5 failures per 15 min per IP, 10 per hour per account then a 1-hour lock and an email; without an authenticator a known password opens the console by itself (trade-off in RUNBOOK section 10). |
 | 8a | Attacker | Steals or reuses a reset link | Random 32-byte token, stored hashed, 1 hour, single use, `Referrer-Policy: no-referrer`, removed from the address bar, all sessions revoked after reset, user emailed "your password was changed". |
 | 9 | Attacker | Finds out which emails have accounts | Same answer and timing for every email on sign-in, card sign-up and forgot password. State is shown only after the right password. |
 | 10 | Attacker | Steals a session | `HttpOnly` cookies, nonce-based CSP, no user HTML, short owner sessions, revoke on suspend. |
 | 11 | Attacker site | CSRF on actions | Server Actions' built-in Origin check (keep Next.js patched: an `Origin: null` bypass was fixed in 2026), SameSite cookies, Origin check on route handlers too. |
 | 12 | Logged-in user | Edits someone else's page or reads their analytics (IDOR) | Ownership check in every handler + PostgreSQL RLS. IDs are never taken from the client for ownership. |
-| 13 | Attacker | Finds and attacks the owner console | 404 without session, optional IP allowlist, Turnstile, password + TOTP/passkey, lockout, login alerts. |
-| 14 | Insider (staff) | Copies card codes or claims cards | Staff never see card codes (only the one-time print file has them, downloaded by the owner) and cannot approve sign-ups. Sales are logged per staff member. |
+| 13 | Attacker | Finds and attacks the owner console | 404 without a console session, optional IP allowlist, Turnstile, email + password (passkey optional; no TOTP since 31 Dec 2026), lockout, new-device alerts, password step-up for sensitive actions, an emailed code to add a superadmin. |
+| 14 | Insider (admin) | Adds accounts, raises their own role or reads the audit log | Accounts, the superadmin code and the audit log answer 403 to admins; roles and account ids never come from a request body; at most 2 admins and 2 superadmins, enforced by a database trigger; every console account action is audited. A disabled or removed account is signed out at once. |
 | 15 | Leaked database | Card codes, approval codes, passwords | Codes are HMAC'd with a pepper outside the DB; passwords Argon2id; reset tokens hashed; backups encrypted. |
 | 16 | Scammer | Sticks a fake QR over a real one (quishing) | Domain printed on the card; pages only on `desintotap.in`; no login is ever asked on a scanned page except the card set-up; tamper-evident lamination; tell buyers to check the domain. Consider registering obvious look-alike domains. |
 | 17 | Scammer | Rewrites an NFC tag to a scam link | Tags permanently locked after writing; optional NTAG 424 DNA. |
@@ -491,10 +507,15 @@ config file.
 | | IP | 10 / hour | 429 |
 | reset password | token | 5 tries | token dead |
 | change password (as built) | account | 5 wrong current passwords / 15 min | 429 |
-| owner login | IP | 5 / 15 min | 429 |
-| | account | 10 / hour | locked 1 hour, owner emailed |
-| owner authenticator code (sign-in TOTP, backup code, step-up) | IP | 5 wrong / 15 min | 429 |
-| | account | 10 wrong / hour, all of them together | codes refused 1 hour, owner emailed |
+| console sign-in (superadmin, admin) | IP | 5 / 15 min | 429 |
+| | account | 10 / hour | locked 1 hour, account emailed |
+| console step-up password (as built) | IP | 5 / 15 min | 429 |
+| | account | 10 wrong / hour | step-up refused 1 hour, account emailed |
+| console invite link check + accept (as built) | IP | 20 / hour | 429 |
+| | link | 5 rejected passwords | link dead |
+| console invite resend (as built) | invited account | 1 / min, 5 / day | wait message |
+| superadmin email code (as built) | acting superadmin | 1 / min, 5 / hour sent; 5 wrong tries per code, 10 min | wait message; code dead |
+| | IP | 10 confirms / 15 min | 429 |
 | profile save | user | 60 / min | 429 |
 | `POST /api/me/publish` (as built) | user | 10 / min, 200 / day | 429 |
 | image upload | user | 20 / hour, 50 MB total | 429 |
@@ -623,8 +644,9 @@ removes the client-side read from `/p/{slug}`.
 ## 12. Endpoints
 
 As built (route handlers in `web/src/app/**/route.ts`). Every mutation checks `Origin` (403 otherwise); JSON answers
-are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up" = a TOTP code within the last
-10 minutes (`403 {code:"step_up_required"}` until then).
+are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up" = the account's password within the
+last 10 minutes (`403 {code:"step_up_required"}` until then). "Owner" below means a console session (superadmin or
+admin); "superadmin" routes answer 403 `{code:"superadmin_required"}` to admins and 404 to everyone else.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
@@ -636,10 +658,10 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | POST | `/api/claim/signup` | anyone + Turnstile | `publicId` of a card in stock, email, password, name, phone (required), business (optional), `consent: true` (400 without it) → `{ok:true}` padded to ≥ 1.2 s, same answer for every email; 409 with one text for any card that can't take a request |
 | POST | `/api/auth/sign-in/account` | anyone | **user** sign-in: `{ok}` + session, or `{state: pending \| blocked \| needs-code}` after the right password only; Turnstile after 3 failures |
 | POST | `/api/auth/verify-approval`, `/api/auth/resend-approval` | pending-verification cookie | 6-digit approval code → card active, permanent binding, full session; resend once a minute, 5 a day |
-| POST | `/api/auth/request-password-reset` | anyone + Turnstile (header) | always the same answer; only activated user accounts get the 1-hour link |
+| POST | `/api/auth/request-password-reset` | anyone + Turnstile (header) | always the same answer; only activated user accounts and approved console accounts get the 1-hour link |
 | POST | `/api/auth/reset-token-valid`, `/api/auth/reset-password` | token | check (does not spend) and reset; all sessions revoked |
 | POST | `/api/auth/change-password` | user or owner session | current password + policy; other sessions revoked; 429 after 5 wrong current passwords in 15 minutes |
-| POST | `/api/auth/sign-in/email` → `/api/auth/two-factor/verify-totp` | owner + Turnstile (header) | **owner** sign-in: password, then TOTP; or `/api/auth/passkey/*` |
+| POST | `/api/auth/sign-in/email` | console account + Turnstile (header) | **console** sign-in (superadmin or admin): email + password creates the session; or `/api/auth/passkey/*`. `/api/auth/two-factor/*` no longer exists (404) |
 | GET, POST | `/api/auth/get-session`, `/api/auth/sign-out`, `/api/auth/revoke-sessions` | session | Better Auth session endpoints ("Sign out everywhere") |
 | GET | `/api/me` | user | own account (no ids taken from the request) |
 | GET, PUT | `/api/me/profile` | user | own **draft** only; GET returns `{draft, publishedAt, hasUnpublishedChanges, slug}`; PUT `{draft}` returns only `{publishedAt, hasUnpublishedChanges, slug}` (no draft echo, review #4) |
@@ -654,8 +676,13 @@ are `no-store`; bodies are strict zod objects (unknown fields → 400). "Step-up
 | POST | `/api/alerts/{slug}` | anyone, Turnstile from the 2nd alert | Gaadi Hatao alert, emailed to the car owner; `{ok: true, delivered}` (section 0); unknown addresses count toward the same 60 per IP in 10 min; over it, 404 unless the visit has the page's marker |
 | POST | `/api/reviews/{slug}` | anyone, Turnstile on every rating | star rating on a Business or QR Menu page with the block on: `{stars, message?, turnstileToken}`; 4-5 stars `{ok: true, redirect}` (the published Google review link or null), 1-3 stars `{ok: true}` with the optional note (no Google link on that path); one stored per visitor per minute; bots and prefetch not stored; unknown addresses count toward the same 60 per IP in 10 min; over it, 404 unless the visit has the page's marker |
 | GET | `/api/me/reviews[?before=<id>]` | user | own ratings only: `{summary?, feedback, next}` (summary on the first page; 1-3 star notes newest first, 20 per page) |
-| POST | `/api/owner/step-up` | owner | TOTP → 10-minute step-up for this session |
-| GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit`, `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never approval codes. `/codes` active rows have owner, page type, `switchedOff` and 30-day scans and visitors; `/businesses` rows have 30-day traffic, cards and page problems |
+| POST | `/api/owner/step-up` | owner | `{password}` → 10-minute step-up for this session |
+| GET, POST | `/api/owner/admins` | superadmin (+ step-up for POST) | list console accounts and seats; POST `{name, email}` invites an admin (409 `admin_limit`) |
+| POST | `/api/owner/admins/{id}/resend-invite`, `/cancel-invite`, `/disable`, `/enable`, `/remove`, `/demote` | superadmin + step-up | console account changes; disable and remove end its sessions; 409 `last_superadmin` / `admin_limit` / `superadmin_limit` |
+| POST | `/api/owner/superadmins/start` | superadmin | `{kind: "invite", name, email}` or `{kind: "promote", userId}` → 6-digit code emailed to the acting superadmin, `{ok, expiresIn: 600, resendIn: 60}` |
+| POST | `/api/owner/superadmins/confirm` | superadmin, same session | `{code}` → runs the stored request (`{ok, action, id}`); 400 `otp_wrong` with `triesLeft`, `otp_dead`, `otp_invalid` |
+| POST | `/api/console/invite/check`, `/api/console/invite/accept` | invite token | `{token}` → `{ok, email, name, role}`; `{token, password}` sets the password (policy, Argon2id), account approved, no session; one 400 `invite_invalid` for unknown, used and expired links; 20 per hour per network |
+| GET | `/api/owner/me`, `/overview`, `/users`, `/codes`, `/businesses`, `/audit` (superadmin only), `/batches`, `/batches/{id}` | owner (404 for anyone else) | console data; never approval codes. `/codes` active rows have owner, page type, `switchedOff` and 30-day scans and visitors; `/businesses` rows have 30-day traffic, cards and page problems |
 | GET | `/api/owner/analytics?days=7\|30` | owner | platform traffic: totals, daily series, top 5 shops by views |
 | GET | `/api/owner/users/{id}`; `/api/owner/users/{id}/analytics?days=7\|30\|90` | owner | shop details (account, cards, page, sign-ins without IP, timeline); the shop's own analytics report. 404 for unknown ids and non-shop accounts |
 | GET | `/api/owner/batches/{id}/export` | owner + step-up | CSV of printed IDs, links and statuses |
@@ -700,7 +727,7 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
   copied off the server with rclone (with `MEDIA_STORAGE=r2`, images are copied from the media bucket to the
   backups bucket with a read-only token, and again each month after the 31-day `media/` lifecycle rule deletes the
   copy); monthly restore test into a scratch database.
-- **Libraries**: Drizzle ORM, Better Auth (email and password, two-factor, passkey; no admin or HIBP plugin, section 0),
+- **Libraries**: Drizzle ORM, Better Auth (email and password, passkey; no two-factor, admin or HIBP plugin, section 0),
   `@node-rs/argon2`, `rate-limiter-flexible`, zod, sharp, pg-boss, Resend (email), `qrcode` + pdf-lib for the print file.
 - **Edge**: Nginx with TLS (Let's Encrypt, auto-renew), HTTP/2, TLS 1.3 0-RTT off (`ssl_early_data off`), `limit_req` zones, real-IP handling, gzip/brotli. The client IP is
   `$remote_addr`, so the free Cloudflare proxy is **not supported** as shipped: keep the DNS records "DNS only" (grey
@@ -773,6 +800,14 @@ As built: everything below is set up by [`deploy/setup-server.sh`](../../deploy/
 | Publish with a media id owned by another user, or from a suspended account | refused, nothing changes |
 | Sign-in form with unknown vs known email | identical response and similar timing |
 | Owner console without session, with user session | 404 both |
+| Console sign-in with email + password, no authenticator (as built, 31 Dec 2026; `owner-auth.test.ts`) | session after the password, new session id, `/api/auth/two-factor/*` 404; unknown email vs wrong password identical; 6th failure from one network 429; 10 per account lock 1 hour + email; Turnstile required |
+| Step-up with the password (`owner-auth.test.ts`) | wrong password 400 and counted; 10 wrong per account refuse step-up 1 hour + email; right one opens 10 minutes for that session only; audited |
+| Admin calls Accounts, superadmin code or audit endpoints (`console-accounts.test.ts`) | 403 `superadmin_required`; shop user and signed-out 404; role and account id never read from the body |
+| 3rd admin or 3rd superadmin, also with parallel requests (`console-seats.test.ts`, `console-accounts.test.ts`) | refused by the database trigger, exactly the cap exists |
+| Demote, disable or remove the last superadmin (`console-seats.test.ts`) | refused (`last_superadmin`) |
+| Reuse an invite link, use it after 24 h, or after a resend (`console-accounts.test.ts`) | same `invite_invalid` answer; no session created; token not in the address bar or any answer |
+| Superadmin email code: 5 wrong, after 10 min, used twice, other session (`console-accounts.test.ts`) | dead / refused; the stored request can't be changed after sending |
+| Disable or remove a console account; change its password (`console-accounts.test.ts`, `owner-auth.test.ts`) | its sessions rejected on the next request (other sessions after a change); audited; password-changed email sent |
 | Cross-site form post to a server action | rejected |
 | Upload a renamed `.html` as `.png` | rejected |
 | Scan counter with WhatsApp preview fetch and `Sec-Purpose: prefetch` | not counted |
@@ -796,7 +831,7 @@ is the "Before go-live" checklist in `deploy/RUNBOOK.md`.
 |---|---|---|
 | 1 | VPS hardening, PostgreSQL, Nginx, TLS, systemd, backups | SSL Labs A+, backup restore works |
 | 2 | Schema, migrations, RLS, binding trigger, audit log | SQL tests for trigger and RLS pass |
-| 3 | Better Auth: owner (password + TOTP/passkey), users email + password (`disableSignUp`, Argon2id, Have I Been Pwned, reset links, session revocation), sessions | sign-in, lockout, reset and enumeration tests from section 15 |
+| 3 | Better Auth: owner (password + TOTP/passkey; since 31 Dec 2026 password, passkey optional), users email + password (`disableSignUp`, Argon2id, Have I Been Pwned, reset links, session revocation), sessions | sign-in, lockout, reset and enumeration tests from section 15 |
 | 4 | Rate limiter + Turnstile helpers | limit tests from section 15 |
 | 5 | Batches with card codes (HMAC), one-time encrypted print file, sell screen | file downloads once; codes never shown again |
 | 6 | Scan routes `/q` `/t`, state screens, counting | state table in section 4 step 1, tracking filters |
@@ -828,16 +863,16 @@ and the production build contains no demo logins, demo password, demo TOTP or on
   → "Waiting for approval" → owner approves with step-up → approval code by email → `/login`: email + password, then
   the code → page type → editor → Publish → every scan opens `/p/{slug}`. Locks, On hold and sign-up counts are
   stored on the card row and re-checked on every request; the UI only shows them.
-- **Owner console** (`/ar-hq`, 404 without an owner session): password + TOTP or passkey sign-in; Sell; sign-ups
+- **Owner console** (`/ar-hq`, 404 without an owner session): email + password or passkey sign-in (TOTP until 31 Dec 2026); superadmins and up to 2 admins (Accounts page); Sell (removed in FEAT-0); sign-ups
   (approve, resend, cancel approval, reject, hold, suspend, reactivate; "Email bounced" flag); batches (one-time ZIP print file, export without
   codes); cards split into Active and Not active (deactivate, activate, replace card, preview); businesses; a Security page (passkeys, sign out everywhere). Approve, resend,
-  cancel approval, print file, export, replace and adding a passkey ask for a fresh authenticator code.
+  cancel approval, export, replace and adding a passkey ask for the password again (step-up).
 - **Pages**: `/p/{slug}` is rendered on the server from `profiles.published` only, cached in memory with a tag that
   Publish, suspend and replace expire at once; drafts never reach it. Uploads go to `/api/me/media`.
 - **Headers**: nonce CSP with `'strict-dynamic'` from `src/proxy.ts` on every page (`style-src 'unsafe-inline'` stays
   for the templates' style attributes), the other headers from `next.config.ts`.
-- **Owner creation**: `npm run owner:create` (on the server: `sudo designtotap-owner-create`) asks for the password,
-  turns on two-factor and prints the authenticator link and 10 backup codes once.
+- **Owner creation**: `npm run owner:create` (on the server: `sudo designtotap-owner-create`) asks for the password
+  and creates a superadmin (`Superadmin created: <email>`); it refuses when 2 superadmins exist. No authenticator.
 - **Deployment**: `deploy/` (setup script, Nginx, systemd units and timers, backup, restore test, uptime check,
   release and rollback) and `deploy/RUNBOOK.md`.
 
@@ -864,10 +899,11 @@ Open points from the backend build (current behaviour kept until decided):
 9. **Gaadi Hatao owner details**: alerts are emailed and the page shows the owner's name and number (question 7).
    Open: whether the car owner can hide the number or other details on the page. Today every filled-in detail is
    shown and there is no hide switch.
-10. **Owner backup codes**: the CLI prints 10 backup codes, but the console sign-in offers TOTP and passkey only. If
-    the authenticator is lost, a new owner is created from the server command line.
+10. ~~Owner backup codes~~ Gone with the authenticator (31 Dec 2026): console sign-in is email + password. A forgotten
+    password is reset by email; without the email, a new superadmin is created from the server command line while
+    fewer than 2 exist.
 11. Limits (question 3) live in `web/src/server/limits.ts`; the console IP allowlist (question 6) is a commented block
-    in `deploy/nginx/designtotap.conf`; no staff accounts can be created yet (question 2).
+    in `deploy/nginx/designtotap.conf`; superadmins add up to 2 admins on the Accounts page (31 Dec 2026).
 
 ---
 

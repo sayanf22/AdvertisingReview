@@ -19,14 +19,14 @@ npm ci
 cp .env.example .env          # local defaults; secrets marked "insecure" are refused in production
 npm run db:up                 # postgres:19 on 127.0.0.1:54329 (tmpfs) + roles dtt_migrator / dtt_app
 npm run db:migrate            # migrations + pg-boss schema, as dtt_migrator
-npm run owner:create -- --email you@example.com   # asks for a password, prints the authenticator link once
+npm run owner:create -- --email you@example.com   # asks for a password, creates a superadmin
 npm run dev                   # http://localhost:3000
 npm run worker                # second terminal: emails, batches, clean-ups
 ```
 
 With `EMAIL_TRANSPORT=capture` (the default in `.env.example`) emails are written as JSON lines to `.mail/` instead of
 being sent; that is where approval codes and reset links show up locally. Turnstile uses Cloudflare's test keys,
-which always pass. Owner console: `http://localhost:3000/ar-hq/login` (password, then the authenticator code).
+which always pass. Owner console: `http://localhost:3000/ar-hq/login` (email + password).
 
 There are no demo accounts. A shopkeeper account starts from a card: create a batch in the console, download the
 print file, mark the batch in stock, open `/q/<card id>` and sign up (email, password, name, mobile number),
@@ -45,7 +45,7 @@ approve the sign-up in the console, then sign in on `/login` with the approval c
 | `npm run db:up` | local PostgreSQL container and roles (`docker-compose.yml`, `scripts/dev-db.ts`) |
 | `npm run db:generate` | new migration from `src/server/db/schema.ts` (drizzle-kit) |
 | `npm run db:migrate` | apply migrations as `dtt_migrator` (`MIGRATOR_DATABASE_URL`) |
-| `npm run owner:create -- --email <e> [--name <n>]` | create the platform owner with two-factor on |
+| `npm run owner:create -- --email <e> [--name <n>]` | create a superadmin (email + password; refused when 2 exist) |
 | `npm test` | vitest: `unit`, `db` and `api` projects (real PostgreSQL, real `next build` + `next start` on :3100) |
 | `npm run test:e2e` | Playwright (Chromium) against the production build, PostgreSQL and the worker |
 
@@ -81,7 +81,7 @@ Template presets: `src/lib/templates.ts`. Layouts: `src/components/templates/*`.
 | | `/dashboard/editor` | Content, Design and AI pre-fill; autosaves the draft, Publish makes it live |
 | | `/dashboard/analytics` | Views, QR scans, NFC taps, clicks per button, sources, hours, devices |
 | | `/dashboard/qr`, `/dashboard/account` | My QR (PNG/SVG, NFC link), account, page type, change password |
-| Owner (hidden) | `/ar-hq/login`, `/ar-hq/forgot-password`, `/ar-hq/reset-password`, `/ar-hq/*` | Password + authenticator or passkey (a password reset by email keeps the second factor); sign-ups and approvals, batches (print file, in stock), codes (release, replace), businesses, Security (passkeys, sign out everywhere) |
+| Owner (hidden) | `/ar-hq/login`, `/ar-hq/forgot-password`, `/ar-hq/reset-password`, `/ar-hq/*` | Email + password or passkey; superadmins and up to 2 admins (Accounts, `/ar-hq/accept-invite` for invite links); sign-ups and approvals, batches (print file, in stock), codes (release, replace), businesses, Security (passkeys, sign out everywhere) |
 
 Signed-in users opening `/` go to their dashboard. The owner console answers 404 without an owner session.
 

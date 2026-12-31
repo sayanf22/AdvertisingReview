@@ -11,8 +11,8 @@ lists where the build differs from the original plan.
 
 | Role | Who | Can |
 |---|---|---|
-| Owner (super admin) | The site owner only, created from the server command line | Generate card batches (print file with the card fronts), put batches in stock, check and approve/reject/hold sign-ups, suspend accounts, release, replace and switch off cards, make more cards for a shop, see platform and per-shop traffic, erase an account that asked for it, find shops by email, phone or name, read the audit log |
-| Staff | Not used | The `staff` role still exists in the database, but nothing in the console is open to it since the Sell screen was removed (FEAT-0) |
+| Superadmin (`users.role = 'owner'`) | The site owner: the first one created from the server command line, up to 2 in total (a second one is added on the Accounts page with a code emailed to the superadmin adding it) | Everything an admin can, plus the Accounts page (add, disable, enable, remove admins and superadmins) and the audit log |
+| Admin (`users.role = 'staff'`, since 31 Dec 2026) | Up to 2 people the superadmin invites by email | Generate card batches (print file with the card fronts), put batches in stock, check and approve/reject/hold sign-ups, suspend accounts, release, replace and switch off cards, make more cards for a shop, see platform and per-shop traffic, erase an account that asked for it, find shops by email, phone or name. Not: Accounts, the audit log (403 `superadmin_required`) |
 | Shopkeeper (user) | An activated account | Edit only their own page, see only their own QR and analytics |
 | Visitor | Anyone scanning | View published pages, send Gaadi Hatao alerts (emailed to the car owner), call a Gaadi Hatao owner |
 
@@ -24,22 +24,31 @@ protection; `src/proxy.ts` only does fast redirects.
 
 - Lives at a non-public path (`OWNER_BASE` in `src/lib/brand.ts`, `/ar-hq`). Not linked anywhere and not listed in
   `robots.txt`. Responses carry `X-Robots-Tag: noindex` and `Cache-Control: no-store`.
-- Without an owner session every console page and every `/api/owner/*` endpoint answers **404**, also for a signed-in
-  user (checked in the console layout and in every handler). Only the login page answers.
-- Login: Turnstile, email + password (`POST /api/auth/sign-in/email`), then a TOTP code
-  (`/api/auth/two-factor/verify-totp`), or a passkey. 2FA is mandatory: the owner is created with it on
-  (`npm run owner:create`), and a session without it is refused by the session guard.
-  - Passwords hashed with Argon2id (m = 19 MiB, t = 2, p = 1). Never logged.
-  - TOTP secret and backup codes encrypted at rest with `BETTER_AUTH_SECRET`; a TOTP time-step is never accepted twice.
-  - 5 failures per 15 min per IP; 10 per hour per account lock it for 1 hour and email the owner. Generic errors.
-  - Wrong authenticator codes: 5 per 15 min per IP, and 10 per hour per account from any network (sign-in TOTP,
-    backup codes and step-up together). The 10th refuses codes for 1 hour and emails the owner.
-  - A sign-in from a new device emails the owner.
+- Without a console session (superadmin or admin) every console page and every `/api/owner/*` endpoint answers
+  **404**, also for a signed-in user (checked in the console layout and in every handler). Only the login,
+  forgot-password, reset-password and accept-invite pages answer. Superadmin-only routes (`/api/owner/admins/**`,
+  `/api/owner/superadmins/**`, `/api/owner/audit`, `/ar-hq/accounts`) answer 403 `superadmin_required` to an admin.
+- Login (since 31 Dec 2026, client decision): Turnstile, then email + password (`POST /api/auth/sign-in/email`), or a
+  passkey. No authenticator code: the `twoFactor` plugin is removed and `/api/auth/two-factor/*` answers 404. The
+  trade-off is written down in `deploy/RUNBOOK.md` section 10.
+  - Passwords 15–128 characters, checked against breached lists (fails closed), hashed with Argon2id (m = 19 MiB,
+    t = 2, p = 1). Never logged.
+  - 5 failures per 15 min per IP; 10 per hour per account lock it for 1 hour and email the account. Generic errors
+    and one password hash on every path. A new session id on every sign-in.
+  - A sign-in from a new device emails that account; a password change or reset sends `owner_password_changed`.
+- Accounts (superadmin only): at most **2 admins** and **2 superadmins**, and always one approved superadmin, enforced
+  by the PostgreSQL trigger `console_seat_guard` (advisory lock, so parallel requests can't pass the cap; the app role
+  can only read `console_settings`). Admins are invited by a set-password link (24 h, single use, keyed hash, removed
+  from the address bar, `no-referrer`, no session). A new superadmin, invited or promoted, needs a 6-digit code emailed
+  to the acting superadmin (10 min, 5 tries, single use, bound to the session and the stored request). Disable and
+  remove end the account's sessions in the same transaction. Every change is audited (`console.*`).
 - Optional extra: an IP allowlist for `/ar-hq` and `/api/owner/` in Nginx (commented block in
   `deploy/nginx/designtotap.conf`).
-- Owner sessions: 7 days on the signed-in device. Generate batch, approve, resend code, cancel approval, export,
-  replace card, more cards (reprint, new cards, add from stock), erase and adding a passkey need a **step-up** (the print file doesn't: it holds nothing secret): an authenticator code within the last 10 minutes
-  (`POST /api/owner/step-up`). The Security page has *Sign out everywhere*.
+- Console sessions: 7 days on the signed-in device. Generate batch, approve, resend code, cancel approval, export,
+  replace card, more cards (reprint, new cards, add from stock), erase and adding a passkey need a **step-up** (the print file doesn't: it holds nothing secret), and so do the account changes on the Accounts page: the password
+  again within the last 10 minutes (`POST /api/owner/step-up {password}`; 5 per 15 min per IP, 10 wrong per hour per
+  account refuse it for 1 hour and email the account). The Security page has *Change password*, passkeys and *Sign out
+  everywhere*.
 - Every owner action writes the insert-only `audit_log` (no update or delete, enforced by triggers and grants).
 
 ## 2. Shopkeeper accounts and approval
@@ -80,7 +89,7 @@ The other controls stay as they were:
   nothing recorded), and the global sign-up circuit (100 per hour, then Turnstile is forced and the owner is emailed);
 - the same answer and timing (at least 1.2 s) for a new email and one that already has an account; the card's answer
   (unknown, not in stock, being set up, on hold) is the same text for all and doesn't depend on the email;
-- approval needs the owner's step-up code; the 6-digit approval code is emailed, works only after the right password,
+- approval needs the owner's step-up (password); the 6-digit approval code is emailed, works only after the right password,
   for 7 days and 5 tries;
 - the permanent binding trigger (`qr_binding_guard`).
 
@@ -106,10 +115,10 @@ by a database trigger.
 
 - Better Auth sessions stored in PostgreSQL. Cookie `__Secure-dtt.session_token` in production
   (`dtt.session_token` on http in tests): `HttpOnly; Secure; SameSite=Strict; Path=/`. Users stay signed in for 30
-  days, the owner for 7 (client's choice; longer than NIST SP 800-63B-4 suggests for a 2FA account, which is why
-  sensitive owner actions keep the step-up). A new session id on every sign-in.
+  days, the owner for 7 (client's choice; longer than NIST SP 800-63B-4 suggests, which is why sensitive owner
+  actions keep the password step-up). A new session id on every sign-in.
 - Other cookies: `__Host-dtt_pv` (15-minute pending verification before the approval code),
-  `__Secure-dtt.two_factor` (owner 2FA step), `dtt_src`
+  `dtt_src`
   (60 s, `Path=/api/events`, scan source for the view beacon). All `HttpOnly`.
 - Sessions are re-checked on every page load and request (`getSession` wrapper: status, idle time, role), and revoked
   on suspend, password reset (all) and password change (all others).
@@ -285,7 +294,7 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 
 | Frontend module | Endpoints |
 |---|---|
-| `lib/auth.ts` | `POST /api/auth/sign-in/account`, `/request-password-reset`, `/reset-token-valid`, `/reset-password`, `/change-password`, `/sign-out`, `GET /api/auth/get-session`; owner: `/sign-in/email`, `/two-factor/verify-totp` |
+| `lib/auth.ts` | `POST /api/auth/sign-in/account`, `/request-password-reset`, `/reset-token-valid`, `/reset-password`, `/change-password`, `/sign-out`, `GET /api/auth/get-session`; console: `/sign-in/email` (email + password, no second step) |
 | `lib/claims.ts` | `POST /api/claim/signup` (with the card's `publicId`; no card code since FEAT-0), `POST /api/auth/verify-approval`, `POST /api/auth/resend-approval` |
 | `lib/draft.ts` | `GET/PUT /api/me/profile`, `POST /api/me/publish`, `POST /api/me/onboarding`, `POST /api/me/reset-kind` (rules: plan section 11.1) |
 | `lib/image.ts` | `POST /api/me/media` |
@@ -295,8 +304,8 @@ Both lists are kept when switching, so changing mode never deletes work. As buil
 | `components/templates/*` | `/go/{slug}/{linkId}`, `POST /api/events`, `POST /api/alerts/{slug}`, `POST /api/reviews/{slug}` (`lib/reviews.ts` `sendRating`) |
 | `lib/reviews.ts` | `GET /api/me/reviews[?before=<id>]` (`fetchReviews`), `POST /api/reviews/{slug}` (`sendRating`) |
 | `/p/{slug}` page | server component on `public_profile_by_slug`; `POST /api/pages/verify` for the robot check |
-| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export\|stock, codes, codes/{publicId}/deactivate\|release\|replace\|switch-off\|switch-on\|reprint, users/{id}, users/{id}/analytics\|cards\|cards/add\|erase, analytics, businesses, audit, step-up}` (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
-| `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (owner only; adding one needs a step-up) |
+| `lib/owner-api.ts` (owner console) | `/api/owner/{me, overview, users, users/{id}/approve\|resend-code\|cancel-approval\|reject\|hold\|suspend\|reactivate, batches, batches/{id}, batches/{id}/print-file\|export\|stock, codes, codes/{publicId}/deactivate\|release\|replace\|switch-off\|switch-on\|reprint, users/{id}, users/{id}/analytics\|cards\|cards/add\|erase, analytics, businesses, audit, step-up, admins, admins/{id}/resend-invite\|cancel-invite\|disable\|enable\|remove\|demote, superadmins/start\|confirm}` (`audit`, `admins` and `superadmins` superadmin only) and `/api/console/invite/{check,accept}` (the accept-invite page) (Sell, `/api/staff/sell` and `/api/owner/sales/recent` were removed in FEAT-0) |
+| `lib/passkey.ts` | Better Auth `/api/auth/passkey/*` (console accounts only; adding one needs a step-up) |
 | `/setup/{id}` page | server component on `public_card_state`; `POST /api/scan/verify` for the robot check |
 
 Shapes and status codes are listed in the endpoint table of the plan (section 12) and in the route handlers
@@ -361,8 +370,9 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
   `GET /api/owner/guide/{file}`.
 - **Car alerts**: at most 10 alert emails per car per UTC day (`LIMITS.gaadiHatao.emailsPerCarDay`), on top of the
   50 a day across all cars; the owner is emailed once when a car reaches it.
-- **Owner sign-in without the phone**: the sign-in screen takes one of the backup codes (each works once).
-- **Batches**: *Generate batch* needs the step-up code (``POST /api/owner/batches``). There is no confirmation box. The
+- **Owner sign-in without the phone**: the sign-in screen took one of the backup codes. Gone since 31 Dec 2026:
+  console sign-in is email + password (section 1).
+- **Batches**: *Generate batch* needs the step-up password (``POST /api/owner/batches``). There is no confirmation box. The
   print file (``POST /api/owner/batches/{id}/print-file``) holds only the card fronts and a CSV of ids and links (no card
   code since FEAT-0), so it needs no step-up: it is built on request, never stored, can be downloaded again (owner
   session, same origin, 30 per owner per hour, every download audited ``batch.print_file``). Downloading doesn't put

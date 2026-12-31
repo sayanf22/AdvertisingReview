@@ -186,10 +186,9 @@ $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $ownerOut = & docker exec -e "OWNER_PASSWORD=$OwnerPassword" $Name designtotap-owner-create --email owner@example.test --name Owner --non-interactive 2>&1 | ForEach-Object { "$_" }
 $ownerCode = $LASTEXITCODE
 $ErrorActionPreference = $old
-# The authenticator secret and backup codes are printed once; they are not written to the log.
-$ownerOut | ForEach-Object { $_ -replace '(otpauth://\S+|backup: \S+)', '[printed once, not logged]' } |
-  Out-File -FilePath (Join-Path $Out 'owner-create.log') -Encoding utf8
-if ($ownerCode -eq 0 -and ($ownerOut -match 'otpauth://totp/')) { Add-Result '[owner] PASS: owner created non-interactively (authenticator link and backup codes printed once)' }
+# The output holds no secret (email + password only since console accounts); the password is never printed.
+$ownerOut | Out-File -FilePath (Join-Path $Out 'owner-create.log') -Encoding utf8
+if ($ownerCode -eq 0 -and ($ownerOut -match 'Superadmin created:') -and -not ($ownerOut -match 'otpauth')) { Add-Result '[owner] PASS: superadmin created non-interactively (no authenticator output)' }
 else { Add-Result "[owner] FAIL: owner:create exited $ownerCode (see out/owner-create.log)" }
 Invoke-Check 'owner'
 

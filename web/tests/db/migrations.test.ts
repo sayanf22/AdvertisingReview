@@ -13,12 +13,8 @@ import { createTestDatabase, dropTestDatabase, withAdmin } from "../support/pg-a
  * database; rollback switches code only, so the previous release must keep working on the new schema).
  */
 
-const NEW_INDEXES = [
-  "page_reviews_user_stars_idx",
-  "page_reviews_user_low_idx",
-  "page_reviews_profile_visitor_created_idx",
-  "page_reviews_created_idx",
-];
+const NEW_TABLES = ["console_invites", "console_otps", "console_settings"];
+const NEW_TRIGGERS = ["console_seat_guard"];
 
 type Journal = { entries: { tag: string }[] };
 
@@ -43,14 +39,27 @@ describe("migrations", () => {
       const result = await runMigrations(db.migratorUrl);
       expect(result.applied).toBe(1);
 
-      const names = await withAdmin(async (c) => {
-        const { rows } = await c.query<{ indexname: string }>(
-          "select indexname from pg_indexes where schemaname = 'public' and indexname = any($1)",
-          [NEW_INDEXES],
+      const found = await withAdmin(async (c) => {
+        const tables = await c.query<{ tablename: string }>(
+          "select tablename from pg_tables where schemaname = 'public' and tablename = any($1)",
+          [NEW_TABLES],
         );
-        return rows.map((r) => r.indexname).sort();
+        const triggers = await c.query<{ tgname: string }>(
+          "select tgname from pg_trigger where tgrelid = 'public.users'::regclass and tgname = any($1)",
+          [NEW_TRIGGERS],
+        );
+        const settings = await c.query<{ max_admins: number; max_superadmins: number }>(
+          "select max_admins, max_superadmins from console_settings",
+        );
+        return {
+          tables: tables.rows.map((r) => r.tablename).sort(),
+          triggers: triggers.rows.map((r) => r.tgname),
+          settings: settings.rows,
+        };
       }, db.name);
-      expect(names).toEqual([...NEW_INDEXES].sort());
+      expect(found.tables).toEqual([...NEW_TABLES].sort());
+      expect(found.triggers).toEqual(NEW_TRIGGERS);
+      expect(found.settings).toEqual([{ max_admins: 2, max_superadmins: 2 }]);
     } finally {
       await rm(tmp, { recursive: true, force: true });
       await dropTestDatabase(db);

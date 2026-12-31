@@ -109,6 +109,18 @@ export async function createTestDatabase(prefix = "dtt_test"): Promise<TestDatab
   };
 }
 
+/**
+ * Console seat caps of one test database (console_settings, drizzle/0013). The test setups raise them to
+ * 1000 because every test file makes its own fixture owners in the one shared database; the cap tests set
+ * them to 2 for their own duration. As the superuser: dtt_app can only read the table.
+ */
+export async function setConsoleCaps(database: string, admins: number, superadmins: number) {
+  await withAdmin(
+    (c) => c.query("update console_settings set max_admins = $1, max_superadmins = $2 where id = 1", [admins, superadmins]),
+    database,
+  );
+}
+
 export async function dropTestDatabase(db: Pick<TestDatabase, "name">) {
   await withAdmin(async (c) => {
     await c.query(`drop database if exists ${ident(c, db.name)} with (force)`);

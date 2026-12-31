@@ -15,3 +15,18 @@ export const isUniqueViolation = (error: unknown, constraint?: string) => {
   const e = pgErrorOf(error);
   return e.code === "23505" && (!constraint || e.constraint === constraint);
 };
+
+export type ConsoleCapError = "admin_limit" | "superadmin_limit" | "last_superadmin";
+
+const CONSOLE_CAPS: Record<string, ConsoleCapError> = {
+  console_admin_cap: "admin_limit",
+  console_superadmin_cap: "superadmin_limit",
+  console_last_superadmin: "last_superadmin",
+};
+
+/** Which console seat rule (trigger console_seat_guard, drizzle/0013) refused the write, if any. */
+export function consoleCapError(error: unknown): ConsoleCapError | null {
+  const e = pgErrorOf(error);
+  if (e.code !== "23514" || !e.constraint) return null;
+  return Object.hasOwn(CONSOLE_CAPS, e.constraint) ? CONSOLE_CAPS[e.constraint] : null;
+}

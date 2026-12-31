@@ -34,7 +34,9 @@ import type { Profile } from "../../lib/types";
  * - audit_log is insert-only (trigger + grants); dtt_app has no DELETE on qr_codes;
  * - Row-Level Security on profiles, media, scan_events, link_events, alert_events, daily_stats
  *   (and deletion_requests in 0009, page_reviews in 0012);
- * - SECURITY DEFINER read functions for public pages and scans.
+ * - SECURITY DEFINER read functions for public pages and scans;
+ * - console seat caps: the `console_seat_guard` trigger on users and the read-only console_settings
+ *   row (drizzle/0013_console_accounts.sql).
  */
 
 const tz = (name: string) => timestamp(name, { withTimezone: true });
@@ -688,6 +690,64 @@ export const totpLastStep = pgTable("totp_last_step", {
     .defaultNow()
     .$onUpdate(() => new Date()),
 });
+
+/**
+ * Console seat caps (one row). Superadmin = role owner, admin = role staff. The trigger
+ * `console_seat_guard` on users (drizzle/0013_console_accounts.sql) refuses more than `max_admins`
+ * admins or `max_superadmins` superadmins holding a seat (approved, pending or suspended), and taking
+ * the last approved superadmin away. dtt_app may only read this table.
+ */
+export const consoleSettings = pgTable(
+  "console_settings",
+  {
+    id: smallint("id").primaryKey().default(1),
+    maxAdmins: smallint("max_admins").notNull().default(2),
+    maxSuperadmins: smallint("max_superadmins").notNull().default(2),
+  },
+  (t) => [
+    check("console_settings_one_row", sql`${t.id} = 1`),
+    check("console_settings_max_admins", sql`${t.maxAdmins} between 0 and 1000`),
+    check("console_settings_max_superadmins", sql`${t.maxSuperadmins} between 1 and 1000`),
+  ],
+);
+
+/** Console invite: set-password link for a new admin or superadmin. Token stored as hmac("invite", token); 24 h, single use. */
+export const consoleInvites = pgTable("console_invites", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .unique("console_invites_user_unique")
+    .references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: bytea("token_hash").notNull().unique("console_invites_token_unique"),
+  expiresAt: tz("expires_at").notNull(),
+  createdBy: uuid("created_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+  sentAt: tz("sent_at").notNull().defaultNow(),
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
+
+/**
+ * Email code a superadmin enters to create or promote a superadmin (D7). One live code per acting
+ * account, bound to the session that asked for it, with the action stored here (`intent`), so the
+ * request that confirms the code can't change the target. hmac("otp", userId, code); 10 min, 5 tries.
+ */
+export const consoleOtps = pgTable(
+  "console_otps",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    codeHmac: bytea("code_hmac").notNull(),
+    intent: jsonb("intent").notNull(),
+    expiresAt: tz("expires_at").notNull(),
+    tries: integer("tries").notNull().default(0),
+    sentAt: tz("sent_at").notNull().defaultNow(),
+    usedAt: tz("used_at"),
+  },
+  (t) => [check("console_otps_tries", sql`${t.tries} >= 0`)],
+);
 
 /** Salt for visitor hashes, one per UTC day (rotated, old ones dropped). */
 export const dailySalts = pgTable("daily_salts", {

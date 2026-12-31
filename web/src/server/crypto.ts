@@ -29,8 +29,10 @@ import { config } from "./config";
  * "scan" = the marker /q and /t hand to /setup for an unknown id they already counted.
  * "page" = the marker a card scan (or a passed page check) hands to /p, /go and alerts for one slug.
  * "slug" = the page address of an erased shop, kept so it is never given to another shop (retired_slugs).
+ * "invite" = console invite tokens (console_invites.token_hash).
+ * "otp" = the email code a superadmin enters to add or promote a superadmin (console_otps.code_hmac).
  */
-export type HmacKey = "pepper" | "ip" | "email" | "rl" | "scan" | "page" | "slug";
+export type HmacKey = "pepper" | "ip" | "email" | "rl" | "scan" | "page" | "slug" | "invite" | "otp";
 
 const HKDF_SALT = "designtotap/v1";
 const derived = new Map<string, Buffer>();

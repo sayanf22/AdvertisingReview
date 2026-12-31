@@ -4,7 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { runMigrations } from "../../src/server/db/migrate";
-import { createTestDatabase, dropTestDatabase, WEB_DIR, type TestDatabase } from "./pg-admin";
+import { createTestDatabase, dropTestDatabase, setConsoleCaps, WEB_DIR, type TestDatabase } from "./pg-admin";
 import { STUB_PORT, STUB_URL, HIBP_PATH, TURNSTILE_PATH, startStubServer, type StubServer } from "./stub-server";
 import { testEnv } from "./test-env";
 
@@ -139,6 +139,7 @@ export async function startStack(): Promise<Stack> {
 
   try {
     await runMigrations(db.migratorUrl);
+    await setConsoleCaps(db.name, 1000, 1000);
 
     const env = testEnv({
       APP_ENV: "test",

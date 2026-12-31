@@ -852,3 +852,33 @@ Delete), then empty the four R2_ values and `BACKUP_MEDIA_RCLONE_REMOTE` and res
 `/etc/designtotap/env`, restart both services, check a page with photos, then delete the old token in the
 dashboard. For the backup token (step 3), replace both keys in the `[media-ro]` section and run
 `sudo designtotap-backup`. If the VPS is taken over (step 17), revoke both tokens at once.
+
+### One script for steps 13.6-13.8 and 20.3-20.10: `set-r2.sh`
+
+Do the dashboard parts first (13.1-13.5, 20.1-20.3: the two buckets, the bucket lock and lifecycle rules on
+`designtotap-backups`, the three tokens). Put the values in a key file **on your computer**, never in the
+repository: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET=designtotap-media` (token
+`designtotap-media-vps`), `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`,
+`BACKUP_R2_BUCKET=designtotap-backups` (token `designtotap-backup-vps`), `MEDIA_BACKUP_R2_ACCESS_KEY_ID`,
+`MEDIA_BACKUP_R2_SECRET_ACCESS_KEY` (read-only token `designtotap-media-backup`), and optionally
+`BACKUP_AGE_RECIPIENT=age1...` (your own public key, step 13; added to the list, never replacing it).
+
+Copy the script to the deploy user's home once (`deploy/set-r2.sh`, LF line ends, mode 700), then run, from PowerShell:
+
+```powershell
+scp -i "$HOME\.ssh\designtotap_vps" "$HOME\.ssh\desintotap-r2.env" deploy@<server>:r2.env
+ssh -t -i "$HOME\.ssh\designtotap_vps" deploy@<server> "./set-r2.sh"
+```
+
+The script reads `~/r2.env` without running it and names any missing or malformed variable (never a value),
+asks for the sudo password once, then: checks each token against its bucket with a temporary root-only rclone
+file (each lists its bucket, the read-only token can't write or delete, the media token can delete, the backups
+bucket refuses to delete a fresh file, so the bucket lock is on; the lifecycle rules are read when the token
+allows it, else it reminds you to check them by hand), writes `[offsite]` and `[media-ro]` into
+`/root/.config/rclone/rclone.conf` and the R2_ values, `BACKUP_RCLONE_REMOTE` and `BACKUP_MEDIA_RCLONE_REMOTE`
+into `/etc/designtotap/env` (both mode 600 root, previous versions in `.bak`), copies the images
+(`designtotap-media-to-r2`), sets `MEDIA_STORAGE=r2`, restarts both services, copies again, checks
+`/api/auth/ok` and one existing image through `/media/`, and runs one backup to R2. Auto-deploy is paused
+while it runs. Before the restart any failure puts both files back; a failed health or image check after the
+restart puts them back and restarts again. Local images are never deleted. `~/r2.env` is shredded at the end,
+also after a failure, so copy the key file again before a second run (running twice is safe).

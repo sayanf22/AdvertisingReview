@@ -197,6 +197,7 @@ Invoke-Check 'nginx-limit'
 Invoke-Check 'kill-restart'
 Invoke-Check 'cert-expiry'
 Invoke-Check 'backup'
+Invoke-Check 'media-tool'
 Invoke-Check 'restore'
 
 $null = Invoke-Step 'release.sh release-b (second release, backup first)' 'release-b.log' @('docker', 'exec', '-e', 'ALLOW_MISSING_LEGAL=1', $Name, 'designtotap-release', 'release-b')

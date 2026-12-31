@@ -6,7 +6,7 @@ import { media } from "../db/schema";
 import { LIMITS } from "../limits";
 import { log } from "../log";
 import { SMALL_MEDIA_WIDTH } from "@/lib/media-src";
-import { mediaStorage, type MediaStorage } from "./storage";
+import { mediaStorage, otherMediaStorage, type MediaStorage } from "./storage";
 
 /**
  * Image uploads (plan threat 21, sec doc 5 and 6b-1, D18). The browser resizes to WebP first; the server
@@ -72,6 +72,16 @@ export const mediaName = (id: string, small = false) => {
 export async function removeMedia(storage: MediaStorage, id: string): Promise<void> {
   await storage.remove(mediaName(id));
   await storage.remove(mediaName(id, true));
+}
+/**
+ * Deletes an upload and its small copy from the media store and from the other store (otherMediaStorage:
+ * the copies a switch to R2, or a rollback, leaves behind), so clean-up and erasure leave no copy on the
+ * VPS disk or in the bucket. A failure in the other store is logged; its file has no row any more, so
+ * the next nightly clean-up deletes it as an orphan. A failure in the media store is thrown.
+ */
+export async function removeMediaEverywhere(id: string, main = mediaStorage(), other = otherMediaStorage()): Promise<void> {
+  if (other) await removeMedia(other, id).catch((error: unknown) => log.warn("media delete in the other store failed", { error }));
+  await removeMedia(main, id);
 }
 export const mediaUrl = (id: string) => `/media/${id}.webp`;
 

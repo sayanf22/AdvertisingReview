@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { and, eq } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, inject, it } from "vitest";
 import { NOTICE_VERSION } from "@/lib/legal";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
@@ -173,7 +175,12 @@ describe("deletion request and erasure", () => {
       const second = await makeCard("suspended", { accountId: shop.id });
       await withSystem((tx) => tx.update(qrCodes).set({ switchedOffAt: new Date() }).where(eq(qrCodes.id, second.id)));
       expect((await scan(`/q/${shop.publicId}`)).location).toMatch(new RegExp(`/p/${profile.slug}$`));
-      const [image] = await withSystem((tx) => tx.insert(media).values({ userId: shop.id, kind: "logo", bytes: 10, width: 1, height: 1 }).returning());
+      const [image] = await withSystem((tx) => tx.insert(media).values({ userId: shop.id, kind: "dish", bytes: 10, width: 1, height: 1 }).returning());
+      // A dish photo is two files: the image and its 320 px copy.
+      const mediaDir = inject("stack").env.MEDIA_DIR!;
+      const files = [`${image!.id}.webp`, `${image!.id}-320.webp`].map((name) => path.join(mediaDir, name));
+      mkdirSync(mediaDir, { recursive: true });
+      for (const file of files) writeFileSync(file, "x");
 
       const client = await signedInUser(shop);
       expect((await client.post("/api/me/deletion-request", {})).status).toBe(200);
@@ -211,6 +218,7 @@ describe("deletion request and erasure", () => {
         expect(await tx.select().from(claims).where(eq(claims.userId, shop.id))).toEqual([]);
         expect(await tx.select().from(profiles).where(eq(profiles.userId, shop.id))).toEqual([]);
         expect(await tx.select().from(media).where(eq(media.id, image!.id))).toEqual([]);
+        for (const file of files) expect(existsSync(file), file).toBe(false);
         expect(await tx.select().from(scanEvents).where(eq(scanEvents.userId, shop.id))).toEqual([]);
         expect(await tx.select().from(accounts).where(eq(accounts.userId, shop.id))).toEqual([]);
         expect(await tx.select().from(sessions).where(eq(sessions.userId, shop.id))).toEqual([]);

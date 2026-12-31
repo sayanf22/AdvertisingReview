@@ -6,12 +6,17 @@
 # Writes /var/lib/designtotap/backups/designtotap-<UTC time>.tar.age, keeps the newest 14, and copies
 # the new file to BACKUP_RCLONE_REMOTE when set. Plain data never touches the disk outside a
 # private temporary directory that is removed on exit. Any failure emails ALERT_EMAIL.
+# With MEDIA_STORAGE=r2 (RUNBOOK step 19) new images live in the R2 media bucket, not in MEDIA_DIR: they
+# are then copied from BACKUP_MEDIA_RCLONE_REMOTE (an rclone remote with a read-only token for the media
+# bucket) to BACKUP_RCLONE_REMOTE/media. Both must be set then, or the run fails (and emails ALERT_EMAIL)
+# after the database backup is written and copied. rclone keeps its keys in root's rclone.conf; this
+# script and its log only ever see remote names.
 set -euo pipefail
 
 # shellcheck source=deploy/lib.sh
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 require_root
-load_env "$DTT_ENV_FILE" BACKUP_AGE_RECIPIENT BACKUP_RCLONE_REMOTE MEDIA_DIR ALERT_EMAIL RESEND_API_KEY EMAIL_FROM APP_HOSTNAME RESEND_API_URL
+load_env "$DTT_ENV_FILE" BACKUP_AGE_RECIPIENT BACKUP_RCLONE_REMOTE BACKUP_MEDIA_RCLONE_REMOTE MEDIA_STORAGE MEDIA_DIR ALERT_EMAIL RESEND_API_KEY EMAIL_FROM APP_HOSTNAME RESEND_API_URL
 
 KEEP=${BACKUP_KEEP:-14}
 media_dir=${MEDIA_DIR:-$DTT_MEDIA}
@@ -77,4 +82,14 @@ if [[ -n ${BACKUP_RCLONE_REMOTE:-} ]]; then
   log "off-server copy done"
 else
   warn "BACKUP_RCLONE_REMOTE is empty: this backup exists only on this server"
+fi
+if [[ ${MEDIA_STORAGE:-local} == r2 ]]; then
+  [[ -n ${BACKUP_MEDIA_RCLONE_REMOTE:-} ]] || die "MEDIA_STORAGE=r2 but BACKUP_MEDIA_RCLONE_REMOTE is empty: images in R2 have no backup (RUNBOOK step 19)"
+  [[ -n ${BACKUP_RCLONE_REMOTE:-} ]] || die "MEDIA_STORAGE=r2 but BACKUP_RCLONE_REMOTE is empty: nowhere to copy the images (RUNBOOK step 13)"
+  # Image names are random and never reused, so files already copied are skipped (and the bucket lock
+  # of the backups bucket never sees an overwrite). Images deleted by clean-up or erasure are not copied
+  # again, and the 90-day lifecycle rule of the backups bucket removes their copies (RUNBOOK step 13).
+  log "copying new images from the media bucket to the off-server remote"
+  rclone copy --ignore-existing --retries 5 --include '*.webp' "$BACKUP_MEDIA_RCLONE_REMOTE" "${BACKUP_RCLONE_REMOTE%/}/media"
+  log "image copy done"
 fi

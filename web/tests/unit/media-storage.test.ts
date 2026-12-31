@@ -3,12 +3,11 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { diskStorage, r2Storage, type MediaStorage } from "@/server/media/storage";
 import { startS3Stub, type S3Stub } from "../support/s3-stub";
-import { applyTestEnv } from "../support/test-env";
 
-/** Media storage drivers (plan.md D1, D2): one contract for disk and R2, R2 against the S3 stub. */
+/** Media storage drivers (plan.md D1, D2): one contract for disk and R2, R2 against the S3 stub. GET /media with R2 is in tests/db/media-r2.test.ts. */
 
 const KEY_ID = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6";
 const SECRET = randomBytes(32).toString("hex");
@@ -144,55 +143,5 @@ describe("r2 storage", () => {
     expect(error.message).not.toContain(SECRET);
     expect(error.message).not.toContain(KEY_ID);
     expect(error.message).not.toContain(String(port));
-  });
-});
-
-describe("GET /media/{uuid}.webp with MEDIA_STORAGE=r2", () => {
-  it("serves an object from the bucket with the usual headers, and 404 no-store for a missing one", async () => {
-    const saved = { ...process.env };
-    try {
-      applyTestEnv({
-        MEDIA_STORAGE: "r2",
-        R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
-        R2_ACCESS_KEY_ID: KEY_ID,
-        R2_SECRET_ACCESS_KEY: SECRET,
-        R2_BUCKET: BUCKET,
-        R2_ENDPOINT: stub.url,
-      });
-      vi.resetModules();
-      const { GET } = await import("@/app/media/[file]/route");
-      const id = randomUUID();
-      const data = bytes();
-      await r2().put(`${id}.webp`, data);
-
-      const call = (file: string) => GET(new Request("http://localhost/media/x"), { params: Promise.resolve({ file }) });
-      const res = await call(`${id}.webp`);
-      expect(res.status).toBe(200);
-      expect(Buffer.from(await res.arrayBuffer()).equals(data)).toBe(true);
-      expect(res.headers.get("content-type")).toBe("image/webp");
-      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(res.headers.get("cache-control")).toContain("immutable");
-      expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
-
-      // The 320 px dish copy comes from the bucket too; without one, the full image answers.
-      const small = bytes();
-      const dish = randomUUID();
-      await r2().put(`${dish}-320.webp`, small);
-      const smallRes = await call(`${dish}-320.webp`);
-      expect(smallRes.status).toBe(200);
-      expect(Buffer.from(await smallRes.arrayBuffer()).equals(small)).toBe(true);
-      const fallback = await call(`${id}-320.webp`);
-      expect(fallback.status).toBe(200);
-      expect(Buffer.from(await fallback.arrayBuffer()).equals(data)).toBe(true);
-      expect(fallback.headers.get("cache-control")).toContain("immutable");
-
-      const gone = await call(`${randomUUID()}.webp`);
-      expect(gone.status).toBe(404);
-      expect(gone.headers.get("cache-control")).toBe("no-store");
-    } finally {
-      for (const key of Object.keys(process.env)) delete process.env[key];
-      Object.assign(process.env, saved);
-      vi.resetModules();
-    }
   });
 });

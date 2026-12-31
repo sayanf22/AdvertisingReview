@@ -246,7 +246,7 @@ Fill in the values marked `FILL IN`:
 | `DEEPSEEK_API_KEY` | optional |
 | `UPTIME_QR_ID` | later, in step 11 |
 | `BACKUP_AGE_RECIPIENT`, `BACKUP_RCLONE_REMOTE` | step 13 (both required before go-live) |
-| `MEDIA_STORAGE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | optional: leave `local` and empty until step 19 |
+| `MEDIA_STORAGE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `BACKUP_MEDIA_RCLONE_REMOTE` | optional: leave `local` and empty until step 19 |
 
 Leave everything else as generated. Check that `APP_URL`, `APP_HOSTNAME`, `NEXT_PUBLIC_APP_URL` and
 `BETTER_AUTH_URL` all say `https://desintotap.in` / `desintotap.in`.
@@ -363,9 +363,12 @@ Put the public key (`age1...`) into `BACKUP_AGE_RECIPIENT` in `/etc/designtotap/
 
 A backup that lives only on the VPS dies with it (disk failure, a cancelled plan, a take-over). Every night's file is
 also copied to a Cloudflare R2 bucket. Uploaded images stay on the VPS disk (`/var/lib/designtotap/media`); they are
-inside every backup file, so the R2 copy covers them too. After step 19 (images in R2) new images live only in the
-R2 media bucket, so the nightly backup then holds the database and the old local folder, not new images. R2 keeps
-objects durably, and the app deletes them only through its clean-up of unused images and through account erasure.
+inside every backup file, so the R2 copy covers them too. After step 19 (images in R2) new images live in the R2
+media bucket instead: the nightly backup then also copies every new image from that bucket into this backups bucket
+under `media/`, with a read-only token (step 19.3), so a take-over of the VPS can't delete the only copy. These
+copies are plain WebP files (the backup files are encrypted, the image copies are not); the bucket is private,
+locked for 30 days and emptied by the 90-day rule like the backup files. With `MEDIA_STORAGE=r2` and no
+`BACKUP_MEDIA_RCLONE_REMOTE`, the backup fails and emails `ALERT_EMAIL` every night until it is set.
 
 R2 must be bought once on the client's Cloudflare account, which needs a **payment method** on file (card or PayPal),
 even though this use stays inside the free tier: 10 GB of storage and 1 million writes a month; one backup a night is
@@ -446,6 +449,12 @@ systemctl list-timers 'designtotap-*' --no-pager
    sudo shred -u /root/key.txt && sudo rm -rf /root/restore
    sudo systemctl start designtotap-web designtotap-worker
    ```
+
+   With `MEDIA_STORAGE=r2` the images are still in the media bucket and need nothing. If the media bucket was
+   emptied (a take-over), copy them back from the backups bucket before starting the app:
+   `sudo rclone copy offsite:designtotap-backups/media /var/lib/designtotap/media`, then
+   `sudo chown -R designtotap:designtotap /var/lib/designtotap/media` and `sudo designtotap-media-to-r2` (with a new
+   media token, step 19.2).
 
 4. Point DNS at the new VPS (step 3) and run `sudo DOMAIN=desintotap.in LETSENCRYPT_EMAIL=you@example.com ADMIN_USER=deploy bash ./deploy/setup-server.sh`
    again if the certificate was self-signed while DNS still pointed elsewhere.
@@ -693,7 +702,10 @@ the same (`/media/{id}.webp`): the app reads each image from the bucket and serv
 bucket is never public. The VPS disk then no longer fills up with images.
 
 Cost: R2's free tier covers 10 GB stored, 1 million writes and 10 million reads a month
-(<https://developers.cloudflare.com/r2/pricing/>). R2 needs the payment method from step 13.
+(<https://developers.cloudflare.com/r2/pricing/>). R2 needs the payment method from step 13. The app reads an image from
+the bucket only when it has a record of it (made-up image addresses never reach R2) and keeps recently served images
+in memory, so a page opened again doesn't read them again. The nightly backup lists the bucket and reads each new
+image once.
 
 Servers set up before this release don't have the `designtotap-media-to-r2` command yet: use
 `sudo bash /srv/designtotap/current/deploy/media-to-r2.sh` with the same options below, or re-run `setup-server.sh`
@@ -707,25 +719,62 @@ Servers set up before this release don't have the `designtotap-media-to-r2` comm
    **Object Read & Write**, **Apply to specific buckets only** → `designtotap-media`. This is a separate token from
    the backup token of step 13. Copy the **Access Key ID**, the **Secret Access Key** (shown once) and your
    **account ID**. Never paste them into chat or tickets.
-3. `sudo nano /etc/designtotap/env` and fill in `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and
+3. **Backup token** (read-only). The off-server copy of step 13 must work first (`BACKUP_RCLONE_REMOTE` set). R2
+   overview → **Manage API tokens → Create Account API token**: name `designtotap-media-backup`, permission
+   **Object Read only**, **Apply to specific buckets only** → `designtotap-media`. The nightly backup uses it to copy
+   new images into the backups bucket; it can't delete or change anything in the media bucket. Add it to root's
+   rclone file below the `[offsite]` section of step 13 (`sudo nano /root/.config/rclone/rclone.conf`):
+
+   ```ini
+   [media-ro]
+   type = s3
+   provider = Cloudflare
+   access_key_id = <Access Key ID of designtotap-media-backup>
+   secret_access_key = <Secret Access Key of designtotap-media-backup>
+   endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+   region = auto
+   no_check_bucket = true
+   ```
+
+   ```bash
+   sudo chmod 600 /root/.config/rclone/rclone.conf
+   sudo rclone lsf media-ro:designtotap-media            # no error (empty at first)
+   ```
+
+   Then set `BACKUP_MEDIA_RCLONE_REMOTE=media-ro:designtotap-media` in `/etc/designtotap/env` (add the line if the
+   file is older than this release). The key stays in the root-only rclone file; the env file and the logs only
+   ever hold the remote name.
+4. `sudo nano /etc/designtotap/env` and fill in `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and
    `R2_BUCKET=designtotap-media`. Keep `MEDIA_STORAGE=local` for now.
-4. `sudo systemctl restart designtotap-web designtotap-worker`, then `journalctl -u designtotap-web -n 20`. A wrong
+5. `sudo systemctl restart designtotap-web designtotap-worker`, then `journalctl -u designtotap-web -n 20`. A wrong
    or partial value stops the start and names the variable (never the value).
-5. `sudo designtotap-media-to-r2 --dry-run`: shows how many files would be copied, and proves the key and the
+6. `sudo designtotap-media-to-r2 --dry-run`: shows how many files would be copied, and proves the key and the
    bucket work. Nothing is written. A dish photo is two files (`{id}.webp` and its 320 px copy `{id}-320.webp`),
    so the count can be higher than the number of photos.
-6. `sudo designtotap-media-to-r2`: copies every image and reads each one back to check it. It ends with
+7. `sudo designtotap-media-to-r2`: copies every image and reads each one back to check it. It ends with
    `failed 0`; if not, run it again (it skips images already there, so re-running is safe).
-7. Set `MEDIA_STORAGE=r2` in `/etc/designtotap/env`, then `sudo systemctl restart designtotap-web designtotap-worker`.
-8. Run `sudo designtotap-media-to-r2` once more: it copies images uploaded between step 6 and the restart.
-9. Check: open a live page with photos (they show), upload a photo in the editor (it shows), and
-   `sudo find /var/lib/designtotap/media -newermt '-10 minutes' -name '*.webp'` lists nothing new.
-10. Keep `/var/lib/designtotap/media` for 30 days as a fallback, then it may be deleted. From now on new images
-    are not in the nightly backup (step 13); the bucket holds them.
+8. Pick a quiet hour for this step and the next. Set `MEDIA_STORAGE=r2` in `/etc/designtotap/env`, then
+   `sudo systemctl restart designtotap-web designtotap-worker`.
+9. Straight away, run `sudo designtotap-media-to-r2` once more: it copies images uploaded between step 7 and the
+   restart. Until it ends, those few images show as broken on their pages (the app now reads only the bucket);
+   they show again once it reports `failed 0`, with nothing else to do.
+10. Check: open a live page with photos (they show), upload a photo in the editor (it shows),
+    `sudo find /var/lib/designtotap/media -newermt '-10 minutes' -name '*.webp'` lists nothing new, and
+    `sudo designtotap-backup` ends with `image copy done` (`sudo rclone lsf offsite:designtotap-backups/media | head`
+    lists images).
+11. Keep the files in `/var/lib/designtotap/media` for 30 days as a fallback for a rollback. The nightly clean-up and
+    account erasure already delete there too when an image is deleted. After 30 days, empty the folder but keep
+    the folder itself: `sudo find /var/lib/designtotap/media -type f -name '*.webp' -delete`. Never remove the
+    folder: both services list it as a writable path and don't start without it, and the backup and the restore
+    test archive it.
 
 **Rollback**: set `MEDIA_STORAGE=local`, `sudo systemctl restart designtotap-web designtotap-worker`, then
-`sudo designtotap-media-to-r2 --back` copies the images uploaded while on R2 back to the disk.
+`sudo designtotap-media-to-r2 --back` copies the images uploaded while on R2 back to the disk. Keep the four R2_
+values set: clean-up and erasure then keep deleting in the bucket too. To stop using the bucket for good, once
+`--back` reports `failed 0`, delete every object in `designtotap-media` (dashboard → the bucket → select all →
+Delete), then empty the four R2_ values and `BACKUP_MEDIA_RCLONE_REMOTE` and restart both services.
 
 **Key rotation**: create a new token as in step 2, replace `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in
 `/etc/designtotap/env`, restart both services, check a page with photos, then delete the old token in the
-dashboard. If the VPS is taken over (step 17), revoke the token at once.
+dashboard. For the backup token (step 3), replace both keys in the `[media-ro]` section and run
+`sudo designtotap-backup`. If the VPS is taken over (step 17), revoke both tokens at once.

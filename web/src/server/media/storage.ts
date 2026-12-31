@@ -214,3 +214,17 @@ export function mediaStorage(): MediaStorage {
   }
   return cached;
 }
+let other: MediaStorage | null | undefined;
+/**
+ * The store MEDIA_STORAGE doesn't pick, when both exist (all four R2_ values set): MEDIA_DIR with
+ * MEDIA_STORAGE=r2, the R2 bucket with MEDIA_STORAGE=local. After the switch to R2 (RUNBOOK step 19)
+ * or a rollback it still holds copies, so clean-up and erasure delete there too. Null without R2.
+ */
+export function otherMediaStorage(): MediaStorage | null {
+  if (other === undefined) {
+    const c = config();
+    const r2 = r2Options(c);
+    other = !r2 ? null : c.MEDIA_STORAGE === "r2" ? diskStorage(path.resolve(c.MEDIA_DIR)) : r2Storage(r2);
+  }
+  return other;
+}

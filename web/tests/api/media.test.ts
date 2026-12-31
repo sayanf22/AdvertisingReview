@@ -115,6 +115,14 @@ describe("POST /api/me/media", () => {
     }
   });
 
+  it("serves only files with a media row (a stray file, or one whose row is gone, answers 404)", async () => {
+    const id = randomUUID();
+    writeFileSync(stored(id), "x");
+    const res = await fetch(`${owner.client.base}/media/${id}.webp`);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("stores a 320 px copy of a dish photo and serves it at {uuid}-320.webp; the quota counts both files", async () => {
     const page = await pageUser();
     const res = await upload(page.client, await solid(900, 600).jpeg().toBuffer(), { kind: "dish", type: "image/jpeg", name: "dish.jpg" });

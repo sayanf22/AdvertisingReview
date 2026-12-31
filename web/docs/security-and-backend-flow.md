@@ -128,7 +128,11 @@ by a database trigger.
   (`MEDIA_DIR` outside the app by default, or a private Cloudflare R2 bucket with `MEDIA_STORAGE=r2`), always served
   by the app from `/media/{uuid}.webp` with `image/webp`, `nosniff` and a sandbox CSP, the same headers for both. The
   R2 keys are server-only environment variables, validated at start (all four or none), never logged and never in
-  an error message. 20 uploads an hour, 50 MB per user.
+  an error message. `/media` reads only ids with a `media` row (an unknown or erased id never reaches the store),
+  and with R2 keeps recently served images in memory (64 MB, checked against the row first, so erasure is still
+  immediate). Clean-up and erasure delete from both stores when the R2 values are set (the disk copy after the
+  switch, the bucket after a rollback). With R2, the nightly backup copies new images to the locked backups bucket
+  with a read-only token (RUNBOOK step 19.3). 20 uploads an hour, 50 MB per user.
 - Profile media fields accept only `/media/{uuid}.webp` paths of the user's own uploads (checked on save and publish).
 - Links: only `http`, `https`, `tel` and `mailto`; https buttons go through `/go/{slug}/{linkId}`, which redirects only
   to the link stored in the published page; outbound links get `rel="noopener noreferrer"`.

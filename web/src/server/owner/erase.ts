@@ -24,8 +24,7 @@ import {
 } from "../db/schema";
 import { sendEmailLater } from "../email/queue";
 import { log } from "../log";
-import { mediaStorage } from "../media/storage";
-import { removeMedia } from "../media/store";
+import { removeMediaEverywhere } from "../media/store";
 import { retireSlug } from "../profiles/slug";
 import { lockUser, type Actor } from "./users";
 
@@ -43,7 +42,10 @@ import { lockUser, type Actor } from "./users";
  *   email erased-{id}@erased.invalid, no phone, business name, image or page type, status rejected,
  *   erased_at set. Batches made for this shop lose the business name.
  * - the page address stays reserved (a keyed hash in retired_slugs), so no other shop ever gets it.
- * Kept: the insert-only audit log (security record), and encrypted backups until they expire.
+ * Image files go from the media store and from the other store (the disk folder after the switch to R2,
+ * the bucket after a rollback; removeMediaEverywhere).
+ * Kept: the insert-only audit log (security record), and backups until they expire (the encrypted
+ * nightly files and, with MEDIA_STORAGE=r2, the image copies in the off-server bucket; RUNBOOK 13, 19).
  */
 
 export const ERASED_NAME = "Erased account";
@@ -126,7 +128,7 @@ export async function eraseUser(actor: Actor, userId: string): Promise<EraseResu
 
   if (done.erased) {
     for (const id of done.erased.images) {
-      await removeMedia(mediaStorage(), id).catch((error: unknown) => log.warn("could not delete an erased image", { error }));
+      await removeMediaEverywhere(id).catch((error: unknown) => log.warn("could not delete an erased image", { error }));
     }
     // To the old address, which only the person who asked knows now. No personal data in the email.
     sendEmailLater("account_erased", done.erased.email, {});

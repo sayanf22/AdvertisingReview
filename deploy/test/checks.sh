@@ -301,6 +301,44 @@ backup)
   [[ $(head -c 21 "$file") == "age-encryption.org/v1" ]] && pass "backup is age-encrypted" || fail "backup is not an age file"
   [[ $(stat -c '%a %U' "$file") == "600 root" ]] && pass "backup file is 600 root" || fail "backup file mode $(stat -c '%a %U' "$file")"
   if tar -tf "$file" >/dev/null 2>&1; then fail "backup readable as a plain tar"; else pass "backup is not readable without the key"; fi
+  # MEDIA_STORAGE=r2 (RUNBOOK step 19): without the read-only media remote the backup fails loudly; with
+  # it, new images are copied to <off-server>/media. Local folders stand in for both rclone remotes (the
+  # app is not restarted, so it keeps running with MEDIA_STORAGE=local).
+  check=/var/lib/dtt-check
+  rm -rf "$check"
+  install -d -m 700 "$check/media-bucket" "$check/offsite"
+  image="$(cat /proc/sys/kernel/random/uuid).webp"
+  printf 'webp' >"$check/media-bucket/$image"
+  set_env MEDIA_STORAGE r2
+  set_env BACKUP_RCLONE_REMOTE "$check/offsite"
+  set_env BACKUP_MEDIA_RCLONE_REMOTE ""
+  since=$(date +%s)
+  if systemctl start designtotap-backup.service 2>/dev/null; then fail "backup passed with MEDIA_STORAGE=r2 and no BACKUP_MEDIA_RCLONE_REMOTE"; else pass "backup fails with MEDIA_STORAGE=r2 and no BACKUP_MEDIA_RCLONE_REMOTE"; fi
+  journalctl --sync 2>/dev/null || true
+  journalctl -u designtotap-backup --since "@$since" --no-pager -o cat | grep -q 'BACKUP_MEDIA_RCLONE_REMOTE is empty' &&
+    pass "the failure names BACKUP_MEDIA_RCLONE_REMOTE" || fail "no BACKUP_MEDIA_RCLONE_REMOTE message in the journal"
+  systemctl reset-failed designtotap-backup.service 2>/dev/null || true
+  set_env BACKUP_MEDIA_RCLONE_REMOTE "$check/media-bucket"
+  since=$(date +%s)
+  systemctl start designtotap-backup.service && pass "backup with MEDIA_STORAGE=r2 succeeded" || fail "backup with MEDIA_STORAGE=r2 failed"
+  [[ -s $check/offsite/media/$image ]] && pass "image copied to the off-server media folder" || fail "image not copied to the off-server media folder"
+  journalctl --sync 2>/dev/null || true
+  journalctl -u designtotap-backup --since "@$since" --no-pager -o cat | grep -q 'image copy done' && pass "journal: image copy done" || fail "no 'image copy done' in the journal"
+  set_env MEDIA_STORAGE local
+  set_env BACKUP_RCLONE_REMOTE ""
+  set_env BACKUP_MEDIA_RCLONE_REMOTE ""
+  rm -rf "$check"
+  done_step
+  ;;
+media-tool)
+  # designtotap-media-to-r2 runs the copy tool of the current release as designtotap (run_app, env file
+  # on fd 3). Without R2 values it stops with exit 2 and names the variables, never a value.
+  out=$(/usr/local/sbin/designtotap-media-to-r2 --dry-run 2>&1) && rc=0 || rc=$?
+  [[ $rc == 2 ]] && pass "designtotap-media-to-r2 --dry-run without R2 values exits 2" || fail "designtotap-media-to-r2 --dry-run exited $rc"
+  grep -q 'Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET first' <<<"$out" &&
+    pass "designtotap-media-to-r2 names the missing R2 variables" || fail "designtotap-media-to-r2 printed no R2 hint"
+  out=$(/usr/local/sbin/designtotap-media-to-r2 --unknown-option 2>&1) && rc=0 || rc=$?
+  [[ $rc == 2 ]] && grep -q '^usage: media-to-r2' <<<"$out" && pass "designtotap-media-to-r2 refuses an unknown option" || fail "unknown option: exit $rc"
   done_step
   ;;
 

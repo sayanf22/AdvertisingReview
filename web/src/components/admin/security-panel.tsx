@@ -1,12 +1,13 @@
 "use client";
 
-import { Fingerprint, LoaderCircle, LogOut, ShieldCheck, Trash2 } from "lucide-react";
+import { Fingerprint, KeyRound, LoaderCircle, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { formatDate } from "@/lib/admin-store";
 import { api, errorText } from "@/lib/api";
+import { changePassword } from "@/lib/auth";
 import { OWNER_BASE } from "@/lib/brand";
 import { addPasskey, deletePasskey, listPasskeys } from "@/lib/passkey";
 import { ownerMe, useLoad } from "@/lib/owner-api";
@@ -14,8 +15,9 @@ import { PageHead } from "./admin-shell";
 import { isStepUpCancelled, useStepUp } from "./step-up";
 
 /**
- * Owner sign-in security (D23, plan section 6): passkeys for the console (adding one needs a fresh
- * authenticator code) and "Sign out everywhere", which ends every owner session including this one.
+ * Console sign-in security (D23, plan section 6, console accounts D8): change the password (needs the
+ * current one; other devices are signed out), passkeys for the console (adding one asks for the password
+ * first) and "Sign out everywhere", which ends every session of this account including this one.
  */
 export function SecurityPanel() {
   const id = useId();
@@ -26,6 +28,10 @@ export function SecurityPanel() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [pwMessage, setPwMessage] = useState("");
 
   const run = async (key: string, action: () => Promise<unknown>) => {
     setBusy(key);
@@ -51,6 +57,30 @@ export function SecurityPanel() {
     }
   };
 
+  const savePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwMessage("");
+    if (!current || !next) {
+      setPwMessage("Enter your current password and a new one.");
+      return;
+    }
+    if (next !== repeat) {
+      setPwMessage("The new passwords don't match.");
+      return;
+    }
+    setBusy("password");
+    const r = await changePassword(current, next);
+    setBusy(null);
+    if ("error" in r) {
+      setPwMessage(r.error);
+      return;
+    }
+    setCurrent("");
+    setNext("");
+    setRepeat("");
+    setPwMessage("Password changed. Other devices are signed out.");
+  };
+
   const remove = async (keyId: string) => {
     if (await run(keyId, () => deletePasskey(keyId))) reload();
   };
@@ -64,7 +94,7 @@ export function SecurityPanel() {
 
   return (
     <>
-      <PageHead title="Security" line="Passkeys and sessions for the owner console." />
+      <PageHead title="Security" line="Password, passkeys and sessions." />
 
       {message && (
         <p className="mb-4 rounded-2xl bg-paper px-4 py-3 text-sm font-semibold" role="status">
@@ -73,6 +103,37 @@ export function SecurityPanel() {
       )}
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <section className="rounded-3xl bg-paper p-5 md:p-7 lg:col-span-2">
+          <div className="flex items-center gap-3">
+            <span className="grid size-11 place-items-center rounded-full bg-ink text-paper">
+              <KeyRound className="size-5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold">Password</h2>
+              <p className="text-sm text-slate">15 to 128 characters. Changing it signs out your other devices.</p>
+            </div>
+          </div>
+          <form onSubmit={savePassword} className="mt-5 grid gap-3 md:grid-cols-3 md:items-end">
+            <Field label="Current password" htmlFor={`${id}-current`}>
+              <Input id={`${id}-current`} type="password" autoComplete="current-password" maxLength={128} value={current} onChange={(e) => setCurrent(e.target.value)} />
+            </Field>
+            <Field label="New password" htmlFor={`${id}-new`}>
+              <Input id={`${id}-new`} type="password" autoComplete="new-password" maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} />
+            </Field>
+            <Field label="Repeat new password" htmlFor={`${id}-repeat`}>
+              <Input id={`${id}-repeat`} type="password" autoComplete="new-password" maxLength={128} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+            </Field>
+            <Button type="submit" className="md:col-start-3" disabled={busy === "password"}>
+              {busy === "password" ? <LoaderCircle className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Change password
+            </Button>
+          </form>
+          {pwMessage && (
+            <p className="mt-3 text-sm font-semibold" role="status">
+              {pwMessage}
+            </p>
+          )}
+        </section>
+
         <section className="rounded-3xl bg-paper p-5 md:p-7">
           <div className="flex items-center gap-3">
             <span className="grid size-11 place-items-center rounded-full bg-ink text-paper">
@@ -80,7 +141,7 @@ export function SecurityPanel() {
             </span>
             <div>
               <h2 className="text-base font-bold">Passkeys</h2>
-              <p className="text-sm text-slate">Sign in with your phone&apos;s or laptop&apos;s screen lock instead of password and code.</p>
+              <p className="text-sm text-slate">Sign in with your phone&apos;s or laptop&apos;s screen lock instead of your password.</p>
             </div>
           </div>
 
@@ -118,7 +179,7 @@ export function SecurityPanel() {
               {busy === "add" ? <LoaderCircle className="size-4 animate-spin" /> : <Fingerprint className="size-4" />} Add passkey
             </Button>
           </form>
-          <p className="mt-3 text-xs text-slate">Adding a passkey asks for the code from your authenticator app first.</p>
+          <p className="mt-3 text-xs text-slate">Adding a passkey asks for your password first.</p>
         </section>
 
         <section className="flex flex-col rounded-3xl bg-paper p-5 md:p-7">
@@ -126,7 +187,7 @@ export function SecurityPanel() {
             <ShieldCheck className="size-5" />
           </span>
           <h2 className="mt-5 text-base font-bold">Sessions</h2>
-          <p className="mt-1 text-sm text-slate">You stay signed in on this device for 7 days. Approvals, exports and print files still ask for your code.</p>
+          <p className="mt-1 text-sm text-slate">You stay signed in on this device for 7 days. Approvals and exports still ask for your password.</p>
           {me && (
             <dl className="mt-4 space-y-1 text-sm">
               <div className="flex justify-between gap-3">
@@ -134,7 +195,7 @@ export function SecurityPanel() {
                 <dd className="font-semibold">{new Date(me.session.expiresAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-slate">Authenticator code</dt>
+                <dt className="text-slate">Password check</dt>
                 <dd className="font-semibold">{me.stepUp.fresh ? "Confirmed recently" : "Asked for sensitive actions"}</dd>
               </div>
             </dl>

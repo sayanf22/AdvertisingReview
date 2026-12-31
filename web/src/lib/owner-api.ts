@@ -9,7 +9,7 @@ import type { AccountStatus, CodeStatus, LinkKind, ProfileKind } from "./types";
 
 /**
  * Owner console calls (/api/owner/*). Every endpoint checks the owner session on the
- * server, answers 404 to anyone else, and asks for a fresh authenticator code (403 step_up_required)
+ * server, answers 404 to anyone else, and asks for a fresh password check (403 step_up_required)
  * before sensitive actions; wrap those in `withStepUp` from components/admin/step-up.tsx.
  * Approval codes are never in any answer. Cards have no card code (FEAT-0).
  */

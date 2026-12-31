@@ -2,15 +2,15 @@
 
 import { LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CodeInput } from "@/components/ui/code-input";
+import { Field, Input } from "@/components/ui/field";
 import { api, ApiError, errorText } from "@/lib/api";
 
 /**
- * Owner step-up (D21). Sensitive console actions (approve, resend code, print file, export,
- * replace card, add passkey) answer 403 {code: "step_up_required"} without a fresh authenticator code.
- * `withStepUp(fn)` runs the action; on that answer it asks for the code, posts it to
+ * Console step-up (D21, console accounts D3). Sensitive console actions (approve, resend code, export,
+ * replace card, add passkey, role changes) answer 403 {code: "step_up_required"} without a fresh
+ * password check. `withStepUp(fn)` runs the action; on that answer it asks for the password, posts it to
  * /api/owner/step-up (valid 10 minutes for this session) and runs the action once more.
  * Cancelling throws StepUpCancelled, which callers ignore.
  */
@@ -64,22 +64,21 @@ export function StepUpProvider({ children }: { children: React.ReactNode }) {
 }
 
 function StepUpDialog({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const [code, setCode] = useState("");
+  const id = useId();
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [shake, setShake] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < 6 || busy) return;
+    if (!password || busy) return;
     setBusy(true);
     setError("");
     try {
-      await api("/api/owner/step-up", { method: "POST", body: { code } });
+      await api("/api/owner/step-up", { method: "POST", body: { password } });
       onDone();
     } catch (err) {
-      setCode("");
-      setShake((s) => s + 1);
+      setPassword("");
       setError(errorText(err));
     } finally {
       setBusy(false);
@@ -117,10 +116,18 @@ function StepUpDialog({ onDone, onCancel }: { onDone: () => void; onCancel: () =
         <h2 id="step-up-title" className="mt-5 text-2xl font-extrabold tracking-tight">
           Confirm it&apos;s you
         </h2>
-        <p className="mt-2 text-sm text-graphite">Enter the 6-digit code from your authenticator app. It covers sensitive actions for the next 10 minutes.</p>
-        <div className="mt-6">
-          <CodeInput value={code} onChange={(v) => (setCode(v), setError(""))} error={!!error} shakeKey={shake} label="Authenticator code" autoFocus />
-        </div>
+        <p className="mt-2 text-sm text-graphite">Enter your password. It covers sensitive actions for the next 10 minutes.</p>
+        <Field label="Password" htmlFor={`${id}-pw`} className="mt-6">
+          <Input
+            id={`${id}-pw`}
+            type="password"
+            autoComplete="current-password"
+            maxLength={128}
+            value={password}
+            onChange={(e) => (setPassword(e.target.value), setError(""))}
+            autoFocus
+          />
+        </Field>
         <p className="mt-3 min-h-5 text-sm font-semibold" role="alert">
           {error}
         </p>
@@ -128,7 +135,7 @@ function StepUpDialog({ onDone, onCancel }: { onDone: () => void; onCancel: () =
           <Button type="button" variant="secondary" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy || code.length < 6}>
+          <Button type="submit" disabled={busy || !password}>
             {busy ? <LoaderCircle className="size-4 animate-spin" /> : "Confirm"}
           </Button>
         </div>

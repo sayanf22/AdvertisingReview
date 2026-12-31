@@ -31,7 +31,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: 
  * Sign-ups from cards and account control (GET /api/owner/users). There is no "create user": every
  * account starts from a sign-up request sent from a card in stock. Cards have no card code, so the
  * owner's check of the name, phone number and email (for example by calling the number) is the gate.
- * Approve, resend and cancel approval need a fresh authenticator code (step-up); the approval code
+ * Approve, resend and cancel approval need a fresh password check (step-up); the approval code
  * goes only into the email, never to this screen. Every action is written to the audit log on the server.
  */
 /** `initial` opens a tab with a search already typed (a link with ?tab=&q=). Details opens one shop. */

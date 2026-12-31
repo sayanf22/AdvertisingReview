@@ -5,7 +5,7 @@ import { json, notFound, tooMany } from "@/server/http/response";
  * POST /api/owner/batches/{id}/print-file (owner session, same origin): the print file (ZIP: a PDF
  * with every card's front + a CSV of ids and links). Cards have no card code (FEAT-0), so the file holds
  * nothing secret: it is built now, never stored, and can be downloaded again (30 per hour per owner).
- * No authenticator code: making the batch already asked for one. While generating: 409.
+ * No password check: making the batch already asked for one. While generating: 409.
  */
 export const POST = ownerRoute<{ params: Promise<{ id: string }> }>({}, async (req, ctx, owner) => {
   const batchId = await uuidParam(ctx.params);

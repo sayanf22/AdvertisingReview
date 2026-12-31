@@ -23,7 +23,7 @@ function asApiError(error: ClientError): ApiError {
   return new ApiError(error?.status ?? 400, { code: error?.code, error: error?.message || "That didn't work. Please try again." });
 }
 
-/** Sign in to the console with a passkey (instead of password + authenticator code). */
+/** Sign in to the console with a passkey (instead of email + password). */
 export async function signInWithPasskey(): Promise<{ ok: true } | { error: string }> {
   const res = await auth().signIn.passkey();
   if (res.error) {
@@ -37,7 +37,7 @@ export type PasskeyRow = { id: string; name?: string | null; createdAt: string; 
 
 export const listPasskeys = () => api<PasskeyRow[]>("/api/auth/passkey/list-user-passkeys");
 
-/** Adds a passkey for the signed-in owner. Throws ApiError (403 step_up_required without a fresh code). */
+/** Adds a passkey for the signed-in console account. Throws ApiError (403 step_up_required without a fresh password check). */
 export async function addPasskey(name: string) {
   const res = await auth().passkey.addPasskey({ name });
   if (res?.error) throw asApiError(res.error as ClientError);

@@ -4,7 +4,7 @@ import { isSameOrigin } from "@/server/http/origin";
 import { json } from "@/server/http/response";
 
 /**
- * Better Auth endpoints under /api/auth/* (plan section 12): owner sign-in + two-factor + passkey,
+ * Better Auth endpoints under /api/auth/* (plan section 12): console sign-in (email + password, or a passkey),
  * the cardAuth user endpoints, password reset/change, sessions. Every POST must come from our own
  * origin (CSRF, threat 11), and bodies are capped before Better Auth reads them.
  */

@@ -70,7 +70,7 @@ export function ForgotForm({ owner = false }: { owner?: boolean }) {
       <h1 className="mt-6 text-3xl leading-tight font-extrabold tracking-[-0.03em]">Forgot password</h1>
       <p className="mt-2 text-[0.9375rem] text-slate">
         {owner
-          ? "Enter your owner email. We'll send a link to choose a new password. Signing in still needs your authenticator code, a backup code or a passkey."
+          ? "Enter your console email. We'll send a link to choose a new password."
           : <>Enter your login email. We&apos;ll send a link to choose a new password.</>}
       </p>
       <Field label="Email" htmlFor={`${id}-e`} className="mt-8">
@@ -92,7 +92,7 @@ export function ForgotForm({ owner = false }: { owner?: boolean }) {
 
 /**
  * Opened from the reset email. The token is read once and removed from the address bar. Resetting
- * never signs in: the owner then signs in with the new password and the second factor.
+ * never signs in: the console account then signs in with its email and the new password.
  */
 export function ResetForm({ owner = false }: { owner?: boolean }) {
   const to = paths(owner);
@@ -138,7 +138,7 @@ export function ResetForm({ owner = false }: { owner?: boolean }) {
           {!done
             ? "This reset link has expired or was already used. Ask for a new one."
             : owner
-              ? "Every device is signed out. Sign in with your new password, then your authenticator code, a backup code or a passkey."
+              ? "Every device is signed out. Sign in with your email and new password."
               : "You're signed out on every other device. Sign in with your new password."}
         </p>
         <ButtonLink href={done ? to.signIn : to.forgot} size="lg" className="mt-8 w-full">

@@ -34,7 +34,7 @@ export function GenerateBatchButton({ onCreate }: { onCreate: (name: string, cou
 /**
  * POST /api/owner/batches starts a background job that creates the card ids; this dialog polls the
  * batch until it is ready, then offers the print file (card fronts, built on request, nothing secret).
- * Generating asks for the authenticator code once (step-up); the download needs no code.
+ * Generating asks for the password once (step-up); the download needs no password.
  */
 function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, count: number) => Promise<Created> }) {
   const id = useId();
@@ -185,7 +185,7 @@ function Dialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: s
               </div>
             </Field>
             <p className="rounded-2xl bg-mist px-4 py-3 text-sm text-graphite">
-              You&apos;ll be asked for the code from your authenticator app once. Then download the print file and send it to your printer.
+              You&apos;ll be asked for your password once. Then download the print file and send it to your printer.
             </p>
             {error && (
               <p className="text-sm font-semibold" role="alert">

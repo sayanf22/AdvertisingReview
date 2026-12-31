@@ -7,7 +7,7 @@ import { json } from "@/server/http/response";
 /**
  * GET  /api/owner/batches            every batch with counts per card status and 3 preview ids
  * POST /api/owner/batches {name, count}  creates the batch and queues `batch.generate` → 202
- * Owner only (404 otherwise); POST is origin-checked, audited and needs a fresh authenticator code
+ * Owner only (404 otherwise); POST is origin-checked, audited and needs a fresh password check
  * (step-up). The print file afterwards needs no code: it holds nothing secret (FEAT-0).
  */
 

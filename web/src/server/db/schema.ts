@@ -666,7 +666,7 @@ export const retiredSlugs = pgTable("retired_slugs", {
   retiredAt: tz("retired_at").notNull().defaultNow(),
 });
 
-/** Owner step-up: a fresh authenticator code for this session (valid 10 minutes, D21). */
+/** Console step-up: a fresh password check for this session (valid 10 minutes, D21). */
 export const ownerStepUps = pgTable("owner_step_ups", {
   sessionId: uuid("session_id")
     .primaryKey()

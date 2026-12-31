@@ -52,7 +52,7 @@ export function BatchDetail({ id }: { id: string }) {
     );
   }
 
-  /** Runs an action (behind the authenticator prompt when the server asks for it) and shows its error. */
+  /** Runs an action (behind the password prompt when the server asks for it) and shows its error. */
   const run = async (key: "print" | "stock" | "export", action: () => Promise<void>) => {
     setBusy(key);
     setMessage("");

@@ -99,49 +99,23 @@ export async function currentRole(): Promise<"user" | "owner" | "staff" | null> 
   }
 }
 
-/* ---------- Owner console sign-in (password + authenticator code or passkey) ---------- */
+/* ---------- Owner console sign-in (email + password, or a passkey) ---------- */
 
 export type OwnerSignIn = { ok: true } | { error: string; turnstile?: true; retryAfter?: number };
 
-/** Password step (POST /api/auth/sign-in/email with the robot check). Always ends in a second factor. */
+/** POST /api/auth/sign-in/email with the robot check. A 200 means the console session is set. */
 export async function ownerSignIn(email: string, password: string, turnstileToken: string): Promise<OwnerSignIn> {
   try {
-    const r = await api<{ twoFactorRedirect?: boolean }>("/api/auth/sign-in/email", {
+    await api("/api/auth/sign-in/email", {
       method: "POST",
       body: { email, password },
       headers: { "x-turnstile-token": turnstileToken },
     });
-    if (!r?.twoFactorRedirect) return { error: GENERIC };
     return { ok: true };
   } catch (error) {
     if (!(error instanceof ApiError)) return { error: errorText(error) };
     if (error.code === "turnstile_required") return { error: error.message, turnstile: true };
     if (error.status === 429) return { error: error.message, retryAfter: error.retryAfter };
     return { error: error.status === 401 ? GENERIC : error.message };
-  }
-}
-
-/** Second step without the phone: one of the backup codes (xxxxx-xxxxx), each works once. */
-export async function ownerVerifyBackupCode(code: string): Promise<{ ok: true } | { error: string; locked?: boolean; restart?: boolean }> {
-  try {
-    await api("/api/auth/two-factor/verify-backup-code", { method: "POST", body: { code } });
-    return { ok: true };
-  } catch (error) {
-    if (!(error instanceof ApiError)) return { error: errorText(error) };
-    if (error.status === 429) return { error: error.message, locked: true };
-    if (error.code === "INVALID_TWO_FACTOR_COOKIE") return { error: "Please sign in again.", restart: true };
-    return { error: "That backup code isn't right, or it was already used." };
-  }
-}
-/** Second step: the code from the authenticator app. */
-export async function ownerVerifyTotp(code: string): Promise<{ ok: true } | { error: string; locked?: boolean; restart?: boolean }> {
-  try {
-    await api("/api/auth/two-factor/verify-totp", { method: "POST", body: { code } });
-    return { ok: true };
-  } catch (error) {
-    if (!(error instanceof ApiError)) return { error: errorText(error) };
-    if (error.status === 429) return { error: error.message, locked: true };
-    if (error.code === "INVALID_TWO_FACTOR_COOKIE") return { error: "Please sign in again.", restart: true };
-    return { error: "Wrong code." };
   }
 }

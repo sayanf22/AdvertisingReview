@@ -299,7 +299,7 @@ function AccountActions({ detail, reload }: { detail: Detail; reload: () => void
 
 /**
  * The shop asked for its account and data to be deleted (Account page of its dashboard). Erasing needs
- * the typed word ERASE and a fresh authenticator code; the server checks both and the open request.
+ * the typed word ERASE and a fresh password check; the server checks both and the open request.
  */
 function DeletionBanner({ account: a, reload }: { account: Detail["account"]; reload: () => void }) {
   const id = useId();

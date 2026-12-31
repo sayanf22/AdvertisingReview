@@ -25,7 +25,7 @@ export default async function OwnerLoginPage() {
               <ShieldCheck className="size-3.5" /> Owner only
             </p>
             <h1 className="mt-5 text-4xl leading-[1.05] font-extrabold tracking-[-0.03em]">Owner console</h1>
-            <p className="mt-2 text-[0.9375rem] text-slate">Password, then authenticator code.</p>
+            <p className="mt-2 text-[0.9375rem] text-slate">Email and password.</p>
             <AdminLoginForm />
             <div className="mt-6">
               <WatchButton steps={loginGuide} title="How to sign in" label="How to sign in" variant="ghost" />

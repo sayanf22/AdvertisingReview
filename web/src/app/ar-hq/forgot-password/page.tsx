@@ -4,7 +4,7 @@ import { ForgotForm } from "@/components/flow/password-reset";
 
 export const metadata: Metadata = { title: "Forgot password", robots: { index: false, follow: false } };
 
-/** Owner console: email a reset link (same endpoint and limits as customers; two-factor stays on). */
+/** Owner console: email a reset link (same endpoint and limits as customers). */
 export default function OwnerForgotPasswordPage() {
   return (
     <FlowShell>

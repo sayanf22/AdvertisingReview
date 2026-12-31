@@ -4,11 +4,12 @@ import { createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth
 import { deleteSessionCookie } from "better-auth/cookies";
 import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins/two-factor";
 import { and, eq, gt, sql } from "drizzle-orm";
+import { OWNER_BASE } from "@/lib/brand";
 import { audit } from "../audit";
 import { config } from "../config";
 import { hmac } from "../crypto";
 import { withSystem } from "../db/context";
-import { auditLog } from "../db/schema";
+import { auditLog, verifications } from "../db/schema";
 import { sendEmailLater } from "../email/queue";
 import { clientIp } from "../http/ip";
 import { LIMITS } from "../limits";
@@ -436,17 +437,52 @@ async function ownerLoggedIn(session: { userId: string; userAgent?: string | nul
     return rows.length > 0;
   });
   if (!seen && account) {
-    const ipHint = ip === "direct" ? "unknown" : `${ip.split(/[.:]/).slice(0, 2).join(ip.includes(":") ? ":" : ".")}…`;
-    sendEmailLater("owner_new_device", account.email, { time: new Date().toUTCString(), device, ipHint });
+    sendEmailLater("owner_new_device", account.email, { time: new Date().toUTCString(), device, ipHint: ipHint(ip) });
   }
 }
 
-/** Reset link for an eligible account only; queued without waiting (no timing difference). */
+/** The first two parts of the address ("203.0…", "2001:db8…"): enough to recognise the network, never the full IP. */
+function ipHint(ip: string) {
+  return ip === "direct" ? "unknown" : `${ip.split(/[.:]/).slice(0, 2).join(ip.includes(":") ? ":" : ".")}…`;
+}
+
+/**
+ * Reset link for an eligible account only; queued without waiting (no timing difference). The owner's
+ * link opens the reset page of the owner console, which leads back to the console sign-in.
+ */
 export function sendResetLink(data: { user: { id: string }; token: string }) {
   void (async () => {
     const account = await findAccountById(data.user.id);
     if (!canResetPassword(account)) return;
-    const url = `${config().APP_URL}/reset-password?token=${encodeURIComponent(data.token)}`;
+    const page = account.role === "owner" ? `${OWNER_BASE}/reset-password` : "/reset-password";
+    const url = `${config().APP_URL}${page}?token=${encodeURIComponent(data.token)}`;
     sendEmailLater("reset_link", account.email, { url });
   })().catch((error) => log.error("reset link not queued", { error }));
+}
+
+/**
+ * After a reset (Better Auth has already spent the link and deleted every session of the account).
+ * Users get "password changed". For the owner: other reset links and sign-ins still waiting for their
+ * second factor are deleted too, the reset is audited, and the alert email names the time, device and
+ * network (first two parts of the address only). Two-factor stays on.
+ */
+export async function passwordWasReset(user: { id: string; email: string }, request?: Request) {
+  const account = await findAccountById(user.id);
+  if (!account || account.role !== "owner") {
+    sendEmailLater("password_changed", user.email, {});
+    return;
+  }
+  const headers = request?.headers ?? new Headers();
+  const ip = clientIp(headers);
+  const device = deviceLabel(headers.get("user-agent"));
+  sendEmailLater("owner_password_changed", account.email, { time: new Date().toUTCString(), device, ipHint: ipHint(ip) });
+  try {
+    await withSystem(async (tx) => {
+      await tx.delete(verifications).where(eq(verifications.value, account.id));
+      await audit(tx, { actorId: account.id, action: "owner.password_reset", target: `user:${account.id}`, ip, meta: { device } });
+    });
+  } catch (error) {
+    // The new password is already saved; the alert email is queued either way.
+    log.error("owner password reset follow-up failed", { error });
+  }
 }

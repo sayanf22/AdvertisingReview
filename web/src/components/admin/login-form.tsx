@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Eye, EyeOff, Fingerprint, LoaderCircle, Lock, ShieldCheck } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -150,6 +151,11 @@ export function AdminLoginForm() {
               </button>
             </div>
           </Field>
+          <p className="-mt-2 text-right">
+            <Link href={`${OWNER_BASE}/forgot-password`} className="text-sm font-semibold text-graphite underline-offset-4 hover:text-ink hover:underline">
+              Forgot password?
+            </Link>
+          </p>
           <Turnstile action="owner_sign_in" onToken={setToken} resetKey={resetKey} />
           {error && <p className="text-sm font-semibold" role="alert">{error}</p>}
           <Button type="submit" size="lg" className="w-full" disabled={loading || !token}>

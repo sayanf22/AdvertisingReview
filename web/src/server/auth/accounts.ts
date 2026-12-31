@@ -46,7 +46,13 @@ export async function findAccountById(userId: string): Promise<AccountRow | null
   return rows[0] ?? null;
 }
 
-/** Password reset only works for activated user accounts (plan section 4 step 5, threat 6a). Owners use recovery codes. */
+/**
+ * Who gets a reset link: activated user accounts (plan section 4 step 5, threat 6a) and the owner with
+ * two-factor on. A reset changes only the password: the owner still signs in with the authenticator
+ * code, a backup code or a passkey afterwards. Staff accounts get no link.
+ */
 export function canResetPassword(a: AccountRow | null): a is AccountRow {
-  return !!a && a.role === "user" && a.status === "approved" && a.emailVerified && a.activatedAt !== null;
+  if (!a || a.status !== "approved" || !a.emailVerified) return false;
+  if (a.role === "user") return a.activatedAt !== null;
+  return a.role === "owner" && a.twoFactorEnabled;
 }

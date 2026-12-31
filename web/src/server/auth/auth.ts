@@ -7,13 +7,12 @@ import { brand } from "@/lib/brand";
 import { config } from "../config";
 import { getDb } from "../db";
 import * as schema from "../db/schema";
-import { sendEmailLater } from "../email/queue";
 import { NO_IP_HEADER, REAL_IP_HEADER } from "../http/ip";
 import { LIMITS } from "../limits";
 import { log } from "../log";
 import { hashPassword, verifyPassword } from "./argon2";
 import { cardAuth } from "./card-auth-plugin";
-import { afterHook, beforeHook, sendResetLink, sessionCreateAfter, sessionCreateBefore } from "./hooks";
+import { afterHook, beforeHook, passwordWasReset, sendResetLink, sessionCreateAfter, sessionCreateBefore } from "./hooks";
 
 /**
  * Better Auth configuration (plan.md B3, D6, D7, D9, D10, D12, D23).
@@ -91,8 +90,9 @@ function createAuth() {
       revokeSessionsOnPasswordReset: true,
       // Only activated user accounts get a link; the check and the queueing run after the response
       // is decided, so the timing is the same for every email.
+      // Users and the owner (with two-factor on) get a link; the owner's opens the console's reset page.
       sendResetPassword: async ({ user, token }) => sendResetLink({ user, token }),
-      onPasswordReset: async ({ user }) => sendEmailLater("password_changed", user.email, {}),
+      onPasswordReset: async ({ user }, request) => passwordWasReset(user, request),
     },
 
     session: {

@@ -65,7 +65,7 @@ export function proxy(req: NextRequest) {
     res.headers.set("Cache-Control", "no-store");
   }
   // Reset links carry a secret token in the URL: never send it on to another site.
-  if (pathname === "/reset-password") res.headers.set("Referrer-Policy", "no-referrer");
+  if (pathname === "/reset-password" || pathname === `${OWNER_BASE}/reset-password`) res.headers.set("Referrer-Policy", "no-referrer");
   return res;
 }
 

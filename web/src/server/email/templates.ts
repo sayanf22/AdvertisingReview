@@ -13,6 +13,8 @@ export type EmailData = {
   /** Forgot password: the 1-hour single-use link. */
   reset_link: { url: string };
   password_changed: Record<string, never>;
+  /** The owner's password was reset from an emailed link: when, which device, which network (never the full IP). */
+  owner_password_changed: { time: string; device: string; ipHint: string };
   /** Card sign-up with an email that already has an account (plan section 4, step 3). */
   email_in_use: Record<string, never>;
   welcome: { name?: string };
@@ -43,6 +45,7 @@ export const EMAIL_KINDS = [
   "approval_code",
   "reset_link",
   "password_changed",
+  "owner_password_changed",
   "email_in_use",
   "welcome",
   "account_locked",
@@ -111,6 +114,16 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
         "The password for your account was just changed, and every other device was signed out.",
         "If this wasn't you, reset your password now from the sign-in page and contact the shop.",
       ]);
+    case "owner_password_changed": {
+      const { time, device, ipHint } = d as EmailData["owner_password_changed"];
+      return compose(`Your ${brand.name} owner password was changed`, [
+        hello(),
+        "The password of your owner account was just reset from an emailed link, and every device was signed out.",
+        `Time: ${time}\nDevice: ${device}\nNetwork: ${ipHint}`,
+        "Signing in still needs your authenticator code, a backup code or a passkey.",
+        "If this wasn't you, someone can read your email: secure your email account, then reset the password again from the owner console sign-in page.",
+      ]);
+    }
     case "email_in_use":
       return compose(`Someone used your email on ${brand.name}`, [
         hello(),

@@ -35,6 +35,23 @@ describe("email jobs", () => {
     expect(mail.html).not.toContain("<b>Rakesh</b>");
     expect(mail.html).toContain("&lt;b&gt;Rakesh&lt;/b&gt;");
   });
+
+  it("console invite and code emails carry the link or code and escape them in HTML", async () => {
+    const { renderEmail } = await import("@/server/email/templates");
+    const invite = renderEmail("console_invite", { url: "https://x.test/ar-hq/accept-invite?token=a<b>&c", role: "admin", hours: 24 });
+    expect(invite.text).toContain("added as an admin");
+    expect(invite.text).toContain("https://x.test/ar-hq/accept-invite?token=a<b>&c");
+    expect(invite.text).toContain("expires in 24 hours");
+    expect(invite.html).not.toContain("a<b>");
+    expect(invite.html).toContain("token=a&lt;b&gt;&amp;c");
+    expect(renderEmail("console_invite", { url: "https://x.test", role: "superadmin", hours: 24 }).text).toContain("added as a superadmin");
+
+    const otp = renderEmail("console_otp", { code: "482913", minutes: 10, action: "promote" });
+    expect(otp.text).toContain("make an admin a superadmin in the owner console, enter this code: 482913");
+    expect(otp.text).toContain("works for 10 minutes");
+    expect(otp.html).toContain("482913</strong>");
+    expect(renderEmail("console_otp", { code: "000001", minutes: 10, action: "invite" }).text).toContain("add a new superadmin");
+  });
 });
 
 describe("session policy", () => {

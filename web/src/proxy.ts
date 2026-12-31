@@ -9,7 +9,7 @@ import { OWNER_BASE, SESSION_COOKIES } from "@/lib/brand";
  *    the Turnstile script. Every page is rendered per request because the root layout reads headers().
  * 2. Fast redirects on the presence of the session cookie only. This is NOT the security check: the
  *    dashboard layout, the console layout and every route handler verify the session on the server.
- * 3. noindex/no-store on private pages; no referrer from the reset page (its URL holds a token).
+ * 3. noindex/no-store on private pages; no referrer from the reset and invite pages (their URLs hold a token).
  */
 
 const AUTH_PAGES = new Set(["/login", "/forgot-password", "/reset-password"]);
@@ -64,8 +64,10 @@ export function proxy(req: NextRequest) {
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
     res.headers.set("Cache-Control", "no-store");
   }
-  // Reset links carry a secret token in the URL: never send it on to another site.
-  if (pathname === "/reset-password" || pathname === `${OWNER_BASE}/reset-password`) res.headers.set("Referrer-Policy", "no-referrer");
+  // Reset and invite links carry a secret token in the URL: never send it on to another site.
+  if (pathname === "/reset-password" || pathname === `${OWNER_BASE}/reset-password` || pathname === `${OWNER_BASE}/accept-invite`) {
+    res.headers.set("Referrer-Policy", "no-referrer");
+  }
   return res;
 }
 

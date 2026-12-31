@@ -99,6 +99,30 @@ export const LIMITS = {
   },
 
   /**
+   * Console accounts (console accounts D5-D7): invites for admins and superadmins, and the email code a
+   * superadmin enters to add or promote a superadmin. The seat caps (2 admins, 2 superadmins) live in
+   * the database (console_settings), not here.
+   */
+  console: {
+    /** The set-password link in a console invite. */
+    inviteLinkSeconds: DAY,
+    /** A new invite link at most once a minute and 5 times a day per invited account. */
+    inviteResendEverySeconds: MINUTE,
+    inviteResendPerDay: { points: 5, duration: DAY },
+    /** POST /api/console/invite/check and /accept together, per network. */
+    invitePerIp: { points: 20, duration: HOUR },
+    /** Rejected new passwords per invite link before the link dies. */
+    inviteTriesPerToken: { points: 5, duration: DAY },
+    /** The superadmin email code: lifetime and wrong tries before it dies. */
+    otpSeconds: 10 * MINUTE,
+    otpTries: 5,
+    /** A new code at most once a minute and 5 times an hour per superadmin. */
+    otpResendEverySeconds: MINUTE,
+    otpSendPerHour: { points: 5, duration: HOUR },
+    /** POST /api/owner/superadmins/confirm per network. */
+    otpConfirmPerIp: { points: 10, duration: 15 * MINUTE },
+  },
+  /**
    * Session lifetimes (plan section 6 table): people stay signed in on their device.
    * Sensitive console actions still need a fresh password check (ownerLogin.stepUpSeconds).
    */

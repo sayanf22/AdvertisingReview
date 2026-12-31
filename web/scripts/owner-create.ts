@@ -9,6 +9,7 @@ import { passwordRejection } from "../src/server/auth/password-policy";
 import { config } from "../src/server/config";
 import { closeDb } from "../src/server/db";
 import { withSystem } from "../src/server/db/context";
+import { consoleCapError } from "../src/server/db/errors";
 import { accounts, users } from "../src/server/db/schema";
 
 /**
@@ -22,7 +23,7 @@ import { accounts, users } from "../src/server/db/schema";
  * the console with this email and password. Nothing secret is printed.
  *
  * `--non-interactive` reads the password from OWNER_PASSWORD (tests and the container check only).
- * Refuses when the email already exists.
+ * Refuses when the email already exists, and when there are already 2 superadmins (the database cap).
  */
 
 function ask(question: string, hidden: boolean): Promise<string> {
@@ -103,7 +104,14 @@ async function main() {
 main()
   .then(() => closeDb())
   .catch(async (error: unknown) => {
-    process.stderr.write(`owner:create failed: ${error instanceof Error ? error.message : String(error)}\n`);
+    // The seat cap (trigger console_seat_guard, drizzle/0013) refused the insert; the transaction rolled back.
+    const message =
+      consoleCapError(error) === "superadmin_limit"
+        ? "There are already 2 superadmins. Nothing was changed."
+        : error instanceof Error
+          ? error.message
+          : String(error);
+    process.stderr.write(`owner:create failed: ${message}\n`);
     await closeDb().catch(() => {});
     process.exit(1);
   });

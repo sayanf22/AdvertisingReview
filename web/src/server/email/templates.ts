@@ -38,6 +38,10 @@ export type EmailData = {
   owner_deletion_request: Record<string, never>;
   /** Sent to the old address after the owner erased the account. No personal data in it. */
   account_erased: Record<string, never>;
+  /** A superadmin added a console account: the single-use set-password link (LIMITS.console.inviteLinkSeconds). */
+  console_invite: { url: string; role: "admin" | "superadmin"; hours: number };
+  /** The email code a superadmin enters to add or promote a superadmin; sent to that superadmin's own address. */
+  console_otp: { code: string; minutes: number; action: "invite" | "promote" };
 };
 
 export type EmailKind = keyof EmailData;
@@ -58,6 +62,8 @@ export const EMAIL_KINDS = [
   "vehicle_alert",
   "owner_deletion_request",
   "account_erased",
+  "console_invite",
+  "console_otp",
 ] as const satisfies readonly EmailKind[];
 
 export type RenderedEmail = { subject: string; text: string; html: string };
@@ -216,6 +222,27 @@ export function renderEmail<K extends EmailKind>(kind: K, data: EmailData[K]): R
         "As you asked, your account and its data were deleted. Your cards no longer open a page.",
         "Encrypted backups are deleted as they expire, within 90 days. If you didn't ask for this, contact the shop.",
       ]);
+    case "console_invite": {
+      const { url, role, hours } = d as EmailData["console_invite"];
+      const label = role === "superadmin" ? "a superadmin" : "an admin";
+      return compose(`You were added to the ${brand.name} owner console`, [
+        hello(),
+        `You were added as ${label} of the ${brand.name} owner console. Open this link to set your password:`,
+        url,
+        `The link works once and expires in ${hours} hours. Then sign in with this email and your password.`,
+        "If you didn't expect this, ignore this email; nothing happens until a password is set.",
+      ]);
+    }
+    case "console_otp": {
+      const { code, minutes, action } = d as EmailData["console_otp"];
+      const what = action === "promote" ? "make an admin a superadmin" : "add a new superadmin";
+      return compose(`Your ${brand.name} console code`, [
+        hello(),
+        `To ${what} in the owner console, enter this code: {{${code}}}`,
+        `The code works for ${minutes} minutes, once, on the device that asked for it.`,
+        "If this wasn't you, someone is signed in to your account: change your password and sign out everywhere on the Security page.",
+      ]);
+    }
     default:
       throw new Error(`unknown email kind ${String(kind)}`);
   }

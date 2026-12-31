@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Home, LoaderCircle, LogOut, QrCode, SquarePen, UserRound } from "lucide-react";
+import { BarChart3, Home, LoaderCircle, LogOut, QrCode, SquarePen, Star, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -9,7 +9,7 @@ import { Logo } from "@/components/ui/logo";
 import { api, ApiError } from "@/lib/api";
 import { signOut as endSession } from "@/lib/auth";
 import { cn } from "@/lib/cn";
-import type { Account } from "@/lib/types";
+import type { Account, ProfileKind } from "@/lib/types";
 
 /** `refresh` re-reads the account from the server (GET /api/me) after a change such as onboarding. */
 type Ctx = { email: string; account: Account; refresh: () => Promise<void> };
@@ -23,13 +23,17 @@ export function useDashboard() {
 
 type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }> | null };
 
-/** The AI builder lives inside the editor, so the nav is the same for every page type. */
-function navFor(): NavItem[] {
+/**
+ * The AI builder lives inside the editor. Business and QR Menu pages also get Reviews (the star rating
+ * block's ratings and notes).
+ */
+function navFor(kind?: ProfileKind): NavItem[] {
   const items: NavItem[] = [
     { href: "/dashboard", label: "Home", icon: Home },
     { href: "/dashboard/editor", label: "Editor", icon: SquarePen },
     { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
   ];
+  if (kind === "business" || kind === "menu") items.push({ href: "/dashboard/reviews", label: "Reviews", icon: Star });
   items.push({ href: "/dashboard/qr", label: "My QR", icon: QrCode });
   return items;
 }
@@ -75,7 +79,7 @@ export function DashboardShell({ account: initial, children }: { account: Accoun
     );
   }
 
-  const nav = navFor();
+  const nav = navFor(account.kind);
   const isActive = (href: string) => (href === "/dashboard" ? path === "/dashboard" : path.startsWith(href));
 
   return (

@@ -11,9 +11,12 @@
 #    and, with APP_ENV=production, the legal details for /terms and /privacy (`npm run check:release`):
 #    a release with empty legal details stops here unless ALLOW_MISSING_LEGAL=1 is set
 #    (`sudo ALLOW_MISSING_LEGAL=1 designtotap-release main`, only before go-live; RUNBOOK section 18 row 24)
-# 5. back up the database (from the second release on), then `npm run db:migrate` as dtt_migrator
-# 6. switch /srv/designtotap/current, restart web and worker, health check
-# 7. on a failed health check, switch back to the previous release automatically
+# 5. remove what production never runs: devDependencies (`npm prune --omit=dev`) and Next's build cache
+# 6. back up the database (from the second release on), then `npm run db:migrate` as dtt_migrator
+# 7. switch /srv/designtotap/current, restart web and worker, health check
+# 8. on a failed health check, switch back to the previous release automatically
+# 9. keep 3 releases (the new one, the one it replaced and the newest other), clear Next's run-time cache
+#    in the older ones, keep the npm cache under NPM_CACHE_MAX_MB (RUNBOOK section 16, Disk)
 # Migrations must stay backward compatible with the previous release, so a rollback is a switch.
 set -euo pipefail
 
@@ -102,7 +105,18 @@ if [[ ${APP_ENV:-} == production ]]; then
   fi
 fi
 
-# --- 5. backup, migrations ---------------------------------------------------------------------
+# --- 5. production files only ------------------------------------------------------------------
+# Everything from here on runs on dependencies only: next start, the worker (node --import tsx),
+# db:migrate, owner:create and media:to-r2 (tsx is a dependency). ESLint, Vitest, TypeScript, drizzle-kit
+# and the Tailwind compiler are needed only for the build and the checks above. The container check
+# (deploy/test/run.ps1) migrates, starts web and worker and creates the owner from a pruned release.
+log "removing devDependencies and the build cache"
+run_app - - "$dir/web" npm prune --omit=dev --no-audit --no-fund --loglevel=error
+# .next/cache holds the Turbopack build cache, which a finished release never uses again (every release
+# builds in a new folder). The web unit may write to the empty folder at run time (ReadWritePaths).
+run_app - - "$dir/web" bash -c 'rm -rf .next/cache .next/trace .next/trace-build && mkdir -p .next/cache'
+
+# --- 6. backup, migrations ---------------------------------------------------------------------
 if [[ -L $DTT_CURRENT ]]; then
   prev=$(readlink -f "$DTT_CURRENT")
   if [[ ${SKIP_BACKUP:-0} != 1 ]]; then
@@ -113,7 +127,7 @@ fi
 log "npm run db:migrate"
 run_app MIGRATOR_DATABASE_URL "$DTT_MIGRATE_ENV_FILE" "$dir/web" npm run --silent db:migrate
 
-# --- 6. switch and restart ---------------------------------------------------------------------
+# --- 7. switch and restart ---------------------------------------------------------------------
 switch_to() {
   ln -sfn "$1" "$DTT_HOME/.current.new"
   mv -Tf "$DTT_HOME/.current.new" "$DTT_CURRENT"
@@ -147,9 +161,35 @@ else
   die "release $name failed and there is no previous release"
 fi
 
-# --- 7. keep the newest 5 releases (never the current or previous one) -------------------------
-mapfile -t old < <(find "$DTT_RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r | tail -n +6)
-for o in "${old[@]}"; do
-  [[ $DTT_RELEASES/$o == "$prev" || $DTT_RELEASES/$o == "$dir" ]] && continue
-  rm -rf -- "${DTT_RELEASES:?}/$o"
+# --- 9. disk: releases, Next's cache, npm cache ------------------------------------------------
+# Keep DTT_KEEP_RELEASES (3): this release, the one it replaced (the rollback target) and the newest
+# other one. The current and the previous release are kept whatever their names sort to.
+declare -A keep=([$name]=1)
+if [[ -n $prev && $(dirname "$prev") == "$DTT_RELEASES" ]]; then keep[$(basename "$prev")]=1; fi
+mapfile -t all < <(find "$DTT_RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r)
+for r in "${all[@]}"; do
+  ((${#keep[@]} >= DTT_KEEP_RELEASES)) && break
+  keep[$r]=1
 done
+for r in "${all[@]}"; do
+  if [[ -z ${keep[$r]:-} ]]; then
+    log "removing old release $r"
+    rm -rf -- "${DTT_RELEASES:?}/$r"
+  elif [[ $r != "$name" && -d $DTT_RELEASES/$r/web/.next/cache ]]; then
+    # What Next wrote in a release that no longer runs (in releases made before step 5 existed, also
+    # the build cache); Next fills it again after a rollback.
+    run_app - - "$DTT_RELEASES/$r/web" bash -c 'rm -rf .next/cache && mkdir -p .next/cache' || warn "could not clear the cache of $r"
+  fi
+done
+# npm keeps every package version it ever downloaded in ~/.npm/_cacache and evicts nothing, so the cache
+# grows with each dependency update. `npm cache verify` drops broken and unreferenced data; above the cap
+# the cache is emptied and the next `npm ci` downloads only the packages of its lockfile again.
+npm_cache_max=${NPM_CACHE_MAX_MB:-1024}
+[[ $npm_cache_max =~ ^[0-9]{1,6}$ ]] || npm_cache_max=1024
+run_app - - "$DTT_HOME" npm cache verify --loglevel=error >/dev/null || warn "npm cache verify failed"
+cache_mb=$(du -sm "$DTT_HOME/.npm/_cacache" 2>/dev/null | cut -f1) || cache_mb=0
+if [[ $cache_mb =~ ^[0-9]+$ ]] && ((cache_mb > npm_cache_max)); then
+  log "npm cache is $cache_mb MB (over $npm_cache_max MB): emptying it"
+  run_app - - "$DTT_HOME" npm cache clean --force --loglevel=error || warn "npm cache clean failed"
+fi
+log "disk: $(df -h --output=used,size,pcent / | tail -n 1 | awk '{print $1 " of " $2 " used (" $3 ")"}')"

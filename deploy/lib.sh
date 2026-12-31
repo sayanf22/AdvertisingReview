@@ -24,6 +24,10 @@ DTT_USER=designtotap
 DTT_DB=designtotap
 DTT_NEXT_PORT=3000
 DTT_UNITS=(designtotap-web.service designtotap-worker.service)
+# Releases kept in $DTT_RELEASES: the current one, the previous one (rollback target) and one more.
+DTT_KEEP_RELEASES=3
+# Disk use of / (percent) at which uptime-check.sh emails ALERT_EMAIL, once per level.
+DTT_DISK_ALERT_LEVELS=(80 90)
 
 # Oldest runtime versions with every known security fix (raise them with each security release).
 # Node.js 26.15.1: critical JSON.parse memory corruption, CVE-2026-143945 (nodejs.org, 17 Dec 2026),

@@ -10,7 +10,7 @@ import { WEB_DIR } from "./support/helpers";
  */
 
 const FORBIDDEN = ["Demo:", "demo password 2026", "246810", "@demo.in"];
-const PAGES = ["/", "/login", "/forgot-password", "/reset-password", "/templates", "/setup/0123456789AB", "/ar-hq/login"];
+const PAGES = ["/", "/login", "/forgot-password", "/reset-password", "/templates", "/setup/0123456789AB", "/ar-hq/login", "/ar-hq/forgot-password", "/ar-hq/reset-password"];
 
 function filesUnder(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

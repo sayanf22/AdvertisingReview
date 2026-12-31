@@ -294,7 +294,7 @@ test.describe("card journey", () => {
     await expect(visitor.page.getByText("Draft only.")).toHaveCount(0);
   });
 
-  test("change password, then forgot and reset it", async () => {
+  test("change password, then forgot and reset it", async ({ browser }) => {
     const { page } = buyerCtx;
     await page.goto("/dashboard/account");
     await page.getByRole("button", { name: "Change password" }).click();
@@ -305,6 +305,11 @@ test.describe("card journey", () => {
 
     await page.getByRole("button", { name: "Sign out" }).last().click();
     await expect(page).toHaveURL(/\/login$/);
+
+    // Another device signed in with the changed password, before the reset.
+    const otherDevice = await open(browser);
+    await userSignIn(otherDevice.page, buyer.email, NEW_PASSWORD);
+    await expect(otherDevice.page).toHaveURL(/\/dashboard$/);
 
     const after = Date.now();
     await page.goto("/forgot-password");
@@ -323,10 +328,16 @@ test.describe("card journey", () => {
     await page.getByRole("button", { name: "Save new password" }).click();
     await expect(page.getByRole("heading", { name: "Password changed" })).toBeVisible();
 
+    // The device signed in before the reset is signed out.
+    await otherDevice.page.goto("/dashboard/editor");
+    await expect(otherDevice.page).toHaveURL(/\/login$/);
+
     // The link works once.
     await page.goto(link!);
     await expect(page.getByRole("heading", { name: "Link not valid" })).toBeVisible();
 
+    await userSignIn(page, buyer.email, NEW_PASSWORD);
+    await expect(page.getByText("Email or password is incorrect.")).toBeVisible();
     await userSignIn(page, buyer.email, RESET_PASSWORD);
     await expect(page).toHaveURL(/\/dashboard$/);
   });

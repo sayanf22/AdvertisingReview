@@ -9,7 +9,8 @@ import { type Db, getDb } from "./index";
  *   app.user_id  the signed-in user (withUser only)
  *   app.role     user | owner | system | public
  *
- * Row-Level Security on profiles, media, scan_events, link_events, alert_events and daily_stats shows a
+ * Row-Level Security on profiles, media, scan_events, link_events, alert_events, daily_stats,
+ * deletion_requests and page_reviews shows a
  * row only when it belongs to app.user_id, or when app.role is owner or system. Callers still filter by
  * the session's user id in every query; RLS is the second wall against a missing filter (IDOR).
  *

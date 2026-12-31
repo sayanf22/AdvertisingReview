@@ -5,6 +5,7 @@ import { ensureQueue } from "@/server/boss";
 import { purgeWebhookEvents } from "@/server/email/webhook";
 import { log } from "@/server/log";
 import { collectMedia } from "@/server/media/gc";
+import { purgeReviews } from "@/server/reviews/purge";
 
 /**
  * Daily housekeeping jobs (D3, D7, D18): analytics roll-up, raw event purge, visitor-salt rotation,
@@ -26,8 +27,13 @@ type Job = { name: string; cron: string; run: () => Promise<Record<string, unkno
 const jobs: Job[] = [
   { name: ANALYTICS_ROLLUP, cron: "45 18 * * *", run: () => rollupAnalytics() }, // 00:15 IST
   { name: SALTS_ROTATE, cron: "50 19 * * *", run: () => rotateSalts() }, // 01:20 IST
-  // 03:10 IST, after the roll-up; also forgets Resend webhook delivery ids older than 30 days
-  { name: EVENTS_PURGE, cron: "40 21 * * *", run: async () => ({ ...(await purgeEvents()), webhookEvents: await purgeWebhookEvents() }) },
+  // 03:10 IST, after the roll-up; also forgets Resend webhook delivery ids older than 30 days and star
+  // ratings older than 180 days
+  {
+    name: EVENTS_PURGE,
+    cron: "40 21 * * *",
+    run: async () => ({ ...(await purgeEvents()), webhookEvents: await purgeWebhookEvents(), reviews: await purgeReviews() }),
+  },
   { name: MEDIA_GC, cron: "17 22 * * *", run: () => collectMedia() }, // 03:47 IST
   { name: AUTH_CLEANUP, cron: "5 23 * * *", run: () => cleanupAuth() }, // 04:35 IST
 ];

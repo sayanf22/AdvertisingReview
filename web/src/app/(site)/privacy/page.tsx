@@ -105,6 +105,11 @@ export default function PrivacyPage() {
         <p>
           Link previews and known bots are not counted. Raw counts are kept {RAW_EVENT_DAYS} days; daily totals are kept with the shop&apos;s account.
         </p>
+        <p>
+          Visitors can rate Business and QR Menu pages with stars. For a rating we store the stars, the optional note the visitor writes, the time and the same daily
+          visitor hash. The shop sees the ratings and notes in its dashboard. Ratings and notes are kept {LIMITS.reviews.keepDays} days. The robot check runs when
+          someone rates.
+        </p>
       </LegalSection>
 
       <LegalSection title="Signing in and security">
@@ -131,7 +136,7 @@ export default function PrivacyPage() {
             { label: "Resend", text: "Sends our emails: approval codes, password reset links, account notices and Gaadi Hatao alerts." },
             {
               label: "Cloudflare Turnstile",
-              text: "The robot check on set-up, sign-in, forgot password and alert forms. It runs in a frame from Cloudflare, which sees your network address and browser to tell people from bots.",
+              text: "The robot check on set-up, sign-in, forgot password, alert and star rating forms. It runs in a frame from Cloudflare, which sees your network address and browser to tell people from bots.",
             },
             { label: "Cloudflare R2", text: "Stores an encrypted copy of our nightly backups, away from our server." },
             { label: "DeepSeek", text: "Writes suggested page texts, only when a shop uses AI pre-fill (see Your page)." },
@@ -147,6 +152,7 @@ export default function PrivacyPage() {
             { label: "Your account and page", text: "Until you ask us to delete your account and the owner erases it." },
             { label: "A rejected or cancelled sign-up", text: "Deleted when it is rejected or cancelled." },
             { label: "Raw scan, tap, view and alert counts", text: `${RAW_EVENT_DAYS} days.` },
+            { label: "Star ratings and feedback notes", text: `${LIMITS.reviews.keepDays} days.` },
             { label: "Daily totals", text: "With the shop's account." },
             { label: "Visitor-hash keys", text: `${SALT_KEEP_DAYS} days.` },
             { label: "Unused uploaded photos", text: "24 hours." },

@@ -14,12 +14,10 @@ import { createTestDatabase, dropTestDatabase, withAdmin } from "../support/pg-a
  */
 
 const NEW_INDEXES = [
-  "scan_events_created_idx",
-  "link_events_created_idx",
-  "alert_events_created_idx",
-  "qr_codes_batch_public_idx",
-  "qr_codes_claim_id_idx",
-  "qr_codes_sold_by_idx",
+  "page_reviews_user_stars_idx",
+  "page_reviews_user_low_idx",
+  "page_reviews_profile_visitor_created_idx",
+  "page_reviews_created_idx",
 ];
 
 type Journal = { entries: { tag: string }[] };

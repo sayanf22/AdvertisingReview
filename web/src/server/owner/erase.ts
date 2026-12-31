@@ -14,6 +14,7 @@ import {
   emailSuppressions,
   linkEvents,
   media,
+  pageReviews,
   pendingVerifications,
   profiles,
   qrCodes,
@@ -35,7 +36,7 @@ import { lockUser, type Actor } from "./users";
  * In one transaction, locking users → deletion_requests → approval_codes → claims → qr_codes:
  * - every card of the account is retired for good (a retired card never opens a page again; the
  *   binding trigger keeps it on this account, so it can't be given to anyone else);
- * - deleted: scan, click and alert events, daily totals, uploaded images (rows, then files after the
+ * - deleted: scan, click and alert events, star ratings and feedback, daily totals, uploaded images (rows, then files after the
  *   commit), the page, sign-up requests, the approval code, the pending verification, the password,
  *   sessions, reset links and the email's bounce record;
  * - the users row stays (cards and the audit log refer to it) but is anonymised: name "Erased account",
@@ -87,6 +88,7 @@ export async function eraseUser(actor: Actor, userId: string): Promise<EraseResu
     await tx.delete(scanEvents).where(eq(scanEvents.userId, user.id));
     await tx.delete(linkEvents).where(eq(linkEvents.userId, user.id));
     await tx.delete(alertEvents).where(eq(alertEvents.userId, user.id));
+    await tx.delete(pageReviews).where(eq(pageReviews.userId, user.id));
     await tx.delete(dailyStats).where(eq(dailyStats.userId, user.id));
     const images = await tx.delete(media).where(eq(media.userId, user.id)).returning({ id: media.id });
     await tx.delete(profiles).where(eq(profiles.userId, user.id));

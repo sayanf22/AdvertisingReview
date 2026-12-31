@@ -32,7 +32,8 @@ import type { Profile } from "../../lib/types";
  * - `profiles_qr_unique` (one QR per page, one page per QR) and the `qr_binding_guard` trigger
  *   (account_id is set once; a retired QR stays retired), copied verbatim from plan section 5;
  * - audit_log is insert-only (trigger + grants); dtt_app has no DELETE on qr_codes;
- * - Row-Level Security on profiles, media, scan_events, link_events, alert_events, daily_stats;
+ * - Row-Level Security on profiles, media, scan_events, link_events, alert_events, daily_stats
+ *   (and deletion_requests in 0009, page_reviews in 0012);
  * - SECURITY DEFINER read functions for public pages and scans.
  */
 
@@ -533,6 +534,37 @@ export const alertEvents = pgTable(
     index("alert_events_qr_created_idx").on(t.qrId, t.createdAt),
     index("alert_events_user_created_idx").on(t.userId, t.createdAt),
     index("alert_events_created_idx").on(t.createdAt),
+  ],
+);
+
+/**
+ * Star ratings from a Business or QR Menu page (POST /api/reviews/{slug}). 4-5 stars never carry a
+ * message; 1-3 stars may carry the visitor's note (up to 500 characters). `visitor_hash` is the same daily
+ * salted visitor hash as scan_events (no IP stored). Rows are deleted after 180 days (LIMITS.reviews.keepDays)
+ * and on erasure. `user_id` is copied from the page for RLS.
+ */
+export const pageReviews = pgTable(
+  "page_reviews",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    stars: smallint("stars").notNull(),
+    message: text("message"),
+    visitorHash: bytea("visitor_hash").notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("page_reviews_stars_range", sql`${t.stars} between 1 and 5`),
+    check("page_reviews_message_rule", sql`${t.message} is null or (${t.stars} <= 3 and char_length(${t.message}) between 1 and 500)`),
+    index("page_reviews_user_stars_idx").on(t.userId, t.stars),
+    index("page_reviews_user_low_idx").on(t.userId, t.id).where(sql`${t.stars} <= 3`),
+    index("page_reviews_profile_visitor_created_idx").on(t.profileId, t.visitorHash, t.createdAt),
+    index("page_reviews_created_idx").on(t.createdAt),
   ],
 );
 

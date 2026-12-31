@@ -160,6 +160,25 @@ export const LIMITS = {
     emailMaxAgeSeconds: HOUR,
   },
   /**
+   * Star rating block on Business and QR Menu pages (POST /api/reviews/{slug}, GET /api/me/reviews).
+   * Both limits are consumed before Turnstile, so requests without a token use up their own budget.
+   * /api/reviews/ has no nginx zone of its own; it falls under the general zone, like /api/alerts/.
+   */
+  reviews: {
+    /** Limiter review_page_visitor, key `${profileId}:${visitorHashHex}`. */
+    perPageAndVisitor: { points: 5, duration: 10 * MINUTE },
+    /** Limiter review_ip, key = client IP. */
+    perIpHour: { points: 60, duration: HOUR },
+    /** A later rating by the same visitor on the same page within this window gets the same answer and isn't stored. */
+    duplicateWindowSeconds: 10 * MINUTE,
+    /** Longest feedback note (1-3 stars). */
+    messageMax: 500,
+    /** Ratings and notes are deleted this many days after they were made (events.purge job). */
+    keepDays: 180,
+    /** Feedback rows per page of GET /api/me/reviews. */
+    pageSize: 20,
+  },
+  /**
    * Page addresses without a live page, per network, counted by /p/{slug}, /go/{slug}/{linkId} and
    * POST /api/alerts/{slug} together (src/server/scan/unknown-slugs.ts). Past the limit, until the
    * window ends, that network needs a page marker: card scans set one, /p asks shared links for a

@@ -6,7 +6,7 @@ import { afterAll, describe, expect, inject, it } from "vitest";
 import { NOTICE_VERSION } from "@/lib/legal";
 import { stopBoss } from "@/server/boss";
 import { withSystem } from "@/server/db/context";
-import { accounts, auditLog, claims, deletionRequests, media, profiles, qrCodes, retiredSlugs, scanEvents, sessions, users } from "@/server/db/schema";
+import { accounts, auditLog, claims, deletionRequests, media, pageReviews, profiles, qrCodes, retiredSlugs, scanEvents, sessions, users } from "@/server/db/schema";
 import { slugHash, uniqueSlug } from "@/server/profiles/slug";
 import { cardRow, makeCard, makeProfile, scan, sendSignup, signedInOwner, stepUp } from "../support/cards";
 import { makeUserAccount, uniqueEmail } from "../support/fixtures";
@@ -181,6 +181,8 @@ describe("deletion request and erasure", () => {
       const files = [`${image!.id}.webp`, `${image!.id}-320.webp`].map((name) => path.join(mediaDir, name));
       mkdirSync(mediaDir, { recursive: true });
       for (const file of files) writeFileSync(file, "x");
+      // A star rating with the visitor's feedback note.
+      await withSystem((tx) => tx.insert(pageReviews).values({ profileId: profile.id, userId: shop.id, stars: 2, message: "The tea was cold", visitorHash: Buffer.alloc(32, 7) }));
 
       const client = await signedInUser(shop);
       expect((await client.post("/api/me/deletion-request", {})).status).toBe(200);
@@ -220,6 +222,7 @@ describe("deletion request and erasure", () => {
         expect(await tx.select().from(media).where(eq(media.id, image!.id))).toEqual([]);
         for (const file of files) expect(existsSync(file), file).toBe(false);
         expect(await tx.select().from(scanEvents).where(eq(scanEvents.userId, shop.id))).toEqual([]);
+        expect(await tx.select().from(pageReviews).where(eq(pageReviews.userId, shop.id))).toEqual([]);
         expect(await tx.select().from(accounts).where(eq(accounts.userId, shop.id))).toEqual([]);
         expect(await tx.select().from(sessions).where(eq(sessions.userId, shop.id))).toEqual([]);
         const [request] = await tx.select().from(deletionRequests).where(eq(deletionRequests.userId, shop.id));

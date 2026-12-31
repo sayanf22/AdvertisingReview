@@ -2,7 +2,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { closeDb, getPool } from "@/server/db";
 import { withOwner, withPublic, withSystem, withUser } from "@/server/db/context";
-import { dailyStats, media, profiles, scanEvents, users } from "@/server/db/schema";
+import { dailyStats, media, pageReviews, profiles, scanEvents, users } from "@/server/db/schema";
 import { expectPgError, makeActiveAccount, rawClient } from "./rows";
 
 /** D16: Row-Level Security isolates users; visitors read only published data through SECURITY DEFINER functions. */
@@ -16,6 +16,7 @@ async function seed(acc: Account) {
     await tx.insert(media).values({ userId: acc.user.id, kind: "logo", bytes: 1000, width: 64, height: 64 });
     await tx.insert(scanEvents).values({ qrId: acc.card.id, userId: acc.user.id, medium: "qr", visitorHash: Buffer.alloc(32, 1) });
     await tx.insert(dailyStats).values({ profileId: acc.profile.id, userId: acc.user.id, day: "2026-12-20", views: 3 });
+    await tx.insert(pageReviews).values({ profileId: acc.profile.id, userId: acc.user.id, stars: 2, message: "Slow service", visitorHash: Buffer.alloc(32, 2) });
   });
 }
 
@@ -31,7 +32,7 @@ afterAll(closeDb);
 const ours = [() => a, () => b];
 
 describe("isolation between users", () => {
-  it("each user sees only their own profiles, media, scan events and stats", async () => {
+  it("each user sees only their own profiles, media, scan events, stats and star ratings", async () => {
     for (const get of ours) {
       const me = get();
       const rows = await withUser(me.user.id, async (tx) => ({
@@ -39,6 +40,7 @@ describe("isolation between users", () => {
         media: await tx.select().from(media),
         scans: await tx.select().from(scanEvents),
         stats: await tx.select().from(dailyStats),
+        reviews: await tx.select().from(pageReviews),
       }));
       for (const list of Object.values(rows)) {
         expect(list.length).toBeGreaterThan(0);
@@ -82,7 +84,7 @@ describe("isolation between users", () => {
 describe("no context", () => {
   it("without app.user_id, user-owned tables return zero rows and no error", async () => {
     const pool = getPool();
-    for (const table of ["profiles", "media", "scan_events", "link_events", "alert_events", "daily_stats"]) {
+    for (const table of ["profiles", "media", "scan_events", "link_events", "alert_events", "daily_stats", "page_reviews"]) {
       const { rows } = await pool.query(`select count(*)::int as n from ${table}`);
       expect(rows[0].n, table).toBe(0);
     }

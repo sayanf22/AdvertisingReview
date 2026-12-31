@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Create the platform owner once (plan section 6, D22), from the current release:
+# Create a superadmin for the owner console (plan section 6, D22), from the current release:
 #
 #   sudo designtotap-owner-create --email owner@example.com --name "Owner name"
 #
-# Asks for the password twice (hidden), then prints the authenticator link (otpauth://...) and 10
-# backup codes ONCE. Add the link to an authenticator app and store the backup codes offline.
+# Asks for the password twice (hidden), then prints "Superadmin created: <email> (<id>)" and where to
+# sign in. Sign-in is email + password (no authenticator); nothing secret is printed.
 # `--non-interactive` reads OWNER_PASSWORD from the environment (container check only).
 set -euo pipefail
 

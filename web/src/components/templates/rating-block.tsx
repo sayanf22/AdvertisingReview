@@ -211,7 +211,11 @@ export function RatingBlock({ profile }: { profile: Profile }) {
             key="heard"
             emoji={<WarmEmoji />}
             title="Thank you for telling us"
-            line={`Your note has reached ${name}. Honest words like yours help a local business grow.`}
+            line={
+              note.trim()
+                ? `Your note has reached ${name}. Honest words like yours help a local business grow.`
+                : `Thanks for rating ${name}. Honest feedback like yours helps a local business grow.`
+            }
           />
         )}
       </AnimatePresence>

@@ -26,9 +26,9 @@ import { TURNSTILE_REQUIRED } from "@/server/turnstile";
  *   404                                      no live Business or QR Menu page with the star rating on at this
  *                                            address (counted toward the network's unknown-address limit), or
  *                                            the network is over it and the visit has no page marker
- *   429 {error, retryAfter}                  5 per page and visitor per 10 min, or 60 per network per hour
+ *   429 {error, retryAfter}                  20 per page and visitor per 10 min, or 60 per network per hour
  *
- * A second rating by the same visitor on the same page within 10 minutes gets the same answer and is not
+ * A second rating by the same visitor on the same page within 1 minute gets the same answer and is not
  * stored; bots and link previews get the normal answer and nothing is stored.
  */
 

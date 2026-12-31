@@ -206,9 +206,9 @@ by a database trigger.
     `www.google.com/url?q=…`. The link is never in the page HTML (`liveView` blanks it); the browser gets it only
     from the answer to a 4-5 star rating, read from the **published** page.
   - **Endpoint** `POST /api/reviews/{slug}` `{stars, message?, turnstileToken}`: same-origin, strict body (6 KB),
-    Turnstile `page_rating` on every rating, 5 per page and visitor hash per 10 minutes (`review_page_visitor`) and
+    Turnstile `page_rating` on every rating, 20 per page and visitor hash per 10 minutes (`review_page_visitor`) and
     60 per network per hour (`review_ip`), both consumed before Turnstile. No nginx zone of its own: `/api/reviews/`
-    falls under the general zone, like `/api/alerts/`. One rating is stored per page and visitor per 10 minutes
+    falls under the general zone, like `/api/alerts/`. One rating is stored per page and visitor per minute
     (advisory lock + insert where not exists, so parallel taps count once); bots and prefetch get the normal answer
     and nothing is stored. Pages that aren't live, Business or QR Menu, or have the block off answer 404 and count
     as unknown addresses. 4-5 stars answer `{ok: true, redirect}`; 1-3 stars answer `{ok: true}` with no Google

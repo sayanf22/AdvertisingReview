@@ -135,7 +135,7 @@ describe("POST /api/reviews/{slug}", () => {
     expect(await rowsOf(page.user.id)).toEqual([]);
   });
 
-  it("limits ratings per page and visitor (5 per 10 minutes) and per network (60 per hour)", async () => {
+  it("limits ratings per page and visitor (20 per 10 minutes) and per network (60 per hour)", async () => {
     const page = await ratedPage();
     const v = visitor();
     for (let i = 0; i < LIMITS.reviews.perPageAndVisitor.points; i++) {
@@ -155,7 +155,7 @@ describe("POST /api/reviews/{slug}", () => {
     expect(await rowsOf(page.user.id)).toHaveLength(1);
   });
 
-  it("stores one rating per visitor in 10 minutes, for repeated and parallel taps", async () => {
+  it("stores one rating per visitor in 1 minute, for repeated and parallel taps", async () => {
     const page = await ratedPage(LINK_A);
     const v = visitor();
     for (const stars of [5, 5]) expect((await v.rate(page.slug, { stars, turnstileToken: "ok" })).body).toEqual({ ok: true, redirect: LINK_A });
@@ -166,6 +166,24 @@ describe("POST /api/reviews/{slug}", () => {
     const rows = await rowsOf(page.user.id);
     expect(rows.map((r) => r.stars).sort()).toEqual([4, 5]);
     expect(rows.every((r) => r.message === null)).toBe(true);
+  });
+
+  it("stores the same visitor's next rating once the duplicate window has passed (customers sharing one network and browser)", async () => {
+    const page = await ratedPage(LINK_A);
+    const v = visitor();
+    expect((await v.rate(page.slug, { stars: 5, turnstileToken: "ok" })).body).toEqual({ ok: true, redirect: LINK_A });
+    // The first rating is now just older than the window.
+    await withSystem((tx) =>
+      tx
+        .update(pageReviews)
+        .set({ createdAt: new Date(Date.now() - (LIMITS.reviews.duplicateWindowSeconds + 5) * 1000) })
+        .where(eq(pageReviews.userId, page.user.id)),
+    );
+    expect((await v.rate(page.slug, { stars: 2, message: "Food was cold", turnstileToken: "ok" })).body).toEqual({ ok: true });
+    expect((await rowsOf(page.user.id)).map((r) => [r.stars, r.message])).toEqual([
+      [5, null],
+      [2, "Food was cold"],
+    ]);
   });
 
   it("answers bots and link previews normally but stores nothing", async () => {

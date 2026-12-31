@@ -19,7 +19,7 @@ import { livePage } from "../tracking/live-page";
  * per-network limit → per-page-and-visitor limit → Turnstile (every request) → insert. Both limits are
  * consumed before Turnstile, so requests without a token use up their own budget. Bots and link
  * previews get the normal answer and nothing is stored. The same visitor (daily visitor hash, no IP
- * stored) rating the same page again within 10 minutes gets the same answer and is not stored; an
+ * stored) rating the same page again within 1 minute gets the same answer and is not stored; an
  * advisory lock makes parallel taps count once.
  */
 

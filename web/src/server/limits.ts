@@ -165,12 +165,18 @@ export const LIMITS = {
    * /api/reviews/ has no nginx zone of its own; it falls under the general zone, like /api/alerts/.
    */
   reviews: {
-    /** Limiter review_page_visitor, key `${profileId}:${visitorHashHex}`. */
-    perPageAndVisitor: { points: 5, duration: 10 * MINUTE },
+    /**
+     * Limiter review_page_visitor, key `${profileId}:${visitorHashHex}`. The visitor hash is IP + user
+     * agent, so customers on one shop Wi-Fi with the same browser build share it: room for a table of them.
+     */
+    perPageAndVisitor: { points: 20, duration: 10 * MINUTE },
     /** Limiter review_ip, key = client IP. */
     perIpHour: { points: 60, duration: HOUR },
-    /** A later rating by the same visitor on the same page within this window gets the same answer and isn't stored. */
-    duplicateWindowSeconds: 10 * MINUTE,
+    /**
+     * A later rating by the same visitor on the same page within this window gets the same answer and isn't
+     * stored. Short, so it only merges double and parallel taps, not two customers sharing a visitor hash.
+     */
+    duplicateWindowSeconds: MINUTE,
     /** Longest feedback note (1-3 stars). */
     messageMax: 500,
     /** Ratings and notes are deleted this many days after they were made (events.purge job). */

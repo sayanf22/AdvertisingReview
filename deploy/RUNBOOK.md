@@ -364,11 +364,19 @@ Put the public key (`age1...`) into `BACKUP_AGE_RECIPIENT` in `/etc/designtotap/
 A backup that lives only on the VPS dies with it (disk failure, a cancelled plan, a take-over). Every night's file is
 also copied to a Cloudflare R2 bucket. Uploaded images stay on the VPS disk (`/var/lib/designtotap/media`); they are
 inside every backup file, so the R2 copy covers them too. After step 19 (images in R2) new images live in the R2
-media bucket instead: the nightly backup then also copies every new image from that bucket into this backups bucket
-under `media/`, with a read-only token (step 19.3), so a take-over of the VPS can't delete the only copy. These
-copies are plain WebP files (the backup files are encrypted, the image copies are not); the bucket is private,
-locked for 30 days and emptied by the 90-day rule like the backup files. With `MEDIA_STORAGE=r2` and no
-`BACKUP_MEDIA_RCLONE_REMOTE`, the backup fails and emails `ALERT_EMAIL` every night until it is set.
+media bucket instead: the nightly backup then also copies every image it doesn't find under `media/` in this
+backups bucket, with a read-only token on the media bucket (step 19.3). Each copy is locked for 30 days, and the
+31-day rule of item 4 deletes it the day after, so the next nightly backup copies the image again with a fresh lock.
+These copies are plain WebP files (the backup files are encrypted, the image copies are not); the bucket is private.
+With `MEDIA_STORAGE=r2` and no `BACKUP_MEDIA_RCLONE_REMOTE`, the backup fails and emails `ALERT_EMAIL` every night
+until it is set.
+
+What this protects, with `MEDIA_STORAGE=r2`: root on the VPS holds the read/write keys of both buckets (the media
+token in `/etc/designtotap/env`, the `offsite` token in root's rclone file). Someone who takes over the VPS can empty
+the media bucket and delete any image copy whose 30-day lock has run out. For each image that is one or two days a
+month (day 30 until the lifecycle deletes the copy and the next backup writes it again), so at any time a few
+percent of the images, and only those, can be lost for good. In local mode every locked nightly backup file holds
+all images, so a take-over loses none.
 
 R2 must be bought once on the client's Cloudflare account, which needs a **payment method** on file (card or PayPal),
 even though this use stays inside the free tier: 10 GB of storage and 1 million writes a month; one backup a night is
@@ -382,6 +390,10 @@ about 30 writes and a few MB to a few GB per month. Cloudflare's prices are on
    Nobody (not the server, not a stolen key, not a lifecycle rule) can delete or overwrite a copy for 30 days.
 4. Bucket → **Settings → Object lifecycle rules → Add rule**: name `delete-after-90-days`, no prefix, **delete objects
    90 days** after upload. This keeps the bill and the bucket small; the lock above wins for the first 30 days.
+   Add a second rule: name `media-after-31-days`, prefix `media/`, **delete objects 31 days** after upload. It
+   matters only after step 19 (images in R2): the nightly backup then copies each live image again about once a
+   month, so its copy is locked for all but a day or two of each month. Images deleted by clean-up or erasure
+   leave the backups after 31 days instead of 90.
 5. R2 overview → **Manage API tokens → Create Account API token**: name `designtotap-backup-vps`, permission
    **Object Read & Write**, **Apply to specific buckets only** → `designtotap-backups`, no expiry (or one year with a
    calendar reminder). Copy the **Access Key ID**, the **Secret Access Key** (shown once) and your **account ID**
@@ -451,7 +463,9 @@ systemctl list-timers 'designtotap-*' --no-pager
    ```
 
    With `MEDIA_STORAGE=r2` the images are still in the media bucket and need nothing. If the media bucket was
-   emptied (a take-over), copy them back from the backups bucket before starting the app:
+   emptied (a take-over), copy them back from the backups bucket before starting the app (images whose copy was
+   between two locks, see "What this protects" above, may be missing and show as broken until the shop uploads
+   them again):
    `sudo rclone copy offsite:designtotap-backups/media /var/lib/designtotap/media`, then
    `sudo chown -R designtotap:designtotap /var/lib/designtotap/media` and `sudo designtotap-media-to-r2` (with a new
    media token, step 19.2).
@@ -642,7 +656,7 @@ automated tests and the container check in `deploy/test/RESULTS.md`).
 | 12 | Scan the QR and tap the NFC tag of the test card | counted as 1 QR scan and 1 NFC tap |
 | 13 | `sudo systemctl kill -s SIGKILL designtotap-web` | back within ~10 s; if it stayed down for two checks, exactly one uptime email |
 | 14 | `sudo designtotap-restore-test` | "restore test passed" |
-| 15 | **Required.** Off-server copy in R2 (step 13): `BACKUP_RCLONE_REMOTE` set, `sudo rclone lsl offsite:designtotap-backups`, then `sudo rclone deletefile` on one copy | last night's file is there; the delete fails (bucket lock); `journalctl -u designtotap-backup` shows "off-server copy done", not "exists only on this server". Do not go live without it |
+| 15 | **Required.** Off-server copy in R2 (step 13): `BACKUP_RCLONE_REMOTE` set, `sudo rclone lsl offsite:designtotap-backups`, then `sudo rclone deletefile` on one copy | last night's file is there; the delete fails (bucket lock); the bucket's lifecycle rules list `delete-after-90-days` and `media-after-31-days` (prefix `media/`); `journalctl -u designtotap-backup` shows "off-server copy done", not "exists only on this server". Do not go live without it |
 | 16 | OWASP ZAP baseline from your laptop: `docker run --rm ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://desintotap.in/` | no FAIL; WARN items as in `deploy/test/RESULTS.md` |
 | 17 | `cd web && npm audit --omit=dev` and the Next.js / Better Auth advisories | no high or critical item open |
 | 18 | The domain on the printed card front and `APP_URL` | identical; domain auto-renew on |
@@ -722,7 +736,9 @@ Servers set up before this release don't have the `designtotap-media-to-r2` comm
 3. **Backup token** (read-only). The off-server copy of step 13 must work first (`BACKUP_RCLONE_REMOTE` set). R2
    overview → **Manage API tokens → Create Account API token**: name `designtotap-media-backup`, permission
    **Object Read only**, **Apply to specific buckets only** → `designtotap-media`. The nightly backup uses it to copy
-   new images into the backups bucket; it can't delete or change anything in the media bucket. Add it to root's
+   new images into the backups bucket; it can't delete or change anything in the media bucket. Check that the
+   backups bucket has the `media-after-31-days` lifecycle rule (step 13.4; a bucket made before this release
+   doesn't: add it now), or each image copy stays unlocked from day 30 to day 90. Add the token to root's
    rclone file below the `[offsite]` section of step 13 (`sudo nano /root/.config/rclone/rclone.conf`):
 
    ```ini
@@ -761,7 +777,9 @@ Servers set up before this release don't have the `designtotap-media-to-r2` comm
 10. Check: open a live page with photos (they show), upload a photo in the editor (it shows),
     `sudo find /var/lib/designtotap/media -newermt '-10 minutes' -name '*.webp'` lists nothing new, and
     `sudo designtotap-backup` ends with `image copy done` (`sudo rclone lsf offsite:designtotap-backups/media | head`
-    lists images).
+    lists images). About 5 weeks later, check the 31-day rule works:
+    `sudo rclone lsl offsite:designtotap-backups/media | sort -k2,3 | head -3` shows no copy older than about 32
+    days (the oldest are copies written again by the backup after the rule deleted the first ones).
 11. Keep the files in `/var/lib/designtotap/media` for 30 days as a fallback for a rollback. The nightly clean-up and
     account erasure already delete there too when an image is deleted. After 30 days, empty the folder but keep
     the folder itself: `sudo find /var/lib/designtotap/media -type f -name '*.webp' -delete`. Never remove the

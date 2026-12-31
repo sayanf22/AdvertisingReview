@@ -87,8 +87,9 @@ if [[ ${MEDIA_STORAGE:-local} == r2 ]]; then
   [[ -n ${BACKUP_MEDIA_RCLONE_REMOTE:-} ]] || die "MEDIA_STORAGE=r2 but BACKUP_MEDIA_RCLONE_REMOTE is empty: images in R2 have no backup (RUNBOOK step 19)"
   [[ -n ${BACKUP_RCLONE_REMOTE:-} ]] || die "MEDIA_STORAGE=r2 but BACKUP_RCLONE_REMOTE is empty: nowhere to copy the images (RUNBOOK step 13)"
   # Image names are random and never reused, so files already copied are skipped (and the bucket lock
-  # of the backups bucket never sees an overwrite). Images deleted by clean-up or erasure are not copied
-  # again, and the 90-day lifecycle rule of the backups bucket removes their copies (RUNBOOK step 13).
+  # of the backups bucket never sees an overwrite). The 31-day lifecycle rule on media/ (RUNBOOK step 13)
+  # deletes each copy the day after its 30-day lock ends, so a live image is copied again with a fresh
+  # lock; images deleted by clean-up or erasure are not copied again and leave the backups.
   log "copying new images from the media bucket to the off-server remote"
   rclone copy --ignore-existing --retries 5 --include '*.webp' "$BACKUP_MEDIA_RCLONE_REMOTE" "${BACKUP_RCLONE_REMOTE%/}/media"
   log "image copy done"

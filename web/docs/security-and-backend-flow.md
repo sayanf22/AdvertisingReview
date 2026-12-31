@@ -131,8 +131,11 @@ by a database trigger.
   an error message. `/media` reads only ids with a `media` row (an unknown or erased id never reaches the store),
   and with R2 keeps recently served images in memory (64 MB, checked against the row first, so erasure is still
   immediate). Clean-up and erasure delete from both stores when the R2 values are set (the disk copy after the
-  switch, the bucket after a rollback). With R2, the nightly backup copies new images to the locked backups bucket
-  with a read-only token (RUNBOOK step 19.3). 20 uploads an hour, 50 MB per user.
+  switch, the bucket after a rollback). With R2, the nightly backup copies images to the locked backups bucket
+  with a read-only token (RUNBOOK step 19.3); a 31-day lifecycle rule on `media/` makes it copy each live image
+  again monthly with a fresh 30-day lock. Root on the VPS holds read/write keys for both buckets, so a take-over
+  can delete the images whose copy is between two locks (a day or two a month per image; RUNBOOK step 13).
+  20 uploads an hour, 50 MB per user.
 - Profile media fields accept only `/media/{uuid}.webp` paths of the user's own uploads (checked on save and publish).
 - Links: only `http`, `https`, `tel` and `mailto`; https buttons go through `/go/{slug}/{linkId}`, which redirects only
   to the link stored in the published page; outbound links get `rel="noopener noreferrer"`.
@@ -302,8 +305,8 @@ Shapes and status codes are listed in the endpoint table of the plan (section 12
   releases, card replacements, publishes (who, what, when, IP as an HMAC).
 - Backups: daily `pg_dump` + media, encrypted with age, 14 kept, copied off the server with rclone to a Cloudflare
   R2 bucket (token scoped to that bucket, 30-day bucket lock so the server can't delete copies, 90-day lifecycle
-  rule); the R2 copy is required before go-live (RUNBOOK step 13). A monthly restore test restores the newest one into
-  a scratch database. Uptime check every minute with one email per outage.
+  rule, 31-day rule on `media/` for the R2 image copies); the R2 copy is required before go-live (RUNBOOK step 13).
+  A monthly restore test restores the newest one into a scratch database. Uptime check every minute with one email per outage.
 - Email (Resend): the worker sends one at a time, at most 5 a second (Resend's limit is 10 requests a second per
   team). A quota 429 pauses sending until the reset instead of dropping emails; the console Overview shows the pause.
   Gaadi Hatao alert emails share the daily quota and are capped at 50 per UTC day (section 6b); they are the only emails

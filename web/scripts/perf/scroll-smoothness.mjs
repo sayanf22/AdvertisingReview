@@ -939,6 +939,14 @@ async function screenshots(browser, base, pages, dir) {
       }
       await sleep(1500);
       await page.evaluate(() => window.scrollTo(0, 0));
+      // A full-page capture keeps the viewport where it is, so content-visibility: auto still skips the phone
+      // screens outside it and they come out blank. Draw everything for the picture (no effect before the
+      // smooth-mobile fixes, which added content-visibility).
+      await page.evaluate(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("* { content-visibility: visible !important; }");
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      });
       await sleep(800);
       const file = path.join(dir, `${slugOf(p)}-${s.width}.png`);
       await page.screenshot({ path: file, fullPage: true, animations: "disabled", caret: "hide" });

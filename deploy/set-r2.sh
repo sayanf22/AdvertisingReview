@@ -159,7 +159,7 @@ tmp=$(sudo mktemp -d /root/.set-r2.XXXXXX)
 section() { # NAME KEY_ID SECRET [extra line]
   local extra=""
   if [[ -n ${4:-} ]]; then extra="$4"$'\n'; fi
-  printf '[%s]\ntype = s3\nprovider = Cloudflare\naccess_key_id = %s\nsecret_access_key = %s\nendpoint = https://%s.r2.cloudflarestorage.com\nregion = auto\n%s# needed with a token scoped to one bucket (it may not list or create buckets)\nno_check_bucket = true\n\n' \
+  printf '[%s]\ntype = s3\nprovider = Cloudflare\naccess_key_id = %s\nsecret_access_key = %s\nendpoint = https://%s.r2.cloudflarestorage.com\nregion = auto\n%s# needed with a token scoped to one bucket (it may not list or create buckets)\nno_check_bucket = true\n# rclone 1.60 (Ubuntu 24.04) with R2: the upload succeeds but the follow-up calls answer 501 NotImplemented\n# without these (tested on this server, Dec 31 2026). Single PUTs up to 5 GB; backups are far smaller.\nno_head = true\nuse_multipart_uploads = false\ndisable_checksum = true\nlist_version = 2\n\n' \
     "$1" "$2" "$3" "${V[R2_ACCOUNT_ID]}" "$extra"
 }
 # The two remotes that stay (RUNBOOK 13.6 and 20.3) and, for this check only, the app's media token.

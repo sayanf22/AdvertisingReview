@@ -418,6 +418,10 @@ about 30 writes and a few MB to a few GB per month. Cloudflare's prices are on
    acl = private
    # needed with a token scoped to one bucket (it may not list or create buckets)
    no_check_bucket = true
+no_head = true
+use_multipart_uploads = false
+disable_checksum = true
+list_version = 2
    ```
 
    ```bash
@@ -806,6 +810,10 @@ Servers set up before this release don't have the `designtotap-media-to-r2` comm
    endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com
    region = auto
    no_check_bucket = true
+no_head = true
+use_multipart_uploads = false
+disable_checksum = true
+list_version = 2
    ```
 
    ```bash

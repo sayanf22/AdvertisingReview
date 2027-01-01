@@ -122,10 +122,12 @@ export function RatingBlock({ profile }: { profile: Profile }) {
   };
 
   return (
-    <div data-rating className="t-card-r border border-(--t-line) bg-(--t-card) p-5 text-center text-(--t-fg)">
+    <div data-rating className="t-card-r border border-(--t-line) bg-(--t-card) px-4 py-5 text-center text-(--t-fg) sm:px-5">
       <h2 className="text-lg leading-snug font-bold">How was your visit?</h2>
       <p className={cn("mt-1 text-sm font-medium text-(--t-muted)", done && "invisible")}>Tap a star</p>
-      <div className="mt-3 flex h-11 justify-center gap-1" role="group" aria-label="Your rating">
+      {/* Five equal columns that fit any card width: stars shrink on narrow cards and large text sizes
+          instead of running past the card edge; each tap target stays at least 2.75rem tall. */}
+      <div className="mx-auto mt-3 grid w-full max-w-[15.5rem] grid-cols-5" role="group" aria-label="Your rating">
         {STARS.map((n) => {
           const filled = stars !== null && n <= stars;
           return (
@@ -138,15 +140,15 @@ export function RatingBlock({ profile }: { profile: Profile }) {
               data-filled={filled ? "true" : "false"}
               onClick={() => choose(n)}
               whileTap={done ? undefined : { scale: 0.86 }}
-              className="grid size-11 shrink-0 place-items-center rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--t-accent)"
+              className="grid min-h-11 min-w-0 place-items-center rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--t-accent)"
             >
               <m.span
-                className="grid place-items-center"
+                className="grid w-[78%] max-w-8 place-items-center"
                 animate={{ scale: filled ? [1, 1.18, 1] : 1 }}
                 transition={{ duration: 0.32, ease, delay: filled ? (n - 1) * 0.04 : 0 }}
               >
                 <Star
-                  className={cn("size-8 transition-colors duration-200", filled ? "fill-current text-(--t-accent)" : "fill-transparent text-(--t-muted)")}
+                  className={cn("aspect-square h-auto w-full transition-colors duration-200", filled ? "fill-current text-(--t-accent)" : "fill-transparent text-(--t-muted)")}
                   strokeWidth={1.75}
                   aria-hidden
                 />

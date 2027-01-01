@@ -6,6 +6,7 @@ import { ProfileView } from "@/components/templates/profile-view";
 import { PhoneFrame } from "@/components/ui/phone-frame";
 import { PickCard } from "@/components/ui/pick-card";
 import { cn } from "@/lib/cn";
+import { sampleForPreset } from "@/lib/profiles";
 import { applyPreset, presetsFor, type Preset } from "@/lib/templates";
 import type { Profile } from "@/lib/types";
 
@@ -15,17 +16,20 @@ export function PresetPicker({
   value,
   onPick,
   className,
+  samples = false,
 }: {
   profile: Profile;
   value?: string;
   onPick: (p: Preset) => void;
   className?: string;
+  /** Website demo only: each card shows its own sample shop. The editor always previews the user's page. */
+  samples?: boolean;
 }) {
   return (
     <div className={cn("grid grid-cols-2 gap-3 sm:grid-cols-4", className)}>
       {presetsFor(profile.kind).map((p) => {
         const on = value === p.id;
-        const preview = applyPreset(profile, p);
+        const preview = applyPreset(samples ? sampleForPreset(p.id, profile.kind) : profile, p);
         return (
           <PickCard
             key={p.id}

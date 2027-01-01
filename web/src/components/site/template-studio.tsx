@@ -7,7 +7,7 @@ import { PresetPicker } from "@/components/editor/preset-picker";
 import { ProfileView } from "@/components/templates/profile-view";
 import { PhoneFrame } from "@/components/ui/phone-frame";
 import { cn } from "@/lib/cn";
-import { sampleFor } from "@/lib/profiles";
+import { sampleFor, sampleForPreset } from "@/lib/profiles";
 import { applyPreset, getPreset, pageKinds, presetsFor } from "@/lib/templates";
 import type { Profile, ProfileKind } from "@/lib/types";
 
@@ -60,7 +60,7 @@ export function TemplateStudio() {
 
         <div className="space-y-7">
           <Block step="1" title="Pick a template">
-            <PresetPicker profile={profile} value={profile.preset} onPick={(p) => setProfile((cur) => applyPreset(cur, p))} />
+            <PresetPicker samples profile={profile} value={profile.preset} onPick={(p) => setProfile(applyPreset(sampleForPreset(p.id, kind), p))} />
           </Block>
           <Block step="2" title="Pick a colour palette">
             <PaletteGrid value={profile.style} onChange={(p) => setProfile((cur) => ({ ...cur, style: { ...cur.style, ...p } }))} />

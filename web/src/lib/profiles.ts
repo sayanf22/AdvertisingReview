@@ -203,11 +203,188 @@ export const profiles: Profile[] = [
   }),
 ];
 
+const chaiMenu: Profile["menu"] = [
+  {
+    id: "c1",
+    title: "Coffee & Chai",
+    items: [
+      { id: "i1", name: "Masala Chai", price: "₹60", desc: "Ginger, cardamom", veg: true, img: demo("dish-masala-chai") },
+      { id: "i2", name: "Café Latte", price: "₹170", desc: "Steamed milk", veg: true, img: demo("cafe-coffee") },
+      { id: "i3", name: "Sweet Lassi", price: "₹90", veg: true, img: demo("dish-lassi") },
+    ],
+  },
+  {
+    id: "c2",
+    title: "Bakes",
+    items: [{ id: "i4", name: "Butter Croissant", price: "₹120", desc: "Baked every morning", veg: true, img: demo("cafe-bakes") }],
+  },
+];
+
+/**
+ * One more sample for every other template, so each template card shows a different shop or person
+ * (the first sample of each kind above stays the default). Used by the template pickers on the website.
+ */
+const moreSamples: Profile[] = [
+  make({
+    kind: "menu",
+    preset: "m-bistro",
+    slug: "saffron-table",
+    reviews: { enabled: true, googleUrl: "" },
+    name: "The Saffron Table",
+    category: "Mughlai",
+    tagline: "Dinner menu",
+    about: "Prices include taxes. Ask our staff about allergens.",
+    initials: "ST",
+    links: [
+      { id: "l1", kind: "phone", label: "Book a table", url: "#" },
+      { id: "l2", kind: "maps", label: "Directions", url: "#" },
+      { id: "l3", kind: "instagram", label: "Instagram", url: "#" },
+    ],
+    gallery: [["Dal Makhani", "dish-dal-makhani"], ["Butter Chicken", "dish-butter-chicken"], ["Seekh Kebab", "dish-seekh-kebab"]],
+    menuMode: "pages",
+    menuPages: [
+      { id: "mp1", label: "Kebabs", src: demo("menu-saffron-kebabs") },
+      { id: "mp2", label: "Curries", src: demo("menu-saffron-curries") },
+      { id: "mp3", label: "Desserts", src: demo("menu-saffron-desserts") },
+    ],
+    menu: sampleMenu,
+  }),
+  make({
+    kind: "menu",
+    preset: "m-cafe",
+    slug: "chai-and-crumbs",
+    reviews: { enabled: true, googleUrl: "" },
+    name: "Chai & Crumbs",
+    category: "Café",
+    tagline: "All-day menu",
+    about: "Order at the counter. Free Wi-Fi.",
+    initials: "CC",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Order on WhatsApp", url: "#" },
+      { id: "l2", kind: "maps", label: "Directions", url: "#" },
+      { id: "l3", kind: "instagram", label: "Instagram", url: "#" },
+    ],
+    gallery: [["Latte", "cafe-coffee"], ["Fresh bakes", "cafe-bakes"], ["Seating", "cafe-seating"]],
+    menuMode: "pages",
+    menuPages: [
+      { id: "mp1", label: "Coffee & Chai", src: demo("menu-chai-coffee") },
+      { id: "mp2", label: "Bakes", src: demo("menu-chai-bakes") },
+      { id: "mp3", label: "Sandwiches", src: demo("menu-chai-sandwiches") },
+    ],
+    menu: chaiMenu,
+  }),
+  make({
+    kind: "menu",
+    preset: "m-street",
+    slug: "tandoor-junction",
+    reviews: { enabled: true, googleUrl: "" },
+    name: "Tandoor Junction",
+    category: "Street food",
+    tagline: "Order at the counter",
+    about: "Fresh rolls and chaat, made to order.",
+    initials: "TJ",
+    links: [
+      { id: "l1", kind: "phone", label: "Call to order", url: "#" },
+      { id: "l2", kind: "maps", label: "Find us", url: "#" },
+    ],
+    gallery: [["Paneer Tikka", "dish-paneer-tikka"], ["Hara Bhara Kebab", "dish-hara-bhara-kebab"], ["Lassi", "dish-lassi"]],
+    menuMode: "pages",
+    menuPages: [
+      { id: "mp1", label: "Rolls", src: demo("menu-tandoor-rolls") },
+      { id: "mp2", label: "Chaat", src: demo("menu-tandoor-chaat") },
+      { id: "mp3", label: "Drinks", src: demo("menu-tandoor-drinks") },
+    ],
+    menu: sampleMenu,
+  }),
+  make({
+    kind: "personal",
+    preset: "p-minimal",
+    slug: "rohan-das",
+    name: "Rohan Das",
+    category: "Chartered accountant",
+    tagline: "Tax, GST and audits.",
+    about: "Chartered accountant for small businesses and families. Message me for an appointment.",
+    initials: "RD",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Book a call", url: "#" },
+      { id: "l2", kind: "email", label: "Email", url: "#" },
+      { id: "l3", kind: "maps", label: "Office", url: "#" },
+    ],
+    gallery: [],
+  }),
+  make({
+    kind: "personal",
+    preset: "p-studio",
+    slug: "meera-kapoor",
+    name: "Meera Kapoor",
+    category: "Yoga teacher",
+    tagline: "Morning and evening batches.",
+    about: "Yoga classes for beginners and families. Message me to join a batch.",
+    initials: "MK",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Join a batch", url: "#" },
+      { id: "l2", kind: "instagram", label: "Instagram", url: "#" },
+      { id: "l3", kind: "maps", label: "Studio", url: "#" },
+      { id: "l4", kind: "phone", label: "Call", url: "#" },
+    ],
+    gallery: [],
+  }),
+  make({
+    kind: "personal",
+    preset: "p-glow",
+    slug: "kabir-malhotra",
+    name: "Kabir Malhotra",
+    category: "Fitness coach",
+    tagline: "Strength and weight-loss plans.",
+    about: "Personal training at the gym or online. Message me for a free first session plan.",
+    initials: "KM",
+    links: [
+      { id: "l1", kind: "whatsapp", label: "Message me", url: "#" },
+      { id: "l2", kind: "instagram", label: "Instagram", url: "#" },
+      { id: "l3", kind: "website", label: "Plans", url: "#" },
+    ],
+    gallery: [],
+  }),
+  ...(
+    [
+      ["v-clean", "car-tr01c", "Silver sedan", "TR 01 C 4521", "Anita Sharma"],
+      ["v-plate", "car-tr02d", "Black SUV", "TR 02 D 7788", "Vikram Singh"],
+      ["v-night", "scooter-tr01e", "Grey scooter", "TR 01 E 3390", "Sneha Paul"],
+    ] as const
+  ).map(([preset, slug, model, plate, owner]) =>
+    make({
+      kind: "vehicle",
+      preset,
+      slug,
+      name: "Gaadi Hatao",
+      category: model,
+      tagline: "Gaadi block kar rahi hai? Owner ko alert karo.",
+      about: "Alert bhejne par aapka number share nahi hota.",
+      initials: "GH",
+      links: [{ id: "l2", kind: "whatsapp", label: "Owner ko WhatsApp karo", url: "#" }],
+      gallery: [],
+      vehicle: {
+        plate,
+        model,
+        messages: ["Aapki gaadi meri gaadi block kar rahi hai", "Gaadi ki lights on hain", "Gaadi ki window khuli hai", "No-parking mein khadi hai"],
+        owner,
+        phone: "+91 98765 43210",
+      },
+    }),
+  ),
+];
+profiles.push(...moreSamples);
+
 export function getProfile(slug: string) {
   return profiles.find((p) => p.slug === slug);
 }
 
 export const sampleFor = (kind: ProfileKind) => profiles.find((p) => p.kind === kind)!;
+
+/** The sample made for this template (a different shop or person per template), else the kind's default. */
+export function sampleForPreset(presetId: string, kind: ProfileKind): Profile {
+  return profiles.find((p) => p.preset === presetId) ?? sampleFor(kind);
+}
 
 /** First draft for a new user of the given type, prefilled with sample structure and their name. */
 /**
